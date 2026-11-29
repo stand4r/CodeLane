@@ -1,13 +1,13 @@
 # CodeLane IDE — руководство пользователя
 
-> **Версия 1.3.2 · Windows · Python + PyQt6**
+> **Версия 1.3.3 · Windows · Python + PyQt6**
 >
 > Настольная среда разработки в стиле VS Code: редактор, терминал, Git,
 > ИИ-агент с отложенными задачами, анализ архитектуры проекта и работа с базами данных
 > в одном окне.
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.3.2-5EA6FF?style=for-the-badge">
+  <img alt="version" src="https://img.shields.io/badge/version-1.3.3-5EA6FF?style=for-the-badge">
   <img alt="python" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white">
   <img alt="qt" src="https://img.shields.io/badge/PyQt6-41CD52?style=for-the-badge&logo=qt&logoColor=white">
   <img alt="platform" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white">
@@ -827,5 +827,5 @@ CodeLane/
 ---
 
 <p align="center">
-  <sub>CodeLane IDE · руководство пользователя · версия 1.3.2</sub>
+  <sub>CodeLane IDE · руководство пользователя · версия 1.3.3</sub>
 </p>

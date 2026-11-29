@@ -1,6 +1,6 @@
-"""CodeLane AI agent panel — DeepSeek Harness / opencode style chat UI.
+"""CodeLane AI agent panel 
 
-Layout reference (measured from DeepSeek Harness):
+Layout reference:
 
 * transcript is a *centered column* (~740px wide) on a near-black canvas,
 * user messages are **right-aligned rounded bubbles** (#2C2C2E, 2xl radius),
@@ -9,7 +9,7 @@ Layout reference (measured from DeepSeek Harness):
 * the composer is a **floating rounded box** (#2C2C2E, ~1.6xl radius) pinned to
   the bottom, with the placeholder as the main affordance and a compact toolbar
   row (``+`` / context / send) inside it,
-* chrome is quiet: no neon accents, no coloured headers, 13-14px text.
+* chrome is quiet: 13-14px text.
 
 The panel keeps the same public API used by ``ModernMainWindow`` and the tests
 (``send_message``, ``send_with_context``, ``apply_last_code``,

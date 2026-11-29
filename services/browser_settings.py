@@ -1,10 +1,10 @@
 """Browser settings shared by the settings page and the web view."""
+
 import re
 
 from PyQt6 import QtCore
 
 from utils.settings_manager import get_settings_manager
-
 
 SEARCH_ENGINES = {
     "duckduckgo": ("DuckDuckGo", "https://duckduckgo.com/", "q"),
@@ -18,10 +18,20 @@ UA_MODES = {
     "mobile": "Мобильный Chrome (Android)",
     "custom": "Свой User-Agent",
 }
-STANDARD_PROFILE = {"id": "standard", "name": "Обычный", "persistent": True,
-                    "ua_mode": "native", "ua": ""}
-GUEST_PROFILE = {"id": "guest", "name": "Приватный", "persistent": False,
-                 "ua_mode": "native", "ua": ""}
+STANDARD_PROFILE = {
+    "id": "standard",
+    "name": "Обычный",
+    "persistent": True,
+    "ua_mode": "native",
+    "ua": "",
+}
+GUEST_PROFILE = {
+    "id": "guest",
+    "name": "Приватный",
+    "persistent": False,
+    "ua_mode": "native",
+    "ua": "",
+}
 BUILTIN_PROFILE_IDS = {STANDARD_PROFILE["id"], GUEST_PROFILE["id"]}
 
 
@@ -34,7 +44,9 @@ def setting(key, default):
 
 def search_url(query):
     engine = setting("browser_search_engine", "duckduckgo")
-    _, address, param = SEARCH_ENGINES.get(engine if isinstance(engine, str) else "", SEARCH_ENGINES["duckduckgo"])
+    _, address, param = SEARCH_ENGINES.get(
+        engine if isinstance(engine, str) else "", SEARCH_ENGINES["duckduckgo"]
+    )
     url = QtCore.QUrl(address)
     args = QtCore.QUrlQuery()
     args.addQueryItem(param, query)
@@ -60,10 +72,15 @@ def profiles():
         if not isinstance(agent, str) or not valid_agent(agent):
             agent = ""
         ids.add(key)
-        result.append({"id": key, "name": name.strip()[:48],
-                       "persistent": value.get("persistent") is True,
-                       "ua_mode": mode if isinstance(mode, str) and mode in UA_MODES else "native",
-                       "ua": agent})
+        result.append(
+            {
+                "id": key,
+                "name": name.strip()[:48],
+                "persistent": value.get("persistent") is True,
+                "ua_mode": mode if isinstance(mode, str) and mode in UA_MODES else "native",
+                "ua": agent,
+            }
+        )
     return result
 
 
@@ -87,5 +104,7 @@ def user_agent(profile, native):
         platform, mobile = "Linux; Android 11", " Mobile"
     else:
         platform, mobile = "Windows NT 10.0; Win64; x64", ""
-    return (f"Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) "
-            f"{chrome[0]}{mobile} Safari/537.36")
+    return (
+        f"Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) "
+        f"{chrome[0]}{mobile} Safari/537.36"
+    )

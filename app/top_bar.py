@@ -368,8 +368,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 )),
                 ("ИИ-агент", (
                     ("Открыть ИИ-агента", "Ctrl+Shift+I", w.show_ai_agent),
-                    ("Объяснить код", "Ctrl+Alt+E", w.action_ai_explain_selection),
-                    ("Применить код из ответа", None, w.action_ai_apply_code),
+                    ("Объяснить код", "Ctrl+Alt+E", w.action_ai_explain_selection)
                 )),
             ),
             "Справка": (
@@ -420,7 +419,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         )
         full_menu_width = self.menu_strip.sizeHint().width() + self.agent_button.sizeHint().width() + 125
-        compact = self.width() < 2 * full_menu_width + 300
+        compact = self.width() < 2 * full_menu_width + 350
         self.menu_strip.setVisible(not compact)
         self.compact_menu.setVisible(compact)
         self._center_search()
