@@ -1,7 +1,5 @@
-"""PyScribe core/project_intelligence.py: application module and reusable component."""
 from __future__ import annotations
 
-import os
 import hashlib
 import re
 import sys
@@ -220,7 +218,7 @@ class ProjectIntelligenceEngine:
         """
         if not self.root or not self.root.exists():
             return []
-        from core.ignore_rules import MAX_FILES_DEFAULT, MAX_SOURCE_BYTES, walk_files
+        from core.ignore_rules import MAX_SOURCE_BYTES, walk_files
         scan = walk_files(self.root, extensions=self.SOURCE_EXTENSIONS,
                           max_files=self.max_files,
                           max_bytes=MAX_SOURCE_BYTES)

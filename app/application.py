@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from PyQt6 import QtCore, QtGui
 from PyQt6.QtWidgets import QApplication
@@ -35,8 +35,15 @@ class ApplicationManager:
         self.base_path = Path(base_path)
         self.logger = configure_logging(self.base_path)
 
+        explicit_config = config_path is not None
         config_path = config_path or self._resolve_config_path(self.base_path)
-        init_settings_manager(str(config_path))
+        # API keys and provider records stay in the install folder. A smoke
+        # run passes its own settings file and must not touch that copy.
+        agent_path = None
+        if not explicit_config:
+            from core.ai_store import program_dir
+            agent_path = str(program_dir() / "config" / "ai_agent.json")
+        init_settings_manager(str(config_path), agent_path=agent_path)
         self.settings = self._load_settings()
         self.recent_files = loadRecent()
         self.session_files = loadSession()
@@ -54,12 +61,12 @@ class ApplicationManager:
              (Path)
         """
         bundled = base_path / "config" / "settings.default.json"
-        if getattr(sys, "frozen", False):
-            user_root = (
-                Path(os.environ.get("APPDATA", Path.home())) / "PyScribe"
-                if os.name == "nt"
-                else Path.home() / ".config" / "PyScribe"
-            )
+        if os.name != "nt":
+            raw_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
+            config_root = Path(raw_home) if raw_home else Path.home() / ".config"
+            config_path = config_root / "CodeLane" / "settings.json"
+        elif getattr(sys, "frozen", False):
+            user_root = Path(os.environ.get("APPDATA", Path.home())) / "PyScribe"
             config_path = user_root / "settings.json"
         else:
             config_path = base_path / "config" / "settings.json"
@@ -138,7 +145,8 @@ class ApplicationManager:
         """
         return {
             'pdf': ['.pdf'],
-            'images': ['.png', '.jpg', '.jpeg', '.gif', '.bmp'],
+            'images': ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.ico', '.tif', '.tiff'],
+            'vectors': ['.svg', '.svgz'],
             'text': ['.txt', '.py', '.js', '.ts', '.tsx', '.java', '.c', '.cpp', '.h', '.cs', '.go', '.rs', '.php', '.rb', '.kt', '.swift', '.html', '.css', '.json', '.xml', '.yaml', '.yml', '.md', '.sql'],
             'office': ['.xlsx', '.docx']
         }
@@ -168,31 +176,6 @@ def open_external_target(window, argument) -> str:
         window.file_manager.open_file(str(path))
         return "file"
     return "missing"
-
-
-def _initialize_browser(base_path: Path) -> str:
-    """Prepare Qt WebEngine before creating the QApplication."""
-    if getattr(sys, "frozen", False) and os.name == "nt":
-        qt_root = base_path / "PyQt6" / "Qt6"
-        helper = qt_root / "bin" / "QtWebEngineProcess.exe"
-        resources = qt_root / "resources"
-        locales = qt_root / "translations" / "qtwebengine_locales"
-        if not (helper.is_file() and (resources / "qtwebengine_resources.pak").is_file()
-                and (resources / "icudtl.dat").is_file() and (locales / "en-US.pak").is_file()):
-            logger.error("Qt WebEngine runtime files missing from %s", qt_root)
-            return "В установке CodeLane отсутствуют компоненты встроенного браузера."
-        os.environ.setdefault("QTWEBENGINEPROCESS_PATH", str(helper))
-        os.environ.setdefault("QTWEBENGINE_RESOURCES_PATH", str(resources))
-        os.environ.setdefault("QTWEBENGINE_LOCALES_PATH", str(locales))
-    if os.name == "nt":
-        # Use Chromium's software path across Windows graphics drivers and VMs.
-        os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
-    try:
-        from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
-    except (ImportError, OSError):
-        logger.exception("Qt WebEngine initialization failed")
-        return "Не удалось загрузить компоненты встроенного браузера."
-    return ""
 
 
 def _run_smoke_test(app, window, project, python):
@@ -232,7 +215,6 @@ def main():
     smoke = sys.argv[2:] if sys.argv[1:2] == ["--smoke-test"] else None
     if smoke is not None and (len(smoke) != 2 or not Path(smoke[0]).is_dir()):
         sys.exit(2)
-    QApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     QtGui.QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
@@ -243,10 +225,10 @@ def main():
         # Resolve to project root (parent directory of app/)
         base_path = Path(__file__).resolve().parent.parent
 
-    browser_error = _initialize_browser(base_path)
     app = QApplication(sys.argv)
     app.setApplicationName("CodeLane")
-    app._pyscribe_browser_error = browser_error
+    if os.name != "nt":
+        app.setDesktopFileName("codelane")
     from utils.toolchain_detector import start_toolchain_detection
     start_toolchain_detection()
 

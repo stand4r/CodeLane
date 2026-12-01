@@ -1,11 +1,18 @@
-"""PyScribe widgets/SearchPanel.py: application module and reusable component."""
-from dataclasses import dataclass, field
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 from threading import Event, Lock
+
+from PyQt6 import QtCore, QtWidgets
+
+from core.regex_replace import (
+    ReplacementError,
+    apply_plan,
+    plan_replacements,
+)
 from design.icons import set_line_icon
-from PyQt6 import QtCore, QtWidgets, QtGui
+from widgets.replace_preview_dialog import ReplacePreviewDialog
 
 
 @dataclass
@@ -38,6 +45,7 @@ class SearchPanel(QtWidgets.QWidget):
         self._last_request = None
         self._pending_results = None
         self._replacement = None
+        self._preview_cancel = None
         self._build()
 
     def _build(self):
@@ -104,6 +112,14 @@ class SearchPanel(QtWidgets.QWidget):
         replace_row = QtWidgets.QHBoxLayout()
         replace_row.setContentsMargins(0, 2, 0, 4)
         replace_row.addStretch()
+        self.preview_button = QtWidgets.QPushButton('Предпросмотр…')
+        self.preview_button.setMinimumHeight(30)
+        self.preview_button.setObjectName('searchPreviewButton')
+        self.preview_button.setToolTip(
+            'Показать, что именно изменит замена, до записи файлов'
+        )
+        self.preview_button.clicked.connect(self.preview_replace)
+        replace_row.addWidget(self.preview_button)
         self.replace_button = QtWidgets.QPushButton('Заменить всё')
         self.replace_button.setMinimumHeight(30)
         self.replace_button.clicked.connect(self.replace_all)
@@ -301,6 +317,94 @@ class SearchPanel(QtWidgets.QWidget):
                 pass
         return open_paths
 
+    def preview_replace(self):
+        """Build the plan in the background, then let the user review it."""
+        if self._replacement is not None:
+            return
+        request = self._request()
+        query = self.query.text()
+        if not query.strip():
+            return
+        replacement = self.replace.text()
+        try:
+            self._compile_pattern(query)
+        except re.error as exc:
+            QtWidgets.QMessageBox.warning(self, 'Неверный шаблон поиска', str(exc))
+            return
+
+        root = self.root_path.resolve()
+        cancelled = Event()
+        self._preview_cancel = cancelled
+        self.preview_button.setEnabled(False)
+        self.result_count.setText("Готовим предпросмотр замены…")
+
+        def build():
+            return plan_replacements(
+                root, query, replacement,
+                regex=request[1], whole_word=request[2], case_sensitive=request[3],
+                cancelled=cancelled.is_set,
+            )
+
+        def ready(plan):
+            if cancelled.is_set():
+                return
+            self.preview_button.setEnabled(True)
+            self.result_count.setText(plan.summary())
+            if plan.is_empty:
+                message = 'Совпадений для замены не найдено.'
+                if plan.skipped or plan.failed:
+                    message += '\n\n' + '\n'.join((plan.skipped + plan.failed)[:5])
+                QtWidgets.QMessageBox.information(self, 'Предпросмотр замены', message)
+                return
+            dialog = ReplacePreviewDialog(plan, self)
+            if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                self.result_count.setText(plan.summary())
+                return
+            self._apply_preview(plan)
+
+        def failed(error):
+            self.preview_button.setEnabled(True)
+            self.result_count.clear()
+            if isinstance(error, ReplacementError):
+                QtWidgets.QMessageBox.warning(self, 'Неверная замена', str(error))
+            else:
+                QtWidgets.QMessageBox.warning(self, 'Предпросмотр замены', str(error))
+
+        from services.background import run_async
+
+        run_async(build, on_done=ready, on_error=failed)
+
+    def _apply_preview(self, plan):
+        """Write a reviewed plan and report the outcome."""
+        from services.background import run_async
+
+        protected = self._open_editor_paths()
+        self.preview_button.setEnabled(False)
+        self.replace_button.setEnabled(False)
+        self.result_count.setText("Применяем замену…")
+
+        def ok(result):
+            self.preview_button.setEnabled(True)
+            self.replace_button.setEnabled(True)
+            self.result_count.setText(
+                f'Заменено совпадений: {result.changes} в файлах: {result.written}'
+            )
+            QtWidgets.QMessageBox.information(
+                self, 'Замена по предпросмотру', result.message()
+            )
+            self.search()
+
+        def error(exc):
+            self.preview_button.setEnabled(True)
+            self.replace_button.setEnabled(True)
+            QtWidgets.QMessageBox.warning(self, 'Замена по предпросмотру', str(exc))
+
+        run_async(
+            lambda: apply_plan(plan, protected=protected),
+            on_done=ok,
+            on_error=error,
+        )
+
     def replace_all(self):
         if self._replacement is not None:
             return
@@ -342,6 +446,10 @@ class SearchPanel(QtWidgets.QWidget):
 
     def cancel_background(self):
         self._search_cancel.set()
+        if self._preview_cancel is not None:
+            self._preview_cancel.set()
+            self._preview_cancel = None
+            self.preview_button.setEnabled(True)
         if self._replacement is not None:
             self._replacement.cancel.set()
             self._replacement = None

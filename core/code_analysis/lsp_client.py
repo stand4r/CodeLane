@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -380,9 +380,7 @@ class LspClient:
                     pass
             self._process = None
 
-    # ------------------------------------------------------------------
     # JSON-RPC Protocol Internals
-    # ------------------------------------------------------------------
     def _send_request(self, method: str, params: Any, timeout: float = 5.0) -> Optional[Dict[str, Any]]:
         if not self.is_alive:
             return None

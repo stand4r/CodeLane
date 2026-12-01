@@ -232,9 +232,7 @@ class AdversaryReport:
         return "\n".join(lines).strip() + "\n"
 
 
-# ----------------------------------------------------------------------
 # Discovery and input generation
-# ----------------------------------------------------------------------
 _SEQUENCE_CALLS = {"len", "sum", "min", "max", "sorted", "list", "set", "tuple",
                    "enumerate", "any", "all", "reversed", "zip"}
 _MAPPING_METHODS = {"items", "keys", "values", "get", "setdefault", "update"}
@@ -397,9 +395,7 @@ def _product_size(pools: Sequence[Sequence[Any]]) -> int:
     return total
 
 
-# ----------------------------------------------------------------------
 # Execution
-# ----------------------------------------------------------------------
 class AdversaryRunner:
     """Runs generated cases in a subprocess and minimizes failing inputs."""
 
@@ -564,9 +560,7 @@ class AdversaryRunner:
         return report
 
 
-# ----------------------------------------------------------------------
 # Pytest export
-# ----------------------------------------------------------------------
 def failing_cases_pytest(module_path: str, findings: Sequence[Finding]) -> str:
     """A pytest module that reproduces every failing call."""
     module_name = Path(module_path).stem

@@ -1,6 +1,5 @@
-"""CodeLane widgets/WelcomeWidget.py: application module and reusable component."""
-from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
+from design.brand_mark import CodeLaneLockup
 from widgets.ProjectManager import project_manager
 
 
@@ -133,35 +132,7 @@ class Ui_Welcome(QtWidgets.QWidget):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(20)
 
-        icon = QtWidgets.QLabel()
-        icon.setFixedSize(56, 56)
-        icon.setObjectName('welcomeIcon')
-        # No plate, no border: only the two slashes of the CodeLane mark.
-        icon.setStyleSheet('background: transparent; border: none;')
-        mark_path = Path(__file__).resolve().parent.parent / 'src' / 'icon_mark_256.png'
-        if not mark_path.exists():
-            mark_path = Path(__file__).resolve().parent.parent / 'src' / 'icon_mark.png'
-        pixmap = QtGui.QPixmap(str(mark_path))
-        if not pixmap.isNull():
-            bounds = QtGui.QRegion(pixmap.mask()).boundingRect()
-            if not bounds.isEmpty():
-                pixmap = pixmap.copy(bounds.adjusted(-4, -4, 4, 4).intersected(pixmap.rect()))
-            icon.setPixmap(pixmap.scaled(icon.size(), QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-                                         QtCore.Qt.TransformationMode.SmoothTransformation))
-        icon.setScaledContents(False)
-        icon.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-
-        title = QtWidgets.QLabel('CodeLane')
-        title.setObjectName('welcomeTitle')
-        title.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("background: transparent; border: none;")
-        brand = QtWidgets.QWidget(content)
-        brand.setObjectName('welcomeBrand')
-        branding = QtWidgets.QHBoxLayout(brand)
-        branding.setContentsMargins(0, 0, 0, 0)
-        branding.setSpacing(12)
-        branding.addWidget(icon, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-        branding.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        brand = CodeLaneLockup(content)
         column.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         actions = QtWidgets.QHBoxLayout()

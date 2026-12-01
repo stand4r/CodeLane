@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PyQt6 import QtCore
 
@@ -65,9 +65,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             svc.set_project_root(root_path)
         return svc
 
-    # ------------------------------------------------------------------
     # Project Lifecycle
-    # ------------------------------------------------------------------
     def set_project_root(self, root_path: Optional[str]) -> None:
         """Switch workspace project: cancels requests, terminates LSP servers, and re-indexes."""
         norm_path = str(Path(root_path).resolve()) if root_path else None
@@ -177,9 +175,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             if client is not None and not client.is_alive:
                 self._lsp_clients.pop(lang_id, None)
 
-    # ------------------------------------------------------------------
     # Document Change & In-Memory Synchronization
-    # ------------------------------------------------------------------
     def on_document_opened(self, file_path: str, text: str) -> None:
         """Notify analysis service of document opening in an editor tab."""
         norm_path = str(Path(file_path).resolve())
@@ -264,9 +260,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             if client and client.is_alive:
                 client.did_close(norm_path)
 
-    # ------------------------------------------------------------------
     # Query: File Structure (Tree-sitter Level 2)
-    # ------------------------------------------------------------------
     def get_file_structure(self, file_path: str, text: Optional[str] = None) -> List[AnalyzedSymbol]:
         """Extract classes, functions, methods, and structure even with syntax errors."""
         norm_path = str(Path(file_path).resolve())
@@ -307,9 +301,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
         lang_id = spec.id if spec else "plaintext"
         return self.treesitter.parse(text, lang_id, file_path=norm_path)
 
-    # ------------------------------------------------------------------
     # Query: Go to Definition
-    # ------------------------------------------------------------------
     def resolve_openapi(self, file_path: str, line: int, col: int, current_line_text: str = "") -> List[LspLocation]:
         """Resolve OpenAPI cross-language contract links for given position."""
         norm_path = str(Path(file_path).resolve())
@@ -356,9 +348,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
 
         return []
 
-    # ------------------------------------------------------------------
     # Query: Find References
-    # ------------------------------------------------------------------
     def find_references(
         self,
         file_path: str,
@@ -394,9 +384,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
 
         return results
 
-    # ------------------------------------------------------------------
     # Query: Call Hierarchy
-    # ------------------------------------------------------------------
     def get_call_hierarchy(self, file_path: str, line: int, col: int) -> Tuple[List[LspCallItem], List[LspCallItem]]:
         """Return (incoming_calls, outgoing_calls)."""
         norm_path = str(Path(file_path).resolve())
@@ -409,9 +397,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
                     return incoming, outgoing
         return [], []
 
-    # ------------------------------------------------------------------
     # Query: Language Status & Tool Assistance
-    # ------------------------------------------------------------------
     def get_language_status(self, file_path: str) -> Dict[str, Any]:
         """Return diagnostic status of analysis levels available for file."""
         norm_path = str(Path(file_path).resolve())
@@ -466,9 +452,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             "install_hint": spec.install_hint if not server_found else "",
         }
 
-    # ------------------------------------------------------------------
     # Helper: Tree-sitter symbol resolution
-    # ------------------------------------------------------------------
     def _resolve_treesitter_symbol(self, symbol_name: str, current_file: str) -> List[LspLocation]:
         locations: List[LspLocation] = []
 

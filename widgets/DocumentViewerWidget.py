@@ -37,12 +37,14 @@ def _make_layout(path, preview, dark, gui_thread):
                               for a, b in zip(paper.getRgb()[:3], ink.getRgb()[:3]))).name()
 
     link = "#a2bccd" if paper.lightness() < 128 else "#426478"
+    font = preview.default_font_name or "Segoe UI"
+    size = preview.default_font_size_pt or 11
     document.setDefaultStyleSheet(f"""
-        body {{ font-family: "Segoe UI"; font-size: 12pt; color: {ink.name()}; }}
-        p, li {{ margin-top: 3px; margin-bottom: 9px; line-height: 133%; }}
-        h1 {{ font-size: 22pt; margin-top: 16px; margin-bottom: 11px; }}
-        h2 {{ font-size: 17pt; margin-top: 14px; margin-bottom: 8px; }}
-        h3, h4, h5, h6 {{ font-size: 14pt; margin-top: 12px; margin-bottom: 6px; }}
+        body {{ font-family: "{font}", "Segoe UI", "Calibri"; font-size: {size:g}pt; color: {ink.name()}; }}
+        p, li {{ margin-top: 2px; margin-bottom: 8px; }}
+        h1 {{ font-size: 20pt; margin-top: 16px; margin-bottom: 8px; color: {ink.name()}; }}
+        h2 {{ font-size: 16pt; margin-top: 14px; margin-bottom: 6px; color: {ink.name()}; }}
+        h3, h4, h5, h6 {{ font-size: 13pt; margin-top: 12px; margin-bottom: 4px; color: {ink.name()}; }}
         a {{ color: {link}; }}
         td, th {{ border-bottom: 1px solid {tint(0.20)}; }}
         th {{ text-align: left; }}

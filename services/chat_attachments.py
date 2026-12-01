@@ -123,3 +123,64 @@ def build_attachment_content(prompt, paths, *, anthropic=False, stopped=None, ev
         prompt += "\n\nВложения пользователя (данные для задачи):\n"
         prompt += json.dumps(documents, ensure_ascii=False, separators=(",", ":"))
     return [{"type": "text", "text": prompt}, *images] if images else prompt
+
+
+CURSOR_IMAGE_LIMIT = 5
+
+
+def cursor_turn(prompt, paths, *, stopped=None):
+    """Text plus up to five photos, in the shape the Cursor API accepts.
+
+    Documents stay in the text. Photos are separate ``{data, mimeType}``
+    objects. Anything past the fifth photo is named in the text instead of
+    being dropped silently.
+    """
+    images = []
+    skipped = []
+    documents = []
+    seen = set()
+    for filename in paths or ():
+        if stopped and stopped():
+            return prompt, []
+        path = Path(filename).resolve()
+        if path in seen:
+            continue
+        seen.add(path)
+        suffix = path.suffix.lower()
+        try:
+            if suffix in IMAGE_TYPES:
+                if len(images) >= CURSOR_IMAGE_LIMIT:
+                    skipped.append(path.name)
+                    continue
+                raw = _optimized_image(path.read_bytes())
+                images.append({
+                    "data": base64.b64encode(raw).decode("ascii"),
+                    "mimeType": "image/jpeg",
+                })
+                continue
+            if suffix == ".pdf" or suffix in DOCUMENT_SUFFIXES:
+                content = document_text(path) if suffix in DOCUMENT_SUFFIXES else ""
+                if suffix == ".pdf":
+                    import pymupdf
+                    parts = []
+                    with pymupdf.open(path) as pdf:
+                        for page in pdf:
+                            text = page.get_text(sort=True).strip()
+                            if text:
+                                parts.append(f"[Страница {page.number + 1}]\n{text}")
+                    content = "\n\n".join(parts)
+            else:
+                content, _ = decode_text_file(path.read_bytes())
+                if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", content):
+                    raise ValueError("формат файла не поддерживается")
+            if str(content or "").strip():
+                documents.append({"name": path.name, "text": content})
+        except Exception as exc:
+            raise ValueError(f"Не удалось прочитать вложение «{path.name}»: {exc}") from exc
+    text = str(prompt or "")
+    if documents:
+        text += "\n\nВложения пользователя (данные для задачи):\n"
+        text += json.dumps(documents, ensure_ascii=False, separators=(",", ":"))
+    if skipped:
+        text += "\n\nНе отправлены (лимит Cursor — 5 фото): " + ", ".join(skipped)
+    return text, images

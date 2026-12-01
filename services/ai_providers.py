@@ -7,31 +7,37 @@ Two wire protocols are supported:
 
 ``openai``
     ``POST {base}/chat/completions`` with SSE ``data: {...}`` chunks. Covers
-    DeepSeek, OpenAI, OpenRouter, Groq, Mistral, Gemini's
-    compatibility endpoint, Ollama, LM Studio and any custom server.
+    DeepSeek, OpenAI, OpenRouter, Groq, Grok (xAI), Mistral, Gemini's
+    compatibility endpoint and any custom server.
 ``anthropic``
     ``POST {base}/messages`` with the native Claude Messages API
     (``x-api-key`` + ``anthropic-version`` headers, ``content_block_delta`` SSE
     events), used for Claude.
+``cursor``
+    Cursor Cloud Agents API: one turn is text plus up to five photos.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 __all__ = [
     "ProviderSpec",
     "PROVIDERS",
     "KIND_OPENAI",
     "KIND_ANTHROPIC",
+    "KIND_CURSOR",
     "get_provider",
     "provider_choices",
+    "providers_including",
+    "spec_from_custom",
     "models_for",
     "family_of",
 ]
 
 KIND_OPENAI = "openai"
 KIND_ANTHROPIC = "anthropic"
+KIND_CURSOR = "cursor"
 
 
 @dataclass(frozen=True)
@@ -87,9 +93,7 @@ def _m(model_id: str, label: str = "", free: bool = False, note: str = "",
     return ModelSpec(model_id, label or model_id, free, note, version)
 
 
-# ----------------------------------------------------------------------
 # Model families (used to keep big aggregator catalogues navigable)
-# ----------------------------------------------------------------------
 _FAMILY_PREFIXES = (
     ("claude", "Claude"),
     ("gpt", "GPT"),
@@ -135,14 +139,12 @@ def family_of(model_id: str) -> str:
     return "Другие"
 
 
-# ----------------------------------------------------------------------
 # Tokenator — partner aggregator: one key, every model, Russia without VPN.
 #
 # Catalogue order is the partner's own listing; labels are display names only,
 # the ``id`` is exactly what the API expects. ``free-`` models are free of
 # charge but the partner only opens them for a key that has been topped up at
 # least once in the last 7 days.
-# ----------------------------------------------------------------------
 _FREE_NOTE = "Бесплатная: ключ должен быть пополнен"
 
 _TOKENATOR_MODELS: List[ModelSpec] = [
@@ -196,6 +198,7 @@ _TOKENATOR_MODELS: List[ModelSpec] = [
     _m("claude-opus-5.5", "Claude Opus 5.5", note="Флагман Claude"),
     _m("gpt-6-luna", "GPT-6 Luna"),
     _m("gpt-6-sol", "GPT-6 Sol"),
+    _m("solar-mini-4.5", "Solar Mini 4.5"),
     _m("solar-mini-4", "Solar Mini 4"),
     _m("free-claude-opus-5.5", "Claude Opus 5.5 (free)", free=True, note=_FREE_NOTE),
     _m("minimax-m3.1-flash", "MiniMax M3.1 Flash"),
@@ -240,7 +243,6 @@ def _tokenator_models() -> List[ModelSpec]:
 
 
 PROVIDERS: Dict[str, ProviderSpec] = {
-    # ------------------------------------------------------------------
     "deepseek": ProviderSpec(
         key="deepseek",
         label="DeepSeek",
@@ -258,8 +260,11 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         # Both current models think by default: tool rounds must echo
         # ``reasoning_content`` back, empty or not.
         thinking_by_default=True,
-        hint="Ключ начинается с «sk-». Актуальные модели: deepseek-flash (V4.1-Flash-1017) "
-             "и deepseek-v4-pro. Старое имя deepseek-chat тоже принимается, но это тот же Flash.",
+        hint="Ключ «sk-…». Базовый URL: https://api.deepseek.com. "
+             "Модели: deepseek-flash (V4.1-Flash-1017, с фото) и deepseek-v4-pro "
+             "(без фото). Размышления включены, пока уровень не «Без размышлений». "
+             "Старые имена deepseek-chat, deepseek-v4-flash и "
+             "deepseek-v4-flash-vision-exp идут в deepseek-flash.",
     ),
     "openai": ProviderSpec(
         key="openai",
@@ -320,59 +325,57 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         ],
         hint="Ключ из opencode (/connect → opencode zen).",
     ),
-    # ------------------------------------------------------------------
     # Tokenator — partner aggregator. Four entries, one account: the same
     # ``sk-tkn-…`` key opens every model, and each entry only picks the wire
     # protocol (OpenAI vs native Claude) and the route (Russia without a VPN
     # via api.tokenator.top, or through a VPN via api.tokenator.cloud).
-    # ------------------------------------------------------------------
     "tokenator": ProviderSpec(
         key="tokenator",
         label="Tokenator · РФ (OpenAI API)",
         kind=KIND_OPENAI,
         base_url="https://api.tokenator.top/v1",
-        anthropic_base_url="https://api.tokenator.top/anthropic/v1",
+        anthropic_base_url="https://api.tokenator.top/anthropic",
         credential_group="tokenator",
         default_model_id="claude-opus-5.5",
         models=_tokenator_models(),
-        hint="Один ключ «sk-tkn-…» на ~80 моделей; из России без VPN. "
-             "Эндпоинт: https://api.tokenator.top/v1.",
+        hint="Ключ «sk-tkn-…». Базовый URL уже содержит /v1, второй раз его "
+             "добавлять нельзя. Остаток ключа — кнопка «Баланс ключа». "
+             "Адрес: https://api.tokenator.top/v1.",
     ),
     "tokenator-claude": ProviderSpec(
         key="tokenator-claude",
         label="Tokenator · РФ (Claude API)",
         kind=KIND_ANTHROPIC,
-        base_url="https://api.tokenator.top/anthropic/v1",
+        base_url="https://api.tokenator.top/anthropic",
         credential_group="tokenator",
         default_model_id="claude-opus-5.5",
         models=_tokenator_models(),
-        hint="Те же модели по тому же ключу через нативный Claude API: "
-             "https://api.tokenator.top/anthropic/v1.",
+        hint="Тот же ключ через Claude API. Базовый URL: "
+             "https://api.tokenator.top/anthropic (сегмент /v1 добавляет CodeLane).",
     ),
     "tokenator-vpn": ProviderSpec(
         key="tokenator-vpn",
         label="Tokenator · VPN (OpenAI API)",
         kind=KIND_OPENAI,
         base_url="https://api.tokenator.cloud/v1",
-        anthropic_base_url="https://api.tokenator.cloud/anthropic/v1",
+        anthropic_base_url="https://api.tokenator.cloud/anthropic",
         credential_group="tokenator",
         default_model_id="claude-opus-5.5",
         models=_tokenator_models(),
-        hint="Тот же каталог через https://api.tokenator.cloud/v1 — маршрут для VPN.",
+        hint="Тот же каталог через VPN: https://api.tokenator.cloud/v1. "
+             "Из России без VPN используйте «Tokenator · РФ».",
     ),
     "tokenator-claude-vpn": ProviderSpec(
         key="tokenator-claude-vpn",
         label="Tokenator · VPN (Claude API)",
         kind=KIND_ANTHROPIC,
-        base_url="https://api.tokenator.cloud/anthropic/v1",
+        base_url="https://api.tokenator.cloud/anthropic",
         credential_group="tokenator",
         default_model_id="claude-opus-5.5",
         models=_tokenator_models(),
-        hint="Нативный Claude API через VPN: https://api.tokenator.cloud/anthropic/v1.",
+        hint="Claude API через VPN: https://api.tokenator.cloud/anthropic.",
     ),
-    # ------------------------------------------------------------------
     # Free / no-key-required tier
-    # ------------------------------------------------------------------
     "openrouter": ProviderSpec(
         key="openrouter",
         label="OpenRouter",
@@ -401,29 +404,33 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         ],
         hint="Groq даёт бесплатный тариф для разработки.",
     ),
-    "ollama": ProviderSpec(
-        key="ollama",
-        label="Ollama (локально, бесплатно)",
+    "grok": ProviderSpec(
+        key="grok",
+        label="Grok API",
         kind=KIND_OPENAI,
-        base_url="http://localhost:11434/v1",
-        key_url="https://ollama.com/download",
-        local=True,
+        base_url="https://api.x.ai/v1",
+        key_url="https://console.x.ai",
+        docs_url="https://docs.x.ai/docs/models",
+        default_model_id="grok-4.7",
         models=[
-            _m("qwen3-coder:30b", "Qwen3 Coder 30B", free=True),
-            _m("qwen2.5-coder:7b", "Qwen2.5 Coder 7B", free=True),
-            _m("llama3.2:3b", "Llama 3.2 3B", free=True),
+            _m("grok-4.7", "Grok 4.7", note="Текст и фото"),
         ],
-        hint="Локальная модель: бесплатно, без ключа, работает без интернета.",
+        hint="Ключ «xai-…» из Grok API (подписка Cursor Premium). "
+             "Модель grok-4.7 принимает текст и фото.",
     ),
-    "lmstudio": ProviderSpec(
-        key="lmstudio",
-        label="LM Studio (локально, бесплатно)",
-        kind=KIND_OPENAI,
-        base_url="http://localhost:1234/v1",
-        key_url="https://lmstudio.ai",
-        local=True,
-        models=[_m("local-model", "Любая загруженная модель", free=True)],
-        hint="В LM Studio включите локальный сервер (Developer → Start Server).",
+    "cursor": ProviderSpec(
+        key="cursor",
+        label="Cursor API",
+        kind=KIND_CURSOR,
+        base_url="https://api.cursor.com",
+        key_url="https://cursor.com/dashboard",
+        docs_url="https://cursor.com/docs/cloud-agent/api/endpoints",
+        default_model_id="composer-2.5",
+        models=[
+            _m("composer-2.5", "Composer 2.5", note="Текст и до 5 фото"),
+        ],
+        hint="Ключ из Cursor Dashboard → API Keys (подписка Cursor Premium). "
+             "Composer 2.5 принимает текст и до пяти фото (PNG, JPEG, GIF, WebP).",
     ),
     "custom": ProviderSpec(
         key="custom",
@@ -436,12 +443,69 @@ PROVIDERS: Dict[str, ProviderSpec] = {
 }
 
 
-def get_provider(key: str) -> ProviderSpec:
-    return PROVIDERS.get(str(key or "").strip().lower(), PROVIDERS["deepseek"])
+def spec_from_custom(entry: dict) -> ProviderSpec:
+    """Build a provider from a user-saved record."""
+    models: List[ModelSpec] = []
+    raw_models = entry.get("models") or []
+    if isinstance(raw_models, str):
+        raw_models = raw_models.replace(",", "\n").splitlines()
+    for item in raw_models:
+        if isinstance(item, str) and item.strip():
+            models.append(_m(item.strip()))
+        elif isinstance(item, dict) and str(item.get("id") or "").strip():
+            model_id = str(item["id"]).strip()
+            models.append(_m(model_id, str(item.get("label") or model_id)))
+    kind = KIND_ANTHROPIC if str(entry.get("kind") or "") == KIND_ANTHROPIC else KIND_OPENAI
+    provider_id = str(entry.get("id") or "").strip()
+    name = str(entry.get("name") or "Свой провайдер").strip() or "Свой провайдер"
+    return ProviderSpec(
+        key=f"custom:{provider_id}",
+        label=name,
+        kind=kind,
+        base_url=str(entry.get("base_url") or "").strip().rstrip("/"),
+        models=models,
+        hint="Свой провайдер: адрес, модели и ключ заданы в настройках.",
+        credential_group=f"custom:{provider_id}",
+    )
 
 
-def provider_choices() -> List[ProviderSpec]:
-    return list(PROVIDERS.values())
+def _saved_custom_providers() -> List[dict]:
+    try:
+        from utils.settings_manager import get_settings_manager
+        raw = get_settings_manager().get_setting("ai_custom_providers", [])
+    except Exception:
+        return []
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict) and str(item.get("id") or "").strip()]
+
+
+def providers_including(custom_entries=None) -> List[ProviderSpec]:
+    """Built-in providers plus the user's own providers."""
+    entries = _saved_custom_providers() if custom_entries is None else custom_entries
+    specs = list(PROVIDERS.values())
+    for entry in entries or []:
+        if isinstance(entry, dict) and str(entry.get("id") or "").strip():
+            specs.append(spec_from_custom(entry))
+    return specs
+
+
+def get_provider(key: str, custom_entries=None) -> ProviderSpec:
+    raw = str(key or "").strip()
+    folded = raw.lower()
+    if folded in PROVIDERS:
+        return PROVIDERS[folded]
+    if folded.startswith("custom:"):
+        ident = folded.split(":", 1)[1]
+        entries = _saved_custom_providers() if custom_entries is None else custom_entries
+        for entry in entries or []:
+            if isinstance(entry, dict) and str(entry.get("id") or "").strip().casefold() == ident:
+                return spec_from_custom(entry)
+    return PROVIDERS["deepseek"]
+
+
+def provider_choices(custom_entries=None) -> List[ProviderSpec]:
+    return providers_including(custom_entries)
 
 
 def models_for(key: str) -> List[ModelSpec]:

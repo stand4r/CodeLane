@@ -67,6 +67,7 @@ class TeamResult:
 @close_task_commands
 def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelism=None, report=None, trace=None,
              scheduled_role=None, relationship=None, attachment_paths=(), mcp_servers=(),
+             include_builtin=False,
              reasoning=None, usage_progress=None, previous_result="", strategy=None,
              initial_context="", context_document=""):
     if isinstance(service, AIService):
@@ -95,7 +96,7 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
             if trace and not stopped():
                 trace(0, f"Контекст открытого документа недоступен. {exc}")
     selected = strategy or getattr(service, 'config', {}).get('ai_team_strategy', 'single')
-    if selected == 'three_stage' and not mcp_servers and not scheduled_role:
+    if selected == 'three_stage' and not mcp_servers and not scheduled_role and not include_builtin:
         from services.three_stage_team import run_three_stage
         return run_three_stage(service, toolbox, goal, emit, stopped, report=report,
                                trace=trace, reasoning=reasoning, usage_progress=usage_progress,
@@ -139,6 +140,7 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
     mcp_clients = {}
     mcp_tool_names = set()
     mcp_resource_names = set()
+    mcp_prompt_names = set()
     edits_enabled = any(definition["function"]["name"] == "edit_file" for definition in definitions)
     candidate = EditCandidate(toolbox)
     proposals = {}
@@ -239,10 +241,12 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
             if offset + length < len(previous_result):
                 excerpt += f"\n[Продолжение доступно с offset={offset + length}.]"
             return excerpt
-        if name in mcp_resource_names or name in mcp_tool_names:
-            from services.mcp_client import MCPError, run_resource_tool, run_tool
+        if name in mcp_resource_names or name in mcp_prompt_names or name in mcp_tool_names:
+            from services.mcp_client import MCPError, run_prompt_tool, run_resource_tool, run_tool
 
             try:
+                if name in mcp_prompt_names:
+                    return run_prompt_tool(mcp_clients, name, args)
                 if name in mcp_resource_names:
                     return run_resource_tool(mcp_clients, name, args)
                 return run_tool(mcp_clients, name, args)
@@ -374,13 +378,15 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
     external_tools = []
     error = ""
     try:
-        if mcp_servers:
-            from services.mcp_client import MCPClient, resource_tools
+        if mcp_servers or include_builtin:
+            from services.builtin_mcp import attach_builtin, project_roots
+            from services.mcp_client import MCPClient, prompt_tools, resource_tools
 
+            roots = lambda: project_roots(root)
             for config in mcp_servers:
                 if stopped():
                     break
-                client = MCPClient(config, timeout=15)
+                client = MCPClient(config, timeout=15, roots=roots)
                 mcp_clients[config.name] = client
                 try:
                     client.connect()
@@ -394,9 +400,22 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
                     if tool.full_name not in supervisor_names and tool.full_name not in mcp_tool_names:
                         mcp_tool_names.add(tool.full_name)
                         external_tools.append(tool.as_openai_tool())
+            if include_builtin:
+                try:
+                    for tool in attach_builtin(mcp_clients, root):
+                        name = tool["function"]["name"]
+                        if name not in supervisor_names and name not in mcp_tool_names:
+                            mcp_tool_names.add(name)
+                            external_tools.append(tool)
+                except Exception as exc:
+                    if trace:
+                        trace(0, f"MCP · встроенные: {exc}")
             resources = resource_tools(mcp_clients)
+            prompts = prompt_tools(mcp_clients)
             mcp_resource_names.update(tool["function"]["name"] for tool in resources)
+            mcp_prompt_names.update(tool["function"]["name"] for tool in prompts)
             external_tools.extend(resources)
+            external_tools.extend(prompts)
         live_options = ({"on_reasoning": (lambda piece: reasoning(0, piece)) if reasoning else None,
                          "on_usage": usage_progress,
                          "on_tool_end": trace_tool_outcome if trace else None,

@@ -1,71 +1,22 @@
-"""PyScribe widgets/TodoPanel.py: Microsoft To Do-inspired Task & To-Do Panel.
-
-A clean, modern, and beautiful task management sidebar for PyScribe, inspired
-by the Microsoft To Do desktop app. Designed specifically for project and personal
-tasks, with interactive check circles, importance stars (⭐), metadata pills,
-collapsible completed sections, and seamless editor line binding.
-"""
+"""Панель задач проекта (`.codelane/tasks.json`)."""
 from __future__ import annotations
 
 import datetime
-import json
 import logging
+import math
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import Qt, pyqtSignal
 
-from core.project_tasks import PRIORITIES, STATUSES, Task, TaskStore
+from core.project_tasks import STATUSES, Task, TaskStore
 from design.icons import line_icon, set_line_icon
 
 logger = logging.getLogger(__name__)
 
 
-# Icon-only filter buttons (Все / Важные / В работе / Готово). Kept as a single
-# constant so the four squares stay pixel-identical: 24px, 6px radius and the
-# Fluent accent (#0078D4) when checked.
-_FILTER_ICON_QSS = """
-QPushButton#msFilterIcon {
-    background: #1C1C20;
-    color: #C9D1D9;
-    border: 1px solid #2D2D35;
-    border-radius: 6px;
-    padding: 0;
-    min-width: 22px;
-    max-width: 22px;
-    min-height: 22px;
-    max-height: 22px;
-}
-QPushButton#msFilterIcon:hover {
-    background: #25252C;
-    border-color: #3A3A44;
-}
-QPushButton#msFilterIcon:focus {
-    border-color: #0078D4;
-}
-QPushButton#msFilterIcon:checked {
-    background: #0078D4;
-    border-color: #0078D4;
-}
-QPushButton#msFilterIcon:checked:hover {
-    background: #1F8AE0;
-    border-color: #1F8AE0;
-}
-"""
-
-
-# =============================================================================
-# Custom Microsoft To Do-Style Controls
-# =============================================================================
-
 class CheckCircleButton(QtWidgets.QAbstractButton):
-    """Circular check button matching Microsoft To Do's completion control.
-
-    - Unchecked: soft circular outline (#6E7681), hover reveals a faint check preview.
-    - Checked: vibrant filled Fluent Blue circle (#0078D4) with a crisp white checkmark.
-    """
-
     def __init__(self, checked: bool = False, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
@@ -91,12 +42,10 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
         rect = self.rect().adjusted(5, 5, -5, -5)
 
         if self.isChecked():
-            # Filled circle (Fluent Blue)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QtGui.QColor("#0078D4"))
             painter.drawEllipse(rect)
 
-            # White checkmark
             painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
             p1 = QtCore.QPointF(x + w * 0.28, y + h * 0.52)
@@ -105,16 +54,13 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
             painter.drawLine(p1, p2)
             painter.drawLine(p2, p3)
         else:
-            # Hollow circle outline
             border_color = QtGui.QColor("#0078D4" if self._hovered else "#6E7681")
             painter.setPen(QtGui.QPen(border_color, 1.8))
             painter.setBrush(QtGui.QColor("#0078D4" if self._hovered else "transparent"))
             if self._hovered:
-                # Translucent hover effect
                 painter.setBrush(QtGui.QColor(0, 120, 212, 40))
             painter.drawEllipse(rect)
 
-            # Faint check on hover
             if self._hovered:
                 painter.setPen(QtGui.QPen(QtGui.QColor("#0078D4"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                 x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
@@ -126,12 +72,6 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
 
 
 class StarButton(QtWidgets.QAbstractButton):
-    """Signature Microsoft To Do Importance (⭐) toggle button.
-
-    - Unstarred: faint outline star (#6E7681).
-    - Starred: bright golden star (#FFB900).
-    """
-
     def __init__(self, starred: bool = False, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
@@ -161,7 +101,6 @@ class StarButton(QtWidgets.QAbstractButton):
         r_outer = min(rect.width(), rect.height()) / 2.0
         r_inner = r_outer * 0.44
 
-        import math
         points = []
         angle = -math.pi / 2.0
         step = math.pi / 5.0
@@ -185,16 +124,10 @@ class StarButton(QtWidgets.QAbstractButton):
             painter.drawPolygon(poly)
 
 
-# =============================================================================
-# Task Card Item Widget (Microsoft To Do style)
-# =============================================================================
-
 class TaskCardWidget(QtWidgets.QFrame):
-    """An individual task card item formatted like Microsoft To Do."""
-
-    task_status_changed = pyqtSignal(str, bool)   # (task_id, is_done)
-    task_priority_changed = pyqtSignal(str, str) # (task_id, priority)
-    task_delete_requested = pyqtSignal(str)      # (task_id)
+    task_status_changed = pyqtSignal(str, bool)
+    task_priority_changed = pyqtSignal(str, str)
+    task_delete_requested = pyqtSignal(str)
     open_location_requested = pyqtSignal(str, int)
 
     def __init__(self, task: Task, parent=None):
@@ -223,18 +156,15 @@ class TaskCardWidget(QtWidgets.QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(10)
 
-        # 1. Circle Checkbox
         self.check_circle = CheckCircleButton(checked=self.task.is_done, parent=self)
         self.check_circle.setAccessibleName("Готовность задачи")
         self.check_circle.clicked.connect(self._on_check_clicked)
         layout.addWidget(self.check_circle, 0, Qt.AlignmentFlag.AlignTop)
 
-        # 2. Body: Title + Metadata Chips
         body_layout = QtWidgets.QVBoxLayout()
         body_layout.setContentsMargins(0, 0, 0, 0)
         body_layout.setSpacing(4)
 
-        # Title
         self.title_label = QtWidgets.QLabel(self.task.title)
         self.title_label.setWordWrap(True)
         self.title_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
@@ -250,12 +180,10 @@ class TaskCardWidget(QtWidgets.QFrame):
             self.title_label.setStyleSheet("color: #EDEDED; font-weight: 500;")
         body_layout.addWidget(self.title_label)
 
-        # Metadata Row (Pills)
         meta_layout = QtWidgets.QHBoxLayout()
         meta_layout.setContentsMargins(0, 0, 0, 0)
         meta_layout.setSpacing(6)
 
-        # Priority Pill (if urgent or high)
         if self.task.priority in ("urgent", "high") and not self.task.is_done:
             prio_lbl = QtWidgets.QLabel("Срочно" if self.task.priority == "urgent" else "Высокий")
             prio_lbl.setStyleSheet("""
@@ -269,7 +197,6 @@ class TaskCardWidget(QtWidgets.QFrame):
             """)
             meta_layout.addWidget(prio_lbl)
 
-        # Doing status pill
         if self.task.status == "doing" and not self.task.is_done:
             doing_lbl = QtWidgets.QLabel("В работе")
             doing_lbl.setStyleSheet("""
@@ -287,7 +214,6 @@ class TaskCardWidget(QtWidgets.QFrame):
         body_layout.addLayout(meta_layout)
         layout.addLayout(body_layout, 1)
 
-        # 3. Star Button (Importance ⭐)
         is_starred = self.task.priority in ("urgent", "high")
         self.star_btn = StarButton(starred=is_starred, parent=self)
         self.star_btn.setAccessibleName("Важность задачи")
@@ -333,21 +259,18 @@ class TaskCardWidget(QtWidgets.QFrame):
             }
         """)
 
-        # 1. Toggle Done
         act_toggle = menu.addAction(
             line_icon("back" if self.task.is_done else "check"),
             "Вернуть в активные" if self.task.is_done else "Отметить как выполненную"
         )
         act_toggle.triggered.connect(lambda: self.task_status_changed.emit(self.task.id, not self.task.is_done))
 
-        # 2. Toggle Star
         is_starred = self.task.priority in ("urgent", "high")
         act_star = menu.addAction(line_icon("star"), "Снять отметку важности" if is_starred else "Отметить как важную")
         act_star.triggered.connect(lambda: self.task_priority_changed.emit(
             self.task.id, "medium" if is_starred else "urgent"
         ))
 
-        # 3. Status
         status_menu = menu.addMenu("Статус")
         for s_key, s_label in STATUSES.items():
             act = status_menu.addAction(s_label)
@@ -357,33 +280,24 @@ class TaskCardWidget(QtWidgets.QFrame):
 
         menu.addSeparator()
 
-        # 4. Jump to code
         if self.task.file:
             act_goto = menu.addAction(line_icon("code"), "Перейти к привязанному коду")
             act_goto.triggered.connect(self._on_location_clicked)
 
-        # 5. Copy Text
         act_copy = menu.addAction(line_icon("copy"), "Копировать текст задачи")
         act_copy.triggered.connect(lambda: QtWidgets.QApplication.clipboard().setText(self.task.title))
 
         menu.addSeparator()
 
-        # 6. Delete
         act_del = menu.addAction(line_icon("trash"), "Удалить задачу")
         act_del.triggered.connect(lambda: self.task_delete_requested.emit(self.task.id))
 
         menu.exec(event.globalPos())
 
 
-# =============================================================================
-# Main Microsoft To Do-Style Panel
-# =============================================================================
-
 class TodoPanel(QtWidgets.QWidget):
-    """Microsoft To Do-inspired Task and To Do workbench panel for PyScribe."""
-
-    open_location_requested = pyqtSignal(str, int)  # (file_path, line)
-    task_count_changed = pyqtSignal(int, bool)      # (active_count, has_urgent)
+    open_location_requested = pyqtSignal(str, int)
+    task_count_changed = pyqtSignal(int, bool)
 
     def __init__(self, main_window=None, parent=None):
         q_parent = parent if isinstance(parent, QtWidgets.QWidget) else (
@@ -395,21 +309,15 @@ class TodoPanel(QtWidgets.QWidget):
 
         self.root_path: Optional[Path] = None
         self.task_store: TaskStore = TaskStore(None)
-        self.current_filter: str = "all"  # all, urgent, doing, done
         self.completed_collapsed: bool = False
-        self.sort_mode: str = "default"   # default, importance, title
 
         self._build_ui()
 
-    # =========================================================================
-    # UI Construction
-    # =========================================================================
     def _build_ui(self):
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(12, 12, 12, 10)
         main_layout.setSpacing(10)
 
-        # 1. Header (Microsoft To Do style)
         header_layout = QtWidgets.QVBoxLayout()
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(2)
@@ -423,15 +331,6 @@ class TodoPanel(QtWidgets.QWidget):
         top_row.addWidget(title_lbl)
 
         top_row.addStretch()
-
-        # Action Buttons
-        self.btn_sort = QtWidgets.QToolButton()
-        self.btn_sort.setToolTip("Сортировка задач")
-        set_line_icon(self.btn_sort, "outline", size=14)
-        self.btn_sort.setObjectName("msGhostBtn")
-        self.btn_sort.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._build_sort_menu()
-        top_row.addWidget(self.btn_sort)
 
         self.btn_refresh = QtWidgets.QToolButton()
         self.btn_refresh.setToolTip("Обновить задачи")
@@ -450,14 +349,12 @@ class TodoPanel(QtWidgets.QWidget):
 
         header_layout.addLayout(top_row)
 
-        # Dynamic Date / Subtitle
         self.subtitle_lbl = QtWidgets.QLabel(self._get_formatted_date())
         self.subtitle_lbl.setStyleSheet("font-size: 11px; color: #9E9EA7;")
         header_layout.addWidget(self.subtitle_lbl)
 
         main_layout.addLayout(header_layout)
 
-        # 2. Microsoft To Do "Add a Task" Capsule Bar
         self.add_capsule = QtWidgets.QFrame()
         self.add_capsule.setObjectName("addCapsule")
         self.add_capsule.setStyleSheet("""
@@ -511,47 +408,6 @@ class TodoPanel(QtWidgets.QWidget):
 
         main_layout.addWidget(self.add_capsule)
 
-        # 3. Smart Filter Icons — a single row of icon-only 24px Fluent squares.
-        filter_layout = QtWidgets.QHBoxLayout()
-        filter_layout.setContentsMargins(0, 0, 0, 0)
-        filter_layout.setSpacing(6)
-
-        def _paint_filter_icon(button: QtWidgets.QPushButton, icon_name: str):
-            """Tint the codicon white on the accent background, grey otherwise."""
-            color = "#FFFFFF" if button.isChecked() else "#9CA3AF"
-            button.setIcon(line_icon(icon_name, color))
-            button.setIconSize(QtCore.QSize(14, 14))
-
-        self._filter_chips = {}
-        for key, tooltip, icon in (
-            ("all", "Все задачи", "checklist"),
-            ("urgent", "Важные", "star"),
-            ("doing", "В работе", "play"),
-            ("done", "Готово", "check"),
-        ):
-            btn = QtWidgets.QPushButton()
-            btn.setObjectName("msFilterIcon")
-            btn.setCheckable(True)
-            btn.setChecked(key == "all")
-            btn.setFixedSize(24, 24)
-            btn.setStyleSheet(_FILTER_ICON_QSS)
-            btn.setToolTip(tooltip)
-            btn.setAccessibleName(tooltip)
-            btn.setAccessibleDescription(f"Фильтр задач: {tooltip}")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            btn.toggled.connect(
-                lambda checked=False, b=btn, n=icon: _paint_filter_icon(b, n)
-            )
-            btn.clicked.connect(lambda checked=False, k=key: self._set_filter(k))
-            _paint_filter_icon(btn, icon)
-            filter_layout.addWidget(btn)
-            self._filter_chips[key] = btn
-
-        filter_layout.addStretch(1)
-        main_layout.addLayout(filter_layout)
-
-        # 5. Scroll Area with Task Cards
         self.scroll_area = QtWidgets.QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -567,11 +423,6 @@ class TodoPanel(QtWidgets.QWidget):
 
         self.scroll_area.setWidget(self.cards_container)
         main_layout.addWidget(self.scroll_area, 1)
-
-        # 6. Status Footer
-        self.status_footer = QtWidgets.QLabel("")
-        self.status_footer.setStyleSheet("color: #A4AAB5; font-size: 11px;")
-        main_layout.addWidget(self.status_footer)
 
         # Ghost buttons general styling
         self.setStyleSheet("""
@@ -594,21 +445,6 @@ class TodoPanel(QtWidgets.QWidget):
         now = datetime.datetime.now()
         day_str = days[now.weekday()]
         return f"{day_str}, {now.day} {months[now.month - 1]}"
-
-    def _build_sort_menu(self):
-        menu = QtWidgets.QMenu(self.btn_sort)
-        menu.setStyleSheet(self._menu_style())
-
-        act_def = menu.addAction(line_icon("outline"), "По умолчанию")
-        act_def.triggered.connect(lambda: self._set_sort_mode("default"))
-
-        act_imp = menu.addAction(line_icon("star"), "По важности")
-        act_imp.triggered.connect(lambda: self._set_sort_mode("importance"))
-
-        act_title = menu.addAction(line_icon("down"), "По алфавиту")
-        act_title.triggered.connect(lambda: self._set_sort_mode("title"))
-
-        self.btn_sort.setMenu(menu)
 
     def _build_more_menu(self):
         menu = QtWidgets.QMenu(self.btn_more)
@@ -647,38 +483,19 @@ class TodoPanel(QtWidgets.QWidget):
             }
         """
 
-    # =========================================================================
-    # Lifecycle & Data Management
-    # =========================================================================
     def set_project(self, project_root: Optional[str | Path]):
-        """Bind panel to opened project or clear when closed."""
         self.root_path = Path(project_root).resolve() if project_root else None
         self.task_store.set_root(str(self.root_path) if self.root_path else None)
         self._render_tasks()
 
     def refresh_tasks(self):
-        """Reload project tasks and update view."""
         if self.root_path and self.root_path.is_dir():
             previous_tasks, previous_error = self.task_store.tasks, self.task_store.error
             if self.task_store.load() == previous_tasks and self.task_store.error == previous_error:
                 return
         self._render_tasks()
 
-    def _set_sort_mode(self, mode: str):
-        self.sort_mode = mode
-        self._render_tasks()
-
-    def _set_filter(self, filter_key: str):
-        self.current_filter = filter_key
-        for k, btn in self._filter_chips.items():
-            btn.setChecked(k == filter_key)
-        self._render_tasks()
-
-    # =========================================================================
-    # Task Creation & Mutation
-    # =========================================================================
     def _create_quick_task(self):
-        """Quick add task from the Microsoft To Do capsule bar."""
         title = self.input_task_title.text().strip()
         if not title:
             return
@@ -720,21 +537,6 @@ class TodoPanel(QtWidgets.QWidget):
         self.completed_collapsed = not self.completed_collapsed
         self._render_tasks()
 
-    # =========================================================================
-    # Rendering
-    # =========================================================================
-    def _matches_filter(self, task: Task) -> bool:
-        # Category Filter (the text-search field was removed; the query is
-        # always empty, so filtering is driven by the filter icons only).
-        if self.current_filter == "urgent" and task.priority not in ("urgent", "high"):
-            return False
-        elif self.current_filter == "doing" and task.status != "doing":
-            return False
-        elif self.current_filter == "done" and not task.is_done:
-            return False
-
-        return True
-
     def _clear_layout(self, layout):
         while layout.count():
             item = layout.takeAt(0)
@@ -745,7 +547,6 @@ class TodoPanel(QtWidgets.QWidget):
                 self._clear_layout(item.layout())
 
     def _render_tasks(self):
-        """Populate scroll area with cards in Microsoft To Do aesthetic."""
         self._clear_layout(self.cards_layout)
 
         all_tasks = list(self.task_store.tasks)
@@ -754,21 +555,12 @@ class TodoPanel(QtWidgets.QWidget):
 
         self.task_count_changed.emit(active_count, has_urgent)
 
-        filtered = [t for t in all_tasks if self._matches_filter(t)]
+        ordered = list(all_tasks)
+        ordered.sort(key=lambda t: t.sort_key)
 
-        # Sorting
-        if self.sort_mode == "importance":
-            filtered.sort(key=lambda t: (0 if t.priority == "urgent" else (1 if t.priority == "high" else 2), t.created))
-        elif self.sort_mode == "title":
-            filtered.sort(key=lambda t: t.title.lower())
-        else:
-            # Default: active high priority first, completed last
-            filtered.sort(key=lambda t: t.sort_key)
+        active_tasks = [t for t in ordered if not t.is_done]
+        done_tasks = [t for t in ordered if t.is_done]
 
-        active_tasks = [t for t in filtered if not t.is_done]
-        done_tasks = [t for t in filtered if t.is_done]
-
-        # 1. Render Active Task Cards
         for t in active_tasks:
             card = TaskCardWidget(t, parent=self.cards_container)
             card.task_status_changed.connect(self._on_task_status_changed)
@@ -777,9 +569,7 @@ class TodoPanel(QtWidgets.QWidget):
             card.open_location_requested.connect(self._jump_to_location)
             self.cards_layout.addWidget(card)
 
-        # 2. Render Collapsible Completed Section (Microsoft To Do style)
         if done_tasks:
-            # Section separator & header button
             done_header_btn = QtWidgets.QPushButton()
             set_line_icon(done_header_btn, "chevron-right" if self.completed_collapsed else "chevron-down", size=16)
             done_header_btn.setText("Завершено")
@@ -810,7 +600,6 @@ class TodoPanel(QtWidgets.QWidget):
                     card.open_location_requested.connect(self._jump_to_location)
                     self.cards_layout.addWidget(card)
 
-        # 3. Empty State
         if not active_tasks and not done_tasks:
             empty_frame = QtWidgets.QFrame()
             empty_l = QtWidgets.QVBoxLayout(empty_frame)
@@ -823,13 +612,12 @@ class TodoPanel(QtWidgets.QWidget):
             icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_l.addWidget(icon_lbl)
 
-            msg_title = QtWidgets.QLabel("Задачи не найдены" if all_tasks else "Список задач пуст")
+            msg_title = QtWidgets.QLabel("Список задач пуст")
             msg_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
             msg_title.setStyleSheet("color: #EDEDED; font-size: 14px; font-weight: 600;")
             empty_l.addWidget(msg_title)
 
-            msg_desc = QtWidgets.QLabel("Измените запрос или фильтр." if all_tasks
-                                       else "Добавьте задачу, чтобы спланировать работу.")
+            msg_desc = QtWidgets.QLabel("Добавьте задачу, чтобы спланировать работу.")
             msg_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
             msg_desc.setWordWrap(True)
             msg_desc.setStyleSheet("color: #71717A; font-size: 12px;")
@@ -839,13 +627,6 @@ class TodoPanel(QtWidgets.QWidget):
 
         self.cards_layout.addStretch(1)
 
-        # Footer update
-        total_done = sum(1 for t in all_tasks if t.is_done)
-        self.status_footer.setText("")
-
-    # =========================================================================
-    # Import / Export
-    # =========================================================================
     def _export_markdown(self):
         default_path = (self.root_path / "TODO.md") if self.root_path else Path("TODO.md")
         fp, _ = QtWidgets.QFileDialog.getSaveFileName(

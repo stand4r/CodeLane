@@ -39,7 +39,6 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setProperty("pyscribeSpecial", "projectAnalyzers")
         name = project.get("name", "Проект") if isinstance(project, dict) else project.name
-        self.setFont(QtGui.QFont("Segoe UI", 9))
         self._build(name)
         self._update_plan()
 
@@ -143,6 +142,7 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
         self.result_hint = self._label("", "analysisChooserHint", panel_layout)
         actions = QtWidgets.QHBoxLayout()
         self.view_button = QtWidgets.QPushButton("К результатам")
+        self.view_button.setObjectName("secondaryAction")
         self.view_button.setToolTip("Открыть вкладку «Анализ проекта»")
         self.view_button.clicked.connect(self.open_analysis_requested)
         apply = QtWidgets.QPushButton("Применить")
@@ -221,6 +221,7 @@ class ProjectAnalyzerDialog(QtWidgets.QDialog):
     def __init__(self, project, current=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Анализаторы проекта")
+        self.setObjectName("analysisChooserDialog")
         self.resize(900, 700)
         self.editor = AnalyzerProfilesEditor(project, current=current, parent=self)
         self.editor.view_button.hide()

@@ -8,7 +8,7 @@ import logging
 from design.icons import set_line_icon
 from PyQt6 import QtWidgets, QtCore, QtGui
 from PyQt6.QtGui import QIcon, QDesktopServices
-from PyQt6.QtCore import Qt, QFileInfo
+from PyQt6.QtCore import Qt
 from pathlib import Path
 
 from core.file_templates import load_templates
@@ -145,7 +145,8 @@ class Explorer(QtWidgets.QTreeView):
         # Short feedback so the user sees the refresh actually happened.
         try:
             from widgets.animations import flash
-            flash(self.viewport(), color="#00F2FE", alpha=28, duration=320)
+            from design.colors import workbench_accent
+            flash(self.viewport(), color=workbench_accent(), alpha=28, duration=320)
         except Exception:
             pass
 

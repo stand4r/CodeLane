@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import re
-from typing import Iterable, List
+from typing import List
 
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtGui, QtWidgets
 
 __all__ = [
     "MIN_SCALE",

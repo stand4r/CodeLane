@@ -5,6 +5,8 @@ from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QSize
 from design import icons as codicons
+from design.brand_mark import CodeLaneMark
+from widgets.RunProfileSelector import RunProfileSelector
 
 # VS Code-like custom title bar. The menu strip inside it uses 24px hit areas
 # and 13px text, matching the rest of the chrome typography.
@@ -15,11 +17,24 @@ WINDOW_CONTROL_SIZE = QSize(46, 30)
 
 
 class OmniSearchPill(QtWidgets.QFrame):
+    """Top-bar quick-open target; border/background are painted (Fusion ignores QSS borders)."""
+
     clicked = QtCore.pyqtSignal()
+
+    @staticmethod
+    def _mix(a: QtGui.QColor, b: QtGui.QColor, amount: float) -> QtGui.QColor:
+        return QtGui.QColor(*[
+            round(x + (y - x) * amount)
+            for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])
+        ])
 
     def __init__(self, base_path: Path, parent=None):
         super().__init__(parent)
         self.setObjectName("omniSearchPill")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        self.setAutoFillBackground(False)
+        self.setStyleSheet("QFrame#omniSearchPill { background: transparent; border: none; }")
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(30)
         self.setMinimumWidth(36)
@@ -28,15 +43,19 @@ class OmniSearchPill(QtWidgets.QFrame):
         self.setToolTip("Поиск файлов и команд (Ctrl+P)")
         self.setAccessibleName("Поиск файлов и команд")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._hover = False
+        self._fill = QtGui.QColor("#1A2430")
+        self._hover_fill = QtGui.QColor("#212C3A")
+        self._border = QtGui.QColor("#4A5A6C")
+        self._accent = QtGui.QColor("#5EA6FF")
         pill_layout = QtWidgets.QHBoxLayout(self)
         pill_layout.setContentsMargins(8, 0, 6, 0)
         pill_layout.setSpacing(6)
 
-        lens_icon = QtWidgets.QLabel()
-        lens_icon.setPixmap(codicons.codicon_icon("search", 16, "#9D9D9D").pixmap(16, 16))
-        lens_icon.setFixedSize(16, 16)
-        lens_icon.setStyleSheet("background: transparent; border: none;")
-        pill_layout.addWidget(lens_icon, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self._lens_icon = QtWidgets.QLabel()
+        self._lens_icon.setFixedSize(16, 16)
+        self._lens_icon.setStyleSheet("background: transparent; border: none;")
+        pill_layout.addWidget(self._lens_icon, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         prompt = QtWidgets.QLabel("Поиск файлов и команд")
         prompt.setObjectName("omniSearchPrompt")
@@ -46,6 +65,77 @@ class OmniSearchPill(QtWidgets.QFrame):
         self._shortcut = QtWidgets.QLabel("Ctrl+P", self)
         self._shortcut.setObjectName("omniSearchShortcut")
         pill_layout.addWidget(self._shortcut)
+        self.refresh_palette()
+
+    def refresh_palette(self):
+        from utils.settings_manager import get_settings_manager
+
+        settings = get_settings_manager().get_all_settings()
+        bar = QtGui.QColor(settings.get("app_background", "#0F141A"))
+        fill = QtGui.QColor(settings.get("input_background", "#1A2430"))
+        if abs(fill.lightness() - bar.lightness()) < 12:
+            fill = bar.lighter(114)
+        muted = QtGui.QColor(settings.get("text_secondary", "#9DAEC1"))
+        border = self._mix(QtGui.QColor(settings.get("border_color", "#2A3542")), muted, 0.5)
+        self._fill = fill
+        self._hover_fill = QtGui.QColor(settings.get("hover_background", "#212C3A"))
+        self._border = border
+        self._accent = QtGui.QColor(settings.get("accent_color", "#5EA6FF"))
+        text = settings.get("text_primary", "#E3ECF7")
+        self._lens_icon.setPixmap(
+            codicons.codicon_icon("search", 16, muted.name()).pixmap(16, 16)
+        )
+        self._prompt.setStyleSheet(f"color: {text}; background: transparent; border: none;")
+        self._shortcut.setStyleSheet(
+            f"QLabel#omniSearchShortcut {{"
+            f"background: transparent; color: {muted.name()};"
+            f"border: none; border-radius: 5px;"
+            f"padding: 1px 6px; font-size: 11px;"
+            f"}}"
+        )
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        inset = 0.75
+        rect = QtCore.QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+        radius = min(9.0, max(4.0, rect.height() / 2.0 - 0.5))
+        if self.hasFocus():
+            fill = self._hover_fill
+            border = self._accent
+        elif self._hover:
+            fill = self._hover_fill
+            border = self._border.lighter(115)
+        else:
+            fill = self._fill
+            border = self._border
+        pen = QtGui.QPen(border)
+        pen.setWidthF(0.5)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.end()
+        super().paintEvent(event)
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
 
     def sizeHint(self):
         return QSize(self.maximumWidth(), self.height())
@@ -70,8 +160,83 @@ class OmniSearchPill(QtWidgets.QFrame):
         super().mousePressEvent(event)
 
 
+class AgentTopButton(QtWidgets.QToolButton):
+    """Кнопка агента: пульсирует при обращении и светится во время работы.
+
+    Пульсация и «свечение» рисуются цветом иконки и мягкой тенью, поэтому
+    кнопка остаётся обычным QToolButton и не требует отдельной отрисовки.
+    """
+
+    BASE_COLOR = QtGui.QColor("#9D9D9D")
+    ACCENT_COLOR = QtGui.QColor("#6FB8FF")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._busy = False
+        self._level = 0.0
+        self._base_size = 17
+        self._glow = QtWidgets.QGraphicsDropShadowEffect(self)
+        self._glow.setOffset(0, 0)
+        self._glow.setBlurRadius(0)
+        self._glow.setColor(self.ACCENT_COLOR)
+        self.setGraphicsEffect(self._glow)
+        self._animation = QtCore.QVariantAnimation(self)
+        self._animation.setDuration(360)
+        self._animation.valueChanged.connect(self._apply_level)
+        self._animation.finished.connect(self._on_animation_finished)
+        self._apply_level(0.0)
+
+    @classmethod
+    def _mixed_color(cls, level: float) -> QtGui.QColor:
+        base, accent = cls.BASE_COLOR, cls.ACCENT_COLOR
+        return QtGui.QColor(
+            round(base.red() + (accent.red() - base.red()) * level),
+            round(base.green() + (accent.green() - base.green()) * level),
+            round(base.blue() + (accent.blue() - base.blue()) * level),
+        )
+
+    def _apply_level(self, value) -> None:
+        self._level = max(0.0, min(1.0, float(value)))
+        color = self._mixed_color(self._level)
+        self.setIcon(codicons.ai_icon(self._base_size, color.name()))
+        self._glow.setBlurRadius(round(18 * self._level))
+        self._glow.setColor(color)
+
+    def set_base_size(self, size: int) -> None:
+        """Масштаб интерфейса задаёт базовый размер иконки."""
+        self._base_size = max(8, int(size))
+        self.setIconSize(QtCore.QSize(self._base_size, self._base_size))
+        self._apply_level(self._level)
+
+    def _on_animation_finished(self) -> None:
+        if not self._busy:
+            self._apply_level(0.0)
+
+    def set_busy(self, busy: bool) -> None:
+        """Во время выполнения команды иконка светится ровным акцентом."""
+        busy = bool(busy)
+        if busy == self._busy:
+            return
+        self._busy = busy
+        self._animation.stop()
+        self.setToolTip(
+            "Агент выполняет команду…" if busy
+            else "Открыть вкладку агента (Ctrl+Shift+I)"
+        )
+        if busy:
+            self._animation.setDuration(1200)
+            self._animation.setLoopCount(-1)
+            self._animation.setStartValue(0.55)
+            self._animation.setKeyValueAt(0.5, 1.0)
+            self._animation.setEndValue(0.55)
+            self._animation.start()
+        else:
+            self._apply_level(0.0)
+
+
 class WorkbenchTopBar(QtWidgets.QFrame):
     """Workspace title, command search and panel controls."""
+
     def __init__(self, window):
         super().__init__(window)
         self.window = window
@@ -99,24 +264,9 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         base_path = getattr(getattr(window, "app_manager", None), "base_path", Path(__file__).resolve().parent.parent)
         self._base_path = Path(base_path)
 
-        # Brand mark sits to the left of the "CodeLane" wordmark. A dedicated
-        # monochrome glyph is used so it stays crisp at 16 px on any background
-        # (the coloured app icon turns to mush at that size).
-        brand = QtWidgets.QLabel()
+        # Drawn as vectors: the bitmap glyph goes soft at title-bar size.
+        brand = CodeLaneMark(self.menu_group, height=16)
         brand.setObjectName("appBrandIcon")
-        brand.setStyleSheet("background: transparent; border: none;")
-        brand.setFixedSize(20, 20)
-        brand.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        glyph = self._base_path / "src" / "icon_titlebar_2x.png"
-        if not glyph.exists():
-            glyph = self._base_path / "src" / "icon_titlebar.png"
-        pixmap = QtGui.QPixmap(str(glyph))
-        if not pixmap.isNull():
-            brand.setPixmap(pixmap.scaled(16, 16, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-                                          QtCore.Qt.TransformationMode.SmoothTransformation))
-        else:
-            icon = self._base_path / "src" / "icon_app_32.png"
-            brand.setPixmap(QtGui.QIcon(str(icon)).pixmap(16, 16))
         menu_layout.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         title = QtWidgets.QLabel("CodeLane")
@@ -146,15 +296,24 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         menu_layout.addWidget(self.compact_menu)
         self.compact_menu.hide()
 
-        self.agent_button = QtWidgets.QToolButton(self.menu_group)
+        self.agent_button = AgentTopButton(self.menu_group)
         self.agent_button.setObjectName("topAgentToggle")
-        self.agent_button.setIcon(codicons.ai_icon(17, "#9D9D9D"))
         self.agent_button.setText("Агент")
         self.agent_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.agent_button.setToolTip("Открыть вкладку агента (Ctrl+Shift+I)")
         self.agent_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.agent_button.clicked.connect(self.window.show_ai_agent)
         menu_layout.addWidget(self.agent_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+        # Выбор профиля запуска из .codelane/run.json: F5 использует его.
+        self.run_profile_selector = RunProfileSelector(self.menu_group)
+        self.run_profile_selector.run_requested.connect(lambda: self._run_profile(False))
+        self.run_profile_selector.debug_requested.connect(lambda: self._run_profile(True))
+        self.run_profile_selector.profile_changed.connect(self._run_profile_changed)
+        self.run_profile_selector.hide()
+        menu_layout.addWidget(
+            self.run_profile_selector, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
 
         layout.addSpacing(MENU_SEARCH_SPACING)
 
@@ -358,12 +517,20 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                     ("Запустить тесты проекта", "", lambda: w.workbench.run_tests()),
                     ("Запустить выделенный фрагмент", None, w.action_run_selected_snippet),
                 )),
+                ("Профили запуска", (
+                    ("Запустить выбранный профиль", "F5",
+                     lambda *_: w.action_run_profile()),
+                    ("Отладка выбранного профиля", "Shift+F5",
+                     lambda *_: w.action_run_profile(debug=True)),
+                    ("Открыть .codelane/run.json", None,
+                     lambda *_: w.action_edit_run_profiles()),
+                    ("Перечитать профили", None, lambda: w.refresh_run_profiles()),
+                )),
                 ("Терминал", (("Новый терминал", None, w.new_terminal),)),
             ),
             "Инструменты": (
                 ("Рабочая среда", (
                     ("Настройки", None, w.action_open_settings),
-                    ("Браузер", None, w.action_open_browser),
                     ("Интеграция с проводником…", None, w.action_shell_integration),
                 )),
                 ("ИИ-агент", (
@@ -411,6 +578,18 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 menu.addAction(action)
         return menu
 
+    def _run_profile(self, debug=False):
+        """Запустить выбранный профиль через главное окно (если метод доступен)."""
+        handler = getattr(self.window, "action_run_profile", None)
+        if callable(handler):
+            handler(debug=debug)
+
+    def _run_profile_changed(self, name):
+        """Сообщить главному окну о смене профиля в тулбаре."""
+        handler = getattr(self.window, "on_run_profile_changed", None)
+        if callable(handler) and name:
+            handler(name)
+
     def _fit_menu_strip(self):
         if not hasattr(self, "window_controls"):
             return
@@ -418,11 +597,19 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < 900
             else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         )
-        full_menu_width = self.menu_strip.sizeHint().width() + self.agent_button.sizeHint().width() + 125
+        full_menu_width = (self.menu_strip.sizeHint().width()
+                           + self.agent_button.sizeHint().width()
+                           + 125)
         compact = self.width() < 2 * full_menu_width + 350
         self.menu_strip.setVisible(not compact)
         self.compact_menu.setVisible(compact)
         self._center_search()
+
+    def set_agent_busy(self, busy: bool):
+        """Иконка агента светится, пока выполняется команда пользователя."""
+        setter = getattr(getattr(self, "agent_button", None), "set_busy", None)
+        if callable(setter):
+            setter(busy)
 
     def _center_search(self):
         layout = self._chrome_layout
@@ -446,6 +633,11 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         super().resizeEvent(event)
         self._fit_menu_strip()
 
+    def refresh_search_pill(self):
+        pill = getattr(self, "search_pill", None)
+        if pill is not None and hasattr(pill, "refresh_palette"):
+            pill.refresh_palette()
+
     def set_project(self, name):
         # Keep the search action discoverable while exposing the workspace name.
         self.search_pill._prompt.setText(name or "Поиск файлов и команд")
@@ -460,6 +652,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         try:
             self.search_pill.setFixedHeight(scale_px(30))
             self.search_pill.setMaximumWidth(scale_px(420))
+            self.refresh_search_pill()
         except Exception:
             pass
         for button in (self.minimize_button, self.maximize_button, self.close_button):
@@ -467,6 +660,10 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             button.setIconSize(QtCore.QSize(scale_px(16), scale_px(16)))
             self._refresh_window_icon(button)
         self.agent_button.setIconSize(QtCore.QSize(scale_px(17), scale_px(17)))
+        self.agent_button.set_base_size(scale_px(17))
+        selector = getattr(self, "run_profile_selector", None)
+        if selector is not None and hasattr(selector, "on_ui_scale_changed"):
+            selector.on_ui_scale_changed(percent)
         self._fit_menu_strip()
 
 

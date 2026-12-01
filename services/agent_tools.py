@@ -2,8 +2,7 @@
 
 The agent runs model-requested actions through this module instead of touching
 the disk directly. Restricted modes confine file tools to the open project;
-full mode permits computer-wide paths and shell commands under the Windows
-user account.
+full mode permits computer-wide paths and shell commands under the signed-in user.
 
 Plain Python on purpose — no Qt imports, fully unit-testable.
 """
@@ -14,11 +13,9 @@ import json
 from io import StringIO
 import logging
 import os
-import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -30,7 +27,7 @@ from core.file_snapshot import snapshot_bytes, snapshot_file, write_if_unchanged
 from services.temp_files import TempFiles
 from services.workbench_tools import TOOLS as WORKBENCH_TOOLS
 
-__all__ = ["ToolError", "LocalToolbox", "TOOL_DEFINITIONS"]
+__all__ = ["ToolError", "LocalToolbox", "TOOL_DEFINITIONS", "fit_tool_arguments"]
 
 _LOG = logging.getLogger("pyscribe.agent_tools")
 
@@ -42,6 +39,42 @@ MAX_SEARCH_RESULTS = 500
 DEFAULT_TIMEOUT = 30
 MAX_TIMEOUT = 900
 MAX_WRITE_BYTES = 8 * 1024 * 1024
+_USER_SHELLS = {"cmd", "powershell"} if os.name == "nt" else {"bash", "sh"}
+_USER_SHELL_ENUM = ["cmd", "powershell"] if os.name == "nt" else ["bash", "sh"]
+_SHELL_HINT = (
+    "Команда Windows, включая python script.py. Возвращает вывод и код завершения."
+    if os.name == "nt"
+    else "Команда bash, включая python script.py. Возвращает вывод и код завершения."
+)
+_BROWSER_HINT = (
+    "Открыть URL в браузере Windows по умолчанию."
+    if os.name == "nt"
+    else "Открыть URL в браузере по умолчанию."
+)
+
+
+def _host_shell(shell: str, fallback: str) -> str:
+    chosen = str(shell or fallback).strip().lower()
+    if chosen not in _USER_SHELLS:
+        if os.name == "nt":
+            raise ToolError("Укажи оболочку cmd или powershell.")
+        raise ToolError("Укажи оболочку bash или sh.")
+    return chosen
+
+
+def _launch_shell(shell: str, command: str):
+    """Return ``(argv_or_command, shell_mode)`` for the host shell."""
+    if os.name != "nt":
+        executable = shutil.which(shell)
+        if executable is None:
+            raise ToolError(f"Оболочка {shell} не найдена.")
+        return [executable, "-lc", command], False
+    if shell == "powershell":
+        executable = shutil.which("pwsh") or shutil.which("powershell")
+        if not executable:
+            raise ToolError("PowerShell не найден.")
+        return [executable, "-NoProfile", "-NonInteractive", "-Command", command], False
+    return command, True
 
 ACCESS_MODES = {
     "read_only": "Только чтение",
@@ -110,13 +143,13 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
            "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, []),
     _tool("apply_patch", "Применить патч к нескольким файлам. Формат: *** Begin Patch, *** Add/Update/Delete File: путь, @@ и строки с пробелом/+/-, *** End Patch. Для переноса: *** Move to: путь после Update File. Контекст должен быть однозначным. Все файлы проверяются до записи; открытые вкладки меняются в буфере.",
           {"patch": {"type": "string"}}, ["patch"]),
-    _tool("exec_command", "Запустить команду и получить вывод или session_id для продолжения через write_stdin. Сессия ограничена timeout_sec; незавершённые команды останавливаются в конце задачи. Для интерактивных TTY-приложений используй встроенный терминал.",
+    _tool("exec_command", "Запустить команду и получить вывод или session_id для продолжения через write_stdin. Параметр команды — cmd; command принимается как синоним. Сессия ограничена timeout_sec; незавершённые команды останавливаются в конце задачи. Для интерактивных TTY-приложений используй встроенный терминал.",
           {"cmd": {"type": "string"}, "cwd": {"type": "string"},
-           "shell": {"type": "string", "enum": ["cmd", "powershell"]},
+           "shell": {"type": "string", "enum": _USER_SHELL_ENUM},
            "yield_time_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
            "timeout_sec": {"type": "integer", "minimum": 1, "maximum": 900},
            "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 48000}}, ["cmd"]),
-    _tool("write_stdin", "Получить следующий вывод командной сессии или передать текст в stdin. terminate=true останавливает дерево процессов. completed и exit_code подтверждают завершение; дочитай has_more_output.",
+    _tool("write_stdin", "Получить следующий вывод командной сессии или передать текст в stdin. terminate=true останавливает дерево процессов. completed и exit_code подтверждают завершение; дочитай has_more_output. Если процесс уже завершён, ввод не передаётся, а оставшийся вывод возвращается.",
           {"session_id": {"type": "string"}, "chars": {"type": "string"},
            "yield_time_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
            "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 48000},
@@ -124,7 +157,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     _tool("view_image", "Передать локальное изображение PNG, JPEG, GIF или WebP модели для визуальной проверки.",
           {"path": {"type": "string"}}, ["path"]),
     _tool("workspace_state", "Получить актуальное состояние проводника, браузера и анализатора CodeLane. Вызывай повторно после действий пользователя и перед решениями.", {}, []),
-    _tool("browser_navigate", "Открыть URL во встроенном браузере CodeLane.", {"url": {"type": "string"}}, ["url"]),
+    _tool("browser_navigate", _BROWSER_HINT, {"url": {"type": "string"}}, ["url"]),
     _tool("analysis_refresh", "Запустить обновление встроенного анализатора проекта. Результат читать через workspace_state.", {}, []),
     _tool(
         "editor_state",
@@ -169,7 +202,8 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     _tool(
         "search_in_project",
         "Основной инструмент изучения кода. Задай regex=true для селекторов, определений и вызовов. "
-        "Ограничь вывод через glob, context_lines и max_results. query или queries (ИЛИ). "
+        "Ограничь вывод через glob, context_lines и max_results. query или queries (ИЛИ); "
+        "pattern, text и q принимаются как query. "
         "Возвращает пути, номера и нужные строки.",
         {"query": {"type": "string"}, "glob": {"type": "string"}, "regex": {"type": "boolean"},
          "queries": {"type": "array", "items": {"type": "string"}},
@@ -193,8 +227,8 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     ),
     _tool(
         "run_terminal_command",
-        "Команда Windows, включая python script.py. Возвращает вывод и код завершения.",
-        {"command": {"type": "string"}, "shell": {"type": "string", "enum": ["cmd", "powershell"]},
+        _SHELL_HINT,
+        {"command": {"type": "string"}, "shell": {"type": "string", "enum": _USER_SHELL_ENUM},
          "cwd": {"type": "string", "description": "По умолчанию корень проекта"},
          "timeout_sec": {"type": "integer", "default": 30}},
         ["command"],
@@ -298,6 +332,44 @@ TOOL_DEFINITIONS.extend(
     _tool(name, description, properties, required)
     for name, (_, description, properties, required) in WORKBENCH_TOOLS.items()
 )
+
+
+def fit_tool_arguments(handler, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep the arguments a tool method accepts and apply known aliases.
+
+    Models often send ``command`` instead of ``cmd``, ``pattern`` instead of
+    ``query``, or ``timeout_sec`` on a tool that only reads the next page.
+    Unknown keys used to raise TypeError and abort the MCP call.
+    """
+    import inspect
+
+    signature = inspect.signature(handler)
+    parameters = signature.parameters
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters.values()):
+        return dict(payload)
+    accepted = {
+        name for name, param in parameters.items()
+        if param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+    }
+    fitted = {key: value for key, value in payload.items() if key in accepted}
+    aliases = (
+        ("command", "cmd"),
+        ("cmd", "command"),
+        ("pattern", "query"),
+        ("text", "query"),
+        ("q", "query"),
+        ("search", "query"),
+    )
+    for source, target in aliases:
+        if source not in payload or target not in accepted:
+            continue
+        current = fitted.get(target)
+        if current is None or current == "":
+            fitted[target] = payload[source]
+    return fitted
 
 
 class ToolError(RuntimeError):
@@ -624,19 +696,20 @@ class LocalToolbox:
                           max_results: int = 40, case_sensitive: bool = False,
                           output_mode: str = "content") -> str:
         from services.project_search import search_project
+        if isinstance(queries, str):
+            queries = [queries] if queries.strip() else None
         return search_project(self.root, query=query, glob=glob, regex=regex,
                               queries=queries, context_lines=context_lines,
                               max_results=max_results, should_stop=self.should_stop,
                               case_sensitive=case_sensitive, output_mode=output_mode)
 
-    def exec_command(self, cmd, cwd="", shell="powershell", yield_time_ms=1000,
+    def exec_command(self, cmd, cwd="", shell="", yield_time_ms=1000,
                      timeout_sec=300, max_output_chars=12000):
         if not self._allowed("exec_command"):
             raise ToolError("Выполнение команд запрещено настройками доступа.")
         if not isinstance(cmd, str) or not cmd.strip():
             raise ToolError("Нужна непустая команда cmd.")
-        if shell not in {"cmd", "powershell"}:
-            raise ToolError("Укажи оболочку cmd или powershell.")
+        shell = _host_shell(shell, "powershell" if os.name == "nt" else "bash")
         if type(timeout_sec) is not int or not 1 <= timeout_sec <= MAX_TIMEOUT:
             raise ToolError("timeout_sec должен быть от 1 до 900.")
         if (type(yield_time_ms) is not int or not 0 <= yield_time_ms <= 10000
@@ -646,13 +719,7 @@ class LocalToolbox:
         directory = self._resolve(cwd) if cwd else self.root or Path.cwd()
         if not directory.is_dir():
             raise ToolError("Рабочий каталог не найден.")
-        if shell == "powershell":
-            executable = shutil.which("pwsh") or shutil.which("powershell")
-            if not executable:
-                raise ToolError("PowerShell не найден.")
-            launch, shell_mode = [executable, "-NoProfile", "-NonInteractive", "-Command", cmd], False
-        else:
-            launch, shell_mode = cmd, True
+        launch, shell_mode = _launch_shell(shell, cmd)
         self._ask("exec_command", f"{directory}\n{cmd}", "Запустить команду")
         environment = os.environ.copy()
         environment["PATH"] = refreshed_user_path(environment.get("PATH", ""))
@@ -777,7 +844,7 @@ class LocalToolbox:
         return f"Изменён файл {path}."
 
     def run_terminal_command(self, command: str, timeout_sec: int = DEFAULT_TIMEOUT,
-                             shell: str = "cmd", cwd: str = "") -> str:
+                             shell: str = "", cwd: str = "") -> str:
         if not self.allow_commands:
             raise ToolError("Выполнение команд отключено в настройках агента.")
         if self.root is None and self.access_mode != "full":
@@ -785,21 +852,13 @@ class LocalToolbox:
         command = str(command or "").strip()
         if not command:
             raise ToolError("Пустая команда.")
-        shell = str(shell or "cmd").lower()
-        if shell not in {"cmd", "powershell"}:
-            raise ToolError("Укажи оболочку cmd или powershell.")
+        shell = _host_shell(shell, "cmd" if os.name == "nt" else "bash")
         working_directory = self._resolve(cwd) if cwd else self.root or Path.cwd()
         if not working_directory.is_dir():
             raise ToolError(f"Рабочий каталог не найден: {working_directory}")
         self._ask("run_terminal_command", f"{shell} · {working_directory}\n$ {command}",
                   "Выполнить команду")
-        if shell == "powershell":
-            executable = shutil.which("pwsh") or shutil.which("powershell")
-            if executable is None:
-                raise ToolError("PowerShell не найден на компьютере.")
-            launch, shell_mode = [executable, "-NoProfile", "-NonInteractive", "-Command", command], False
-        else:
-            launch, shell_mode = command, True
+        launch, shell_mode = _launch_shell(shell, command)
         timeout = max(1, min(int(timeout_sec or DEFAULT_TIMEOUT), MAX_TIMEOUT))
         process = None
         was_stopped = False
@@ -1440,7 +1499,8 @@ class LocalToolbox:
 
     def browser_navigate(self, url: str):
         if self.ui_action is None:
-            raise ToolError("Браузер CodeLane недоступен.")
+            raise ToolError(
+                "Браузер Windows недоступен." if os.name == "nt" else "Браузер по умолчанию недоступен.")
         return self.ui_action("browser_navigate", {"url": str(url)})
 
     def analysis_refresh(self):
@@ -1508,21 +1568,48 @@ class LocalToolbox:
             raise ToolError(f"Некорректные аргументы инструмента: {exc}") from exc
         if not isinstance(payload, dict):
             raise ToolError("Аргументы инструмента должны быть объектом JSON.")
+        started = time.monotonic()
         try:
             if name in WORKBENCH_TOOLS:
-                return self._run_workbench(name, payload)
-            return handler(**payload)
+                result = self._run_workbench(name, payload)
+            else:
+                result = handler(**fit_tool_arguments(handler, payload))
         except TypeError as exc:
+            self._log_tool(name, payload, started, "TypeError")
             raise ToolError(f"Неверные аргументы для {name}: {exc}") from exc
-        except ToolError:
+        except ToolError as exc:
+            self._log_tool(name, payload, started, str(exc))
             raise
         except Exception as exc:  # noqa: BLE001 - surface as tool output
+            self._log_tool(name, payload, started, type(exc).__name__)
             raise ToolError(f"Ошибка инструмента {name}: {exc}") from exc
+        self._log_tool(name, payload, started, "")
+        return result
+
+    @staticmethod
+    def _log_tool(name, payload, started, error):
+        """Record every tool call so the journal shows what the model asked."""
+        keys = ", ".join(sorted(payload)) or "-"
+        if error:
+            _LOG.warning("Agent tool %s failed (args: %s): %s", name, keys, error)
+        else:
+            _LOG.debug("Agent tool %s ok in %.2fs (args: %s)",
+                       name, time.monotonic() - started, keys)
 
     def _run_workbench(self, name, payload):
         access, description, properties, required = WORKBENCH_TOOLS[name]
-        if set(payload) - properties.keys() or set(required) - payload.keys():
-            raise ToolError(f"Проверь аргументы инструмента {name}.")
+        extra = sorted(set(payload) - properties.keys())
+        missing = [key for key in required if key not in payload]
+        if extra or missing:
+            details = []
+            if missing:
+                details.append("не хватает: " + ", ".join(missing))
+            if extra:
+                details.append("лишние: " + ", ".join(extra))
+            raise ToolError(
+                f"Проверь аргументы инструмента {name} ({'; '.join(details)}). "
+                f"Допустимые параметры: {', '.join(sorted(properties))}."
+            )
         types = {"string": str, "integer": int, "boolean": bool, "array": list}
         for key, value in payload.items():
             schema = properties[key]
@@ -1534,7 +1621,14 @@ class LocalToolbox:
                 "items" in schema and (any(item not in schema["items"]["enum"] for item in value)
                                        or len(set(value)) != len(value))
             ):
-                raise ToolError(f"Недопустимое значение аргумента {key}.")
+                expected = schema["type"]
+                if "enum" in schema:
+                    expected += " одно из: " + ", ".join(map(str, schema["enum"]))
+                if "minimum" in schema or "maximum" in schema:
+                    expected += f" (диапазон {schema.get('minimum', '…')}–{schema.get('maximum', '…')})"
+                raise ToolError(
+                    f"Недопустимое значение аргумента {key}: ожидается {expected}."
+                )
         for key in ("path", "destination"):
             if key in payload:
                 payload[key] = str(self._resolve(payload[key]))

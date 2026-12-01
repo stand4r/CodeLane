@@ -1,7 +1,7 @@
-"""Explorer integration dialog: «Открыть с помощью» and the context menu."""
+"""File-manager integration dialog: «Открыть с помощью» and the context menu."""
 from __future__ import annotations
 
-from PyQt6 import QtCore, QtWidgets
+from PyQt6 import QtWidgets
 
 from core import shell_integration
 
@@ -9,11 +9,12 @@ __all__ = ["ShellIntegrationDialog"]
 
 
 class ShellIntegrationDialog(QtWidgets.QDialog):
-    """One checkbox that registers or removes the per-user Explorer entries."""
+    """One checkbox that registers or removes the per-user file-manager entries."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Интеграция с проводником Windows")
+        self._copy = shell_integration.ui_copy()
+        self.setWindowTitle(self._copy["dialog_title"])
         self.setModal(True)
         self.setMinimumWidth(560)
         self.setObjectName("shellIntegrationDialog")
@@ -25,21 +26,16 @@ class ShellIntegrationDialog(QtWidgets.QDialog):
         root.setContentsMargins(22, 18, 22, 16)
         root.setSpacing(10)
 
-        title = QtWidgets.QLabel("Открывать файлы и папки в PyScribe")
+        title = QtWidgets.QLabel(self._copy["dialog_heading"])
         title.setObjectName("updateTitle")
         root.addWidget(title)
 
-        description = QtWidgets.QLabel(
-            "PyScribe добавит в меню проводника пункт «Открыть в PyScribe» для "
-            "файлов и папок, а также появится в системном окне «Открыть с "
-            "помощью». Записи создаются только для текущего пользователя "
-            "(HKEY_CURRENT_USER) и не требуют прав администратора.")
+        description = QtWidgets.QLabel(self._copy["dialog_description"])
         description.setWordWrap(True)
         description.setObjectName("updateVersion")
         root.addWidget(description)
 
-        self.checkbox = QtWidgets.QCheckBox(
-            "Добавить PyScribe в контекстное меню и «Открыть с помощью»")
+        self.checkbox = QtWidgets.QCheckBox(self._copy["dialog_checkbox"])
         self.checkbox.toggled.connect(self._toggle)
         root.addWidget(self.checkbox)
 
@@ -48,9 +44,7 @@ class ShellIntegrationDialog(QtWidgets.QDialog):
         self.status.setWordWrap(True)
         root.addWidget(self.status)
 
-        hint = QtWidgets.QLabel(
-            "Файлы открываются в редакторе, папки — как проект.\n"
-            "Если PyScribe уже запущен, новый файл откроется в текущем окне.")
+        hint = QtWidgets.QLabel(self._copy["dialog_hint"])
         hint.setObjectName("updateVersion")
         hint.setWordWrap(True)
         root.addWidget(hint)
@@ -68,18 +62,17 @@ class ShellIntegrationDialog(QtWidgets.QDialog):
         self.checkbox.blockSignals(True)
         self.checkbox.setChecked(registered)
         self.checkbox.blockSignals(False)
-        self.status.setText("Интеграция включена." if registered
-                            else "Интеграция выключена.")
+        self.status.setText(self._copy["status_on"] if registered else self._copy["status_off"])
 
     def _toggle(self, checked: bool):
         if checked:
             ok, errors = shell_integration.register()
-            message = "Готово: PyScribe добавлен в меню проводника." if ok \
-                else "Не удалось добавить записи:\n" + "\n".join(errors[:4])
+            message = self._copy["added"] if ok \
+                else self._copy["add_failed"] + "\n" + "\n".join(errors[:4])
         else:
             ok, errors = shell_integration.unregister()
-            message = "Записи удалены." if ok \
-                else "Не удалось удалить записи:\n" + "\n".join(errors[:4])
+            message = self._copy["removed"] if ok \
+                else self._copy["remove_failed"] + "\n" + "\n".join(errors[:4])
         self.status.setText(message)
         if not ok:
             self.checkbox.blockSignals(True)

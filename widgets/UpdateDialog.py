@@ -71,9 +71,7 @@ class UpdateDialog(QtWidgets.QDialog):
         else:
             self._render_release()
 
-    # ------------------------------------------------------------------
     # UI
-    # ------------------------------------------------------------------
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)
@@ -164,9 +162,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self.status_label.setText(text)
         self.status_label.setStyleSheet("color:#E58A8A;" if error else "color:#8B949E;")
 
-    # ------------------------------------------------------------------
     # Checking
-    # ------------------------------------------------------------------
     def _start_check(self):
         if not self._alive:
             return
@@ -250,9 +246,7 @@ class UpdateDialog(QtWidgets.QDialog):
             self.action_btn.setEnabled(True)
             self.later_btn.setText("Закрыть")
 
-    # ------------------------------------------------------------------
     # Actions
-    # ------------------------------------------------------------------
     def _on_action(self):
         if not self._newer:
             self._start_check()
@@ -409,9 +403,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self._remember_skipped()
         self.close()
 
-    # ------------------------------------------------------------------
     # Settings / lifecycle
-    # ------------------------------------------------------------------
     def _remember_check_time(self):
         try:
             from utils.settings_manager import get_settings_manager

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import html
 import re
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -55,10 +55,12 @@ def chat_editor_font() -> QtGui.QFont:
 
     try:
         settings = get_settings_manager()
-        family = str(settings.get_setting("editor_font", "Cascadia Code"))
-        points = int(settings.get_setting("editor_font_size", 13) or 13)
+        from app.styling import DEFAULT_EDITOR_FONT, DEFAULT_EDITOR_FONT_SIZE
+        family = str(settings.get_setting("editor_font", DEFAULT_EDITOR_FONT))
+        points = int(settings.get_setting("editor_font_size", DEFAULT_EDITOR_FONT_SIZE) or DEFAULT_EDITOR_FONT_SIZE)
     except RuntimeError:
-        family, points = "Cascadia Code", 13
+        from app.styling import DEFAULT_EDITOR_FONT, DEFAULT_EDITOR_FONT_SIZE
+        family, points = DEFAULT_EDITOR_FONT, DEFAULT_EDITOR_FONT_SIZE
     font = QtGui.QFont(family, scale_px(points))
     font.setStyleHint(QtGui.QFont.StyleHint.Monospace)
     font.setFixedPitch(True)
@@ -99,9 +101,7 @@ def _tinted_surface(palette, amount):
     ])
 
 
-# ---------------------------------------------------------------------------
 # Markdown parsing
-# ---------------------------------------------------------------------------
 def split_markdown_blocks(text: str) -> List[Tuple[str, object]]:
     """Split an answer into consecutive ``("text", html)`` and ``("code", …)``.
 
@@ -159,6 +159,7 @@ def _inline(value: str, chip: bool = True) -> str:
 
     safe = html.escape(value.replace("\0", "\uFFFD"))
     safe = re.sub(r"`([^`\n]+)`", save_code, safe)
+    safe = re.sub(r"~~([^~\n]+)~~", r"<s>\1</s>", safe)
     safe = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", safe)
     safe = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", safe)
     safe = re.sub(r"\[([^\]]+)\]\((https?://[^)\s<>\0]+)\)",
@@ -190,7 +191,10 @@ def _render_list(lines: List[str], index: int, first: re.Match) -> tuple[str, in
                 item_html += " " + _inline(lines[index].strip(), chip=False)
                 index += 1
         items.append(f"<li>{item_html}</li>")
-    return f'<{tag}{start} style="margin:8px 0 12px 0;">{"".join(items)}</{tag}>', index
+    return (
+        f'<{tag}{start} style="margin:4px 0 12px 0; -qt-list-indent:1;">'
+        f'{"".join(items)}</{tag}>'
+    ), index
 
 
 def markdown_to_html(text: str) -> str:
@@ -211,7 +215,7 @@ def markdown_to_html(text: str) -> str:
 
     def flush():
         if paragraph:
-            text = " ".join(paragraph)
+            text = "<br>".join(paragraph)
             # A line that is entirely bold is the model's sub-heading.
             if len(paragraph) == 1 and re.fullmatch(r"<b>.+</b>", text, flags=re.S):
                 blocks.append(
@@ -317,9 +321,7 @@ def markdown_to_html(text: str) -> str:
     return "".join(blocks)
 
 
-# ---------------------------------------------------------------------------
 # Inline code text
-# ---------------------------------------------------------------------------
 class InlineCodeText(QtWidgets.QTextBrowser):
     """Read-only rich text with rounded chips behind inline code.
 
@@ -502,9 +504,47 @@ class InlineCodeText(QtWidgets.QTextBrowser):
             line = text_layout.lineAt(next_index)
 
 
-# ---------------------------------------------------------------------------
+_GENERIC_LANGUAGES = {"", "text", "txt", "plain", "plaintext"}
+_LANGUAGE_NAMES = {
+    "py": "Python", "python": "Python",
+    "js": "JavaScript", "javascript": "JavaScript",
+    "ts": "TypeScript", "typescript": "TypeScript",
+    "tsx": "TSX", "jsx": "JSX",
+    "bash": "Bash", "sh": "Shell", "shell": "Shell",
+    "diff": "Diff", "json": "JSON", "html": "HTML", "css": "CSS",
+    "md": "Markdown", "markdown": "Markdown",
+    "cpp": "C++", "c": "C", "cs": "C#", "java": "Java",
+    "go": "Go", "rs": "Rust", "rust": "Rust",
+    "sql": "SQL", "yaml": "YAML", "yml": "YAML",
+}
+
+
+def _language_label(language: str) -> str:
+    key = (language or "").strip().lower()
+    if key in _GENERIC_LANGUAGES:
+        return ""
+    return _LANGUAGE_NAMES.get(key, key)
+
+
+class _DiffHighlighter(QtGui.QSyntaxHighlighter):
+    """Colour added, removed and hunk lines in a ```diff block."""
+
+    def highlightBlock(self, text: str):
+        stripped = text.lstrip()
+        if stripped.startswith("+") and not stripped.startswith("+++"):
+            color = "#3FB950"
+        elif stripped.startswith("-") and not stripped.startswith("---"):
+            color = "#F85149"
+        elif stripped.startswith("@@"):
+            color = "#79B8FF"
+        else:
+            return
+        fmt = QtGui.QTextCharFormat()
+        fmt.setForeground(QtGui.QColor(color))
+        self.setFormat(0, len(text), fmt)
+
+
 # Code block on top of the editor core
-# ---------------------------------------------------------------------------
 class _CodeView(QtWidgets.QPlainTextEdit):
     """Read-only code view that hands the wheel to the chat when it can't scroll.
 
@@ -546,7 +586,7 @@ class CodeSnippet(QtWidgets.QWidget):
         header_layout = QtWidgets.QHBoxLayout(header)
         header_layout.setContentsMargins(10, 3, 6, 3)
         header_layout.setSpacing(6)
-        title = QtWidgets.QLabel(self._language)
+        title = QtWidgets.QLabel(_language_label(self._language))
         title.setObjectName("chatCodeLanguage")
         header_layout.addWidget(title)
         header_layout.addStretch(1)
@@ -588,8 +628,12 @@ class CodeSnippet(QtWidgets.QWidget):
             return
         language = self._language
         aliases = {"py": "python", "js": "javascript", "ts": "typescript",
-                   "bash": "shell", "sh": "shell", "text": "python"}
+                   "bash": "shell", "sh": "shell"}
         language = aliases.get(language, language)
+        if language in {"diff", "text", "txt", "plain", "plaintext", ""}:
+            if language == "diff":
+                self.highlighter = _DiffHighlighter(self.view.document())
+            return
         try:
             config = LanguageProviderFactory.get_language_config(language)
         except Exception:
@@ -642,9 +686,7 @@ class CodeSnippet(QtWidgets.QWidget):
             pass
 
 
-# ---------------------------------------------------------------------------
 # Whole message
-# ---------------------------------------------------------------------------
 class AssistantMessage(QtWidgets.QWidget):
     """An assistant answer: prose blocks interleaved with code snippets."""
 

@@ -141,9 +141,7 @@ class DesktopControlError(RuntimeError):
     """Управление рабочим столом невозможно или действие отклонено."""
 
 
-# --------------------------------------------------------------------------
 # ленивая инициализация Win32
-# --------------------------------------------------------------------------
 _user32 = None
 _gdi32 = None
 
@@ -311,9 +309,7 @@ def _ensure_dpi_aware() -> None:
             pass
 
 
-# --------------------------------------------------------------------------
 # геометрия
-# --------------------------------------------------------------------------
 def screen_rect() -> Dict[str, int]:
     """Виртуальный экран: объединение всех мониторов."""
     user32, _ = _libs()
@@ -350,9 +346,7 @@ def _clamp_point(x: Any, y: Any) -> Tuple[int, int]:
     return px, py
 
 
-# --------------------------------------------------------------------------
 # ввод
-# --------------------------------------------------------------------------
 def _send(inputs: Sequence[_INPUT]) -> None:
     user32, _ = _libs()
     array = (_INPUT * len(inputs))(*inputs)
@@ -543,9 +537,7 @@ def type_text(text: Any, interval: float = 0.0) -> Dict[str, Any]:
     return {"typed_chars": typed}
 
 
-# --------------------------------------------------------------------------
 # окна
-# --------------------------------------------------------------------------
 def _window_info(hwnd: int, foreground: Optional[int] = None) -> Dict[str, Any]:
     user32, _ = _libs()
     length = user32.GetWindowTextLengthW(hwnd)
@@ -630,9 +622,7 @@ def focus_window(title: Optional[str] = None, hwnd: Optional[int] = None,
     return _window_info(target, target)
 
 
-# --------------------------------------------------------------------------
 # снимки экрана
-# --------------------------------------------------------------------------
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
     return (struct.pack(">I", len(data)) + tag + data
             + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))

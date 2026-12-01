@@ -1,6 +1,4 @@
-"""Unit and UI integration tests for the PyScribe To Do Panel (widgets/TodoPanel.py).
-Verified for the Microsoft To Do-inspired design and task management.
-"""
+"""Тесты панели задач (``widgets/TodoPanel.py``)."""
 import os
 import sys
 import tempfile
@@ -94,34 +92,9 @@ def test_todo_panel_initialization(qapp):
     panel = TodoPanel()
     assert panel.objectName() == "todoPanel"
     assert not hasattr(panel, "search_input")
+    assert not hasattr(panel, "_filter_chips")
+    assert panel.findChildren(QtWidgets.QPushButton, "msFilterIcon") == []
     assert panel.cards_container is not None
-    assert panel._filter_chips is not None
-    assert "all" in panel._filter_chips
-    assert "urgent" in panel._filter_chips
-    assert "doing" in panel._filter_chips
-    assert "done" in panel._filter_chips
-    assert panel.current_filter == "all"
-
-
-def test_todo_panel_filter_icons_are_accessible(qapp):
-    """Icon-only filter row: same square size, tooltip and accessible name."""
-    panel = TodoPanel()
-    expected = {
-        "all": "Все задачи",
-        "urgent": "Важные",
-        "doing": "В работе",
-        "done": "Готово",
-    }
-    assert set(panel._filter_chips) == set(expected)
-    for key, tooltip in expected.items():
-        btn = panel._filter_chips[key]
-        assert btn.text() == ""
-        assert btn.isCheckable()
-        assert btn.width() == btn.height() == 24
-        assert btn.toolTip() == tooltip
-        assert btn.accessibleName() == tooltip
-        assert not btn.icon().isNull()
-    assert panel._filter_chips["all"].isChecked()
 
 
 def test_todo_panel_quick_add(qapp):
@@ -153,7 +126,7 @@ def test_todo_panel_quick_add(qapp):
         assert t2.line == 0
 
 
-def test_todo_panel_filter_chips(qapp):
+def test_todo_panel_lists_every_task(qapp):
     with tempfile.TemporaryDirectory() as td:
         panel = TodoPanel()
         panel.set_project(td)
@@ -162,48 +135,30 @@ def test_todo_panel_filter_chips(qapp):
         panel.task_store.add("В работе задача", priority="medium")
         doing = panel.task_store.tasks[-1]
         panel.task_store.set_status(doing.id, "doing")
-
         done = panel.task_store.add("Выполненная задача", priority="low")
         panel.task_store.set_status(done.id, "done")
+        panel._render_tasks()
 
-        # 1. Filter: all
-        panel._set_filter("all")
-        assert panel.current_filter == "all"
-
-        # 2. Filter: urgent
-        panel._set_filter("urgent")
-        assert panel.current_filter == "urgent"
-
-        # 3. Filter: doing
-        panel._set_filter("doing")
-        assert panel.current_filter == "doing"
-
-        # 4. Filter: done
-        panel._set_filter("done")
-        assert panel.current_filter == "done"
+        titles = [card.task.title for card in panel.cards_container.findChildren(TaskCardWidget)]
+        assert titles == ["В работе задача", "Срочная задача", "Выполненная задача"]
 
 
-def test_todo_panel_search_removed_but_filtering_works(qapp):
+def test_todo_panel_search_removed(qapp):
     with tempfile.TemporaryDirectory() as td:
         panel = TodoPanel()
         panel.set_project(td)
 
-        # The text search field and its handler are gone.
         assert not hasattr(panel, "search_input")
         assert not hasattr(panel, "_on_search_changed")
+        assert not hasattr(panel, "_set_filter")
 
-        panel.task_store.add("Оптимизировать UI рендер")
+        first = panel.task_store.add("Оптимизировать UI рендер")
         panel.task_store.add("Написать документацию")
+        panel.task_store.set_status(first.id, "done")
         panel._render_tasks()
 
-        # Rendering keeps working and the filter icons still narrow the list.
-        visible = [t for t in panel.task_store.tasks if panel._matches_filter(t)]
-        assert len(visible) == 2
-        panel.task_store.set_status(visible[0].id, "done")
-        panel._set_filter("done")
-        assert [t.title for t in panel.task_store.tasks if panel._matches_filter(t)] == [visible[0].title]
-        panel._set_filter("all")
-        assert len([t for t in panel.task_store.tasks if panel._matches_filter(t)]) == 2
+        titles = [card.task.title for card in panel.cards_container.findChildren(TaskCardWidget)]
+        assert titles == ["Написать документацию", "Оптимизировать UI рендер"]
 
 
 def test_todo_panel_collapsible_completed(qapp):

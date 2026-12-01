@@ -41,9 +41,20 @@ CODICONS: Dict[str, int] = {
                               # 3D cube which looked wrong here)
     "document": 0xEB60,       # plain document
     "search": 0xEA6D,         # magnifier
+    "arrow-left": 0xEA02,
+    "arrow-right": 0xEA03,
+    "home": 0xEA8A,
+    "bookmark": 0xEA7A,
+    "link-external": 0xED82,
+    "cloud-download": 0xEAC2,
+    "desktop-download": 0xE899,
+    "account": 0xEB99,
     "source-control": 0xEA68, # branch graph
     "run": 0xEB2C,            # play triangle
     "debug": 0xEAD8,          # bug with play badge
+    "split-horizontal": 0xEB56,
+    "split-vertical": 0xEB57,
+    "editor-layout": 0xEAE3,  # single editor group / close split
     "extensions": 0xEA64,     # connected nodes (blocks)
     "settings-gear": 0xEB51,  # gear
     "terminal": 0xEADF,       # terminal prompt
@@ -247,6 +258,7 @@ _LINE_PATHS = {
     "up": "M5 12l5-5 5 5",
     "down": "M5 8l5 5 5-5",
     "add": "M4.5 10h11 M10 4.5v11",
+    "tab-plus": "M2.2 10h15.6 M10 2.2v15.6",
     "minus": "M4.5 10h11",
     "close": "M5 5l10 10 M15 5 5 15",
     "reload": "M15.5 8a6 6 0 1 0 .4 4 M15.5 4v4h-4",
@@ -257,6 +269,7 @@ _LINE_PATHS = {
     "profile": "M7 6a3 3 0 1 0 6 0 3 3 0 0 0-6 0 M4 16c0-6 12-6 12 0",
     "private": "M10 3l6 2.5-.5 6L13 15l-3 2-3-2-2.5-3.5L4 5.5z M7.5 10l1.5 1.5L12.5 8",
     "search": "M4 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0m7 3 5 5",
+    "download": "M10 2.8v9.2M6.6 9.2 10 12.6l3.4-3.4 M4.8 15.4h10.4",
     "replace": "M4 7h12l-3-3 M16 13H4l3 3",
     "outline": "M7 5h9 M7 10h9 M7 15h9 M4 5h.1 M4 10h.1 M4 15h.1",
     "fit-width": "M3 4v12 M17 4v12 M5 10h10 M7 8l-2 2 2 2 M13 8l2 2-2 2",
@@ -272,10 +285,10 @@ _LINE_PATHS = {
     "key": "M4 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0m6 2.5 6 6m-1.5-1.5 1.5-1.5",
     "send": "M5 10l5-5 5 5 M10 5v11",
     "microphone": "M10 3.5a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-2-2z M5.5 9a4.5 4.5 0 0 0 9 0 M10 13.5v3 M7.5 16.5h5",
-    # Крупный «студийный» микрофон для кнопки голосового ввода в чате ИИ-агента.
-    "microphone-agent": "M7 4a3 3 0 0 1 6 0v7.66a3 3 0 0 1-6 0z M4.9 9.55a5.1 5.1 0 0 0 10.2 0 M10 14.65v3.45 M6.9 18.1h6.2",
     "stop": "M6 6h8v8H6z",
     "play": "M6 4.5v11l9-5.5z",
+    # Жук для кнопки отладки профиля запуска.
+    "debug": "M7 8.5a3 3 0 0 1 6 0v3a3 3 0 0 1-6 0z M10 5.5V4 M8 4l-1.2-1.2 M12 4l1.2-1.2 M7 9H4 M16 9h-3 M7 12l-2.4 1.6 M13 12l2.4 1.6",
     "more": "M4.5 10h.1 M10 10h.1 M15.5 10h.1",
     "info": "M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0 M10 9v5 M10 6h.1",
     "warning": "M10 3l7 13H3z M10 8v3.5 M10 14h.1",
@@ -304,9 +317,9 @@ def _line_renderer(name, color):
             path = _LINE_PATHS.get("reload") or _LINE_PATHS.get("refresh")
         else:
             path = _LINE_PATHS.get("info", "M5 5l10 10 M15 5 5 15")
-    stroke_width = 1.9 if name in ("split-right", "split-down", "unsplit") else 1.55
-    if name in ("microphone-agent",):
-        stroke_width = 1.3
+    stroke_width = 1.55
+    if name == "tab-plus":
+        stroke_width = 1.85
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">'
         f'<path d="{path}" fill="none" stroke="{color}" stroke-width="{stroke_width}" '

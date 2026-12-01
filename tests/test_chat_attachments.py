@@ -155,3 +155,90 @@ def test_agent_reads_large_attachment_on_demand(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_openai_tool_round", model_round)
     assert service.converse("Find the answer", attachment_paths=[path]) == "Found it"
     assert len(seen) == 2
+
+
+def test_cursor_turn_keeps_text_and_one_photo(tmp_path):
+    from services.chat_attachments import cursor_turn
+
+    image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+    image.fill(QtGui.QColor("red"))
+    photo = tmp_path / "shot.jpg"
+    assert image.save(str(photo), "JPEG")
+    note = tmp_path / "note.txt"
+    note.write_text("hello file", encoding="utf-8")
+    extra = []
+    for index in range(5):
+        path = tmp_path / f"more{index}.jpg"
+        assert image.save(str(path), "JPEG")
+        extra.append(path)
+    text, images = cursor_turn("посмотри фото", [photo, note, *extra])
+    assert text.startswith("посмотри фото")
+    assert "hello file" in text
+    assert "more4.jpg" in text
+    assert len(images) == 5
+    assert images[0]["mimeType"] == "image/jpeg"
+    assert images[0]["data"]
+
+
+def test_cursor_provider_sends_text_and_photo(monkeypatch):
+    from services.ai_providers import get_provider
+    from services.cursor_api import prompt_body
+
+    spec = get_provider("cursor")
+    assert spec.kind == "cursor"
+    assert spec.base_url == "https://api.cursor.com"
+    assert spec.default_model == "composer-2.5"
+    assert "ollama" not in __import__("services.ai_providers", fromlist=["PROVIDERS"]).PROVIDERS
+    assert "lmstudio" not in __import__("services.ai_providers", fromlist=["PROVIDERS"]).PROVIDERS
+
+    service = AIService({
+        "ai_provider": "cursor",
+        "ai_model": "composer-2.5",
+        "ai_api_key": "cursor-test-key",
+    })
+    assert service._headers()["Authorization"].startswith("Basic ")
+    assert service.key_format_problem() is None
+    rejected = AIService({
+        "ai_provider": "cursor", "ai_model": "composer-2.5", "ai_api_key": "xai-not-cursor",
+    })
+    assert "Grok" in (rejected.key_format_problem() or "")
+    grok = AIService({
+        "ai_provider": "grok", "ai_model": "grok-4.7", "ai_api_key": "xai-test-key",
+    })
+    assert grok.base_url == "https://api.x.ai/v1"
+    assert grok.model == "grok-4.7"
+    assert grok.key_format_problem() is None
+    assert grok._headers()["Authorization"] == "Bearer xai-test-key"
+
+    posted = []
+
+    def post(path, payload):
+        posted.append((path, payload))
+        return {"agent": {"id": "bc-1", "latestRunId": "run-1"}, "run": {"id": "run-1", "agentId": "bc-1"}}
+
+    class _Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def __iter__(self):
+            payload = json.dumps({"text": "Вижу красный квадрат."}, ensure_ascii=True)
+            yield "event: assistant\n"
+            yield f"data: {payload}\n"
+            yield "\n"
+            yield "event: done\n"
+            yield "data: {}\n"
+            yield "\n"
+
+    monkeypatch.setattr(service, "_post_json", post)
+    monkeypatch.setattr(service, "_open", lambda _req: _Stream())
+    answer = service.converse("что на фото", attachment_paths=[])
+    assert answer == "Вижу красный квадрат."
+    path, body = posted[0]
+    assert path == "/v1/agents"
+    assert body["model"]["id"] == "composer-2.5"
+    assert "что на фото" in body["prompt"]["text"]
+    assert "images" not in body["prompt"]
+    assert prompt_body("текст", [{"data": "aa", "mimeType": "image/jpeg"}], "composer-2.5")["prompt"]["images"]

@@ -1,17 +1,11 @@
-"""PyScribe widgets/ProjectDialog.py: application module and reusable component."""
 from core.logging_config import get_logger
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QFileDialog, QTextEdit,
-                             QListWidget, QListWidgetItem, QMessageBox, QTabWidget,
-                             QWidget, QFormLayout, QComboBox, QFrame, QScrollArea, QMenu, QSizePolicy)
-from PyQt6.QtCore import QEvent, Qt, QSize
-from PyQt6.QtGui import QFont, QIcon, QPixmap, QPalette
+                             QMessageBox, QWidget, QFormLayout, QComboBox, QFrame, QScrollArea, QMenu, QSizePolicy)
+from PyQt6.QtCore import QEvent, Qt
 from pathlib import Path
-import json
-import os
 from pathlib import Path
-from dataclasses import dataclass, asdict, replace
-from typing import Dict, List, Optional
+from dataclasses import replace
 import datetime
 from widgets.ProjectManager import ProjectConfig, project_manager
 
@@ -537,7 +531,7 @@ yarn-error.log*
 """
                 (path / ".gitignore").write_text(gitignore_content, encoding='utf-8')
                 
-        except Exception as e:
+        except Exception:
             logger.exception("Ошибка creating project structure: ")
 
 

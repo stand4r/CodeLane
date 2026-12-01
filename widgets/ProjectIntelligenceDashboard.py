@@ -1,8 +1,6 @@
-"""PyScribe widgets/ProjectIntelligenceWidget.py: application module and reusable component."""
 from __future__ import annotations
 
 from pathlib import Path
-import math
 import json
 import time
 from datetime import datetime
@@ -12,7 +10,7 @@ from design.icons import line_icon, set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.logging_config import get_logger
-from core.project_intelligence import ProjectAnalysis, ProjectIntelligenceEngine, FileInfo, Issue
+from core.project_intelligence import ProjectAnalysis, ProjectIntelligenceEngine
 from services.background import run_async
 from services.code_intelligence_service import CodeIntelligenceService
 from widgets.LoadingSpinner import LoadingOverlay
@@ -21,26 +19,32 @@ from widgets.Dialog import CustomDialog
 logger = get_logger("intelligence")
 def _ui_font(point_size: int = 9, weight=None, bold=False):
     """Neutral UI typography for analysis labels, metrics and graph painters."""
-    font = QtGui.QFont("Segoe UI", point_size)
-    font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
-    if bold:
-        font.setWeight(QtGui.QFont.Weight.DemiBold)
-    elif weight is not None:
-        font.setWeight(weight)
-    return font
+    try:
+        from app.styling import ui_qfont
+        return ui_qfont(point_size, weight=weight, bold=bold)
+    except Exception:
+        font = QtGui.QFont("Inter", point_size)
+        font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
+        if bold:
+            font.setWeight(QtGui.QFont.Weight.DemiBold)
+        elif weight is not None:
+            font.setWeight(weight)
+        return font
 
 
 def _ui_font_family() -> str:
-    return "Segoe UI"
+    try:
+        from app.styling import ui_font_family
+        return ui_font_family()
+    except Exception:
+        return "Inter"
 
 
-# ----------------------------------------------------------------------
 # Unified palette for the analysis view.
 # The panel used to mix cyan (#00F2FE), green gradients (#10B981), purple
 # (#8E74AA) and a blue-tinted navy (#16202E) that clashed with the neutral
 # greys used everywhere else in the workbench. Everything here is now neutral
 # grey + a single accent; colour is reserved for genuine severity meaning.
-# ----------------------------------------------------------------------
 class Palette:
     """Neutral surfaces + one accent, matching the workbench theme."""
 
@@ -59,9 +63,9 @@ class Palette:
     TEXT_MUTED = "#8B949E"
 
     # The only accent: VS Code blue
-    ACCENT = "#0078D4"
-    ACCENT_HOVER = "#1A8BE0"
-    ACCENT_TEXT = "#4DA3E8"      # accent used as text on dark surfaces
+    ACCENT = "#5EA6FF"
+    ACCENT_HOVER = "#7BB5FF"
+    ACCENT_TEXT = "#7EB8E8"      # accent used as text on dark surfaces
 
     # Severity — the only place colour carries meaning
     DANGER = "#E5534B"
@@ -768,14 +772,8 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         title_box.setSpacing(1)
         title = QtWidgets.QLabel('Анализ проекта')
         title.setObjectName('intelligenceTitle')
-        title.setStyleSheet(
-            ' font-size: 16px; font-weight: 600;'
-            f' color: {Palette.TEXT_STRONG};')
         self.status = QtWidgets.QLabel('Проект не открыт')
         self.status.setObjectName('intelligenceStatus')
-        self.status.setStyleSheet(
-            ' font-size: 11px;'
-            f' color: {Palette.TEXT_MUTED};')
         title_box.addWidget(title)
         title_box.addWidget(self.status)
         hl.addLayout(title_box, 1)
@@ -790,23 +788,23 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.refresh_button = QtWidgets.QToolButton()
         set_line_icon(self.refresh_button, 'reload')
         self.refresh_button.setToolTip('Повторно проанализировать проект')
-        self.refresh_button.setStyleSheet(secondary_button_qss("4px 6px", 6))
+        self.refresh_button.setObjectName('intelligenceHeaderBtn')
         self.refresh_button.clicked.connect(self.refresh)
 
         self.open_graph_button = QtWidgets.QToolButton()
+        self.open_graph_button.setObjectName('intelligenceHeaderBtn')
         self.open_graph_button.setText('Граф')
         self.open_graph_button.setToolTip('Открыть интерактивную карту/граф связей проекта')
-        self.open_graph_button.setStyleSheet(secondary_button_qss("4px 7px", 6))
         self.open_graph_button.clicked.connect(self._open_graph_editor)
 
         self.defense_guide_button = QtWidgets.QToolButton()
+        self.defense_guide_button.setObjectName('intelligenceHeaderBtnPrimary')
         self.defense_guide_button.setText('Паспорт')
         self.defense_guide_button.setToolTip('Сформировать архитектурный паспорт и сводный отчёт проекта')
-        self.defense_guide_button.setStyleSheet(primary_button_qss("4px 7px", 6))
         self.defense_guide_button.clicked.connect(self._open_defense_guide)
         self.analyzers_button = QtWidgets.QToolButton()
+        self.analyzers_button.setObjectName('intelligenceHeaderBtn')
         self.analyzers_button.setText('Анализаторы')
-        self.analyzers_button.setStyleSheet(secondary_button_qss("4px 7px", 6))
         self.analyzers_button.clicked.connect(self.open_analyzers_requested)
         for button in (self.analyzers_button, self.open_graph_button,
                        self.defense_guide_button, self.refresh_button):
@@ -816,6 +814,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setTextVisible(False)
+        self.progress.setObjectName('intelligenceProgress')
         self.progress.setFixedHeight(4)
         self.progress.hide()
         root.addWidget(self.progress)
@@ -943,19 +942,13 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         ginfo_layout.setContentsMargins(0, 0, 0, 0)
         ginfo_layout.setSpacing(3)
         self.grade_title = QtWidgets.QLabel('Качество кода: —')
+        self.grade_title.setObjectName('analysisGradeTitle')
         self.grade_title.setWordWrap(True)
-        self.grade_title.setStyleSheet(
-            ' font-size: 13px; font-weight: 600;'
-            f' color: {Palette.TEXT_STRONG};')
         self.grade_score = QtWidgets.QLabel('Оценка: —')
-        self.grade_score.setStyleSheet(
-            ' font-size: 12px; font-weight: 600;'
-            f' color: {Palette.ACCENT_TEXT};')
+        self.grade_score.setObjectName('analysisGradeScore')
         self.grade_desc = QtWidgets.QLabel('Откройте проект')
+        self.grade_desc.setObjectName('analysisGradeHint')
         self.grade_desc.setWordWrap(True)
-        self.grade_desc.setStyleSheet(
-            ' font-size: 11px;'
-            f' color: {Palette.TEXT_MUTED};')
         ginfo_layout.addWidget(self.grade_title)
         ginfo_layout.addWidget(self.grade_score)
         ginfo_layout.addWidget(self.grade_desc)
@@ -987,11 +980,9 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             bl.setContentsMargins(8, 6, 8, 6)
             bl.setSpacing(2)
             val = QtWidgets.QLabel('—')
-            val.setStyleSheet(
-                ' font-size: 15px; font-weight: 600;'
-                f' color: {Palette.TEXT_STRONG};')
+            val.setObjectName('intelligenceMetricValue')
             lbl = QtWidgets.QLabel(label)
-            lbl.setStyleSheet(' color: #8B949E; font-size: 11px; font-weight: 500;')
+            lbl.setObjectName('intelligenceMetricLabel')
             bl.addWidget(val)
             bl.addWidget(lbl)
             self.metric_cards.append(box)

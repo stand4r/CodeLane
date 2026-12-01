@@ -54,7 +54,9 @@ class AgentPlanner(QtWidgets.QWidget):
         add.setText("+")
         add.setToolTip("Запланировать задачу для ИИ-агента")
         add.setFixedSize(22, 22)
-        add.setStyleSheet("QToolButton#agentPlannerAdd { padding: 0; font-size: 14px; }")
+        # Size and look come from the shared theme rule for both "+" buttons;
+        # a per-widget stylesheet here used to override the theme and made the
+        # delayed-task button look different from the project-chat one.
         add.clicked.connect(lambda: self.edit())
         row.addWidget(add)
         box.addLayout(row)

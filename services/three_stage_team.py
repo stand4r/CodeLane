@@ -75,7 +75,7 @@ def run_three_stage(
     attachment_paths=(),
     relationship=None,
     initial_context="",
-    **unused,
+    **_extra,
 ):
     from services.ide_mcp import IDEMCP
 

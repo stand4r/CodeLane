@@ -18,10 +18,8 @@ from __future__ import annotations
 
 import csv
 import json
-import os
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -176,9 +174,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         if self.file_path:
             self.load_table(self.file_path)
 
-    # ------------------------------------------------------------------
     # UI Building
-    # ------------------------------------------------------------------
     def _build_ui(self):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -394,9 +390,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         line.setStyleSheet("color: #444444;")
         return line
 
-    # ------------------------------------------------------------------
     # Data Loading
-    # ------------------------------------------------------------------
     def load_table(self, file_path: str):
         """Load tabular data from file (CSV, TSV, XLSX)."""
         self.file_path = str(Path(file_path).resolve())
@@ -546,9 +540,7 @@ class TableViewerWidget(QtWidgets.QWidget):
             w = self.table_view.columnWidth(c)
             self.table_view.setColumnWidth(c, max(60, min(360, w + 16)))
 
-    # ------------------------------------------------------------------
     # Sheet / Delimiter / Encoding Handlers
-    # ------------------------------------------------------------------
     def _on_sheet_changed(self, index: int):
         sheet_name = self.sheet_tab_bar.tabText(index)
         if sheet_name in self.sheets_data:
@@ -587,9 +579,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         else:
             self.match_count_lbl.setText(f"Строк: {total:,}")
 
-    # ------------------------------------------------------------------
     # Selection and Statistics
-    # ------------------------------------------------------------------
     def _on_selection_changed(self):
         indexes = self.table_view.selectedIndexes()
         if not indexes:
@@ -622,9 +612,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         if self.file_path:
             self.open_editor_requested.emit(self.file_path)
 
-    # ------------------------------------------------------------------
     # Copy and Context Menu
-    # ------------------------------------------------------------------
     def _show_context_menu(self, pos: QtCore.QPoint):
         menu = QtWidgets.QMenu(self)
         act_copy = menu.addAction("Копировать ячейку (Ctrl+C)")
@@ -678,9 +666,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         row_vals = self.source_model.get_row(src_row)
         QtWidgets.QApplication.clipboard().setText("\t".join(row_vals))
 
-    # ------------------------------------------------------------------
     # Exporting
-    # ------------------------------------------------------------------
     def export_to_csv(self):
         if not self.source_model:
             return

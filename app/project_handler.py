@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from PyQt6 import QtCore
 from PyQt6.QtWidgets import QDialog, QMessageBox
@@ -81,7 +81,6 @@ class ProjectHandler:
         self.main_window.current_project = project_config
         self.main_window._project_session_restoring = False
         project_state_file(norm_root, "tasks.json", default={"version": 1, "tasks": []})
-        project_state_file(norm_root, "ai_chat.json", default={"version": 1, "messages": []})
         # Build the completion index in small batches instead of parsing the
         # whole project on the UI thread (that froze the window on big trees).
         # Even the file-list walk is deferred: it scans thousands of paths and
@@ -91,6 +90,12 @@ class ProjectHandler:
                 self._start_index(norm_root)
 
         QtCore.QTimer.singleShot(30, start_index)
+        refresh_profiles = getattr(self.main_window, "refresh_run_profiles", None)
+        if callable(refresh_profiles):
+            try:
+                refresh_profiles()
+            except Exception:
+                pass
         name = getattr(project_config, "name", Path(norm_root).name)
         self.main_window._analysis_failed = False
         # Show the workspace first. Analysis, language servers and the task

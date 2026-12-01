@@ -8,29 +8,55 @@ Displays candidate locations clearly labeled with:
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.code_analysis.lsp_client import LspLocation
+from core.workspace_index import SYMBOL_KIND_LABELS, SYMBOL_KINDS, SymbolDefinition
+from services.background import run_async
 
 
 class SymbolNavigationDialog(QtWidgets.QDialog):
-    """Interactive navigation popup for jumping to symbols and cross-language links."""
+    """Interactive navigation popup for jumping to symbols and cross-language links.
+
+    ``kind_of`` включает фильтр по виду символа (класс/функция/метод) — его
+    использует глобальный поиск по рабочей области.
+    """
 
     location_selected = QtCore.pyqtSignal(str, int, int)  # file_path, line, col
 
-    def __init__(self, title: str, locations: List[LspLocation], parent=None):
+    def __init__(self, title: str, locations: List[LspLocation], parent=None,
+                 kind_of: Optional[Callable[[LspLocation], str]] = None):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(780, 460)
         self._all_locations = list(locations)
         self._filtered_locations: List[LspLocation] = []
+        self._kind_of = kind_of
+        self.kind_filter: Optional[QtWidgets.QComboBox] = None
+        self._loading_label: Optional[QtWidgets.QLabel] = None
 
         self._build_ui()
         self._apply_filter("")
+
+    def _current_kind(self) -> str:
+        if self.kind_filter is None:
+            return ""
+        return self.kind_filter.currentData() or ""
+
+    def set_locations(self, locations: List[LspLocation]) -> None:
+        """Заменить список кандидатов (например, после фоновой индексации)."""
+        self._all_locations = list(locations)
+        self._apply_filter(self.filter_edit.text())
+
+    def set_loading(self, loading: bool, message: str = "Индексирую символы проекта…") -> None:
+        """Показать/скрыть строку состояния фоновой индексации."""
+        if self._loading_label is not None:
+            self._loading_label.setText(message if loading else "")
+            self._loading_label.setVisible(loading)
+        self.tree.setEnabled(not loading)
 
     def _build_ui(self):
         self.setStyleSheet("""
@@ -104,14 +130,40 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
         # Filter input
         self.filter_edit = QtWidgets.QLineEdit()
         self.filter_edit.setObjectName("filterInput")
-        self.filter_edit.setPlaceholderText("Фильтровать по имени файла или коду…")
+        if self._kind_of is not None:
+            self.filter_edit.setPlaceholderText(
+                "Фильтровать по имени символа, классу или файлу…"
+            )
+        else:
+            self.filter_edit.setPlaceholderText("Фильтровать по имени файла или коду…")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.textChanged.connect(self._apply_filter)
-        layout.addWidget(self.filter_edit)
+
+        filter_row = QtWidgets.QHBoxLayout()
+        filter_row.setSpacing(8)
+        filter_row.addWidget(self.filter_edit, 1)
+        if self._kind_of is not None:
+            self.kind_filter = QtWidgets.QComboBox()
+            self.kind_filter.setObjectName("kindFilter")
+            self.kind_filter.addItem("Все виды", "")
+            for kind in SYMBOL_KINDS:
+                self.kind_filter.addItem(SYMBOL_KIND_LABELS.get(kind, kind), kind)
+            self.kind_filter.currentIndexChanged.connect(
+                lambda *_: self._apply_filter(self.filter_edit.text())
+            )
+            filter_row.addWidget(self.kind_filter)
+        layout.addLayout(filter_row)
+
+        self._loading_label = QtWidgets.QLabel("")
+        self._loading_label.setObjectName("loadingLabel")
+        self._loading_label.setStyleSheet("color: #858585; font-size: 9pt;")
+        self._loading_label.setVisible(False)
+        layout.addWidget(self._loading_label)
 
         # Candidate Tree
         self.tree = QtWidgets.QTreeWidget()
-        self.tree.setHeaderLabels(["Тип / Источник", "Файл", "Стр.", "Фрагмент кода"])
+        last_header = "Символ / фрагмент" if self._kind_of is not None else "Фрагмент кода"
+        self.tree.setHeaderLabels(["Тип / Источник", "Файл", "Стр.", last_header])
         self.tree.setColumnWidth(0, 240)
         self.tree.setColumnWidth(1, 180)
         self.tree.setColumnWidth(2, 50)
@@ -140,10 +192,14 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
 
     def _apply_filter(self, query: str):
         q = query.strip().lower()
+        wanted_kind = self._current_kind()
         self.tree.clear()
         self._filtered_locations = []
 
         for loc in self._all_locations:
+            symbol_kind = self._kind_of(loc) if self._kind_of is not None else ""
+            if wanted_kind and symbol_kind != wanted_kind:
+                continue
             filename = Path(loc.file_path).name
             match_str = f"{loc.badge} {filename} {loc.file_path} {loc.preview}".lower()
             if not q or q in match_str:
@@ -159,10 +215,17 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
                 item.setData(0, QtCore.Qt.ItemDataRole.UserRole, loc)
 
                 # Color-code badges
-                if loc.kind == "openapi":
+                if symbol_kind == "class":
+                    item.setForeground(0, QtGui.QBrush(QtGui.QColor("#4EC9B0")))
+                elif symbol_kind == "method":
+                    item.setForeground(0, QtGui.QBrush(QtGui.QColor("#C586C0")))
+                elif symbol_kind == "function":
+                    item.setForeground(0, QtGui.QBrush(QtGui.QColor("#DCDCAA")))
+                elif loc.kind == "openapi":
                     item.setForeground(0, QtGui.QBrush(QtGui.QColor("#4EC9B0")))
                 elif loc.kind == "semantic":
-                    item.setForeground(0, QtGui.QBrush(QtGui.QColor("#00F2FE")))
+                    from design.colors import workbench_accent
+                    item.setForeground(0, QtGui.QBrush(QtGui.QColor(workbench_accent())))
                 elif loc.kind == "syntax":
                     item.setForeground(0, QtGui.QBrush(QtGui.QColor("#DCDCAA")))
                 else:  # text
@@ -199,5 +262,45 @@ def show_symbol_dialog(parent, title: str, locations: List[LspLocation], on_sele
                     return
             on_select(LspLocation(file_path=path, line=line, col=col))
         dlg.location_selected.connect(_cb)
+    dlg.exec()
+    return dlg
+
+
+def workspace_symbol_location(definition: SymbolDefinition) -> LspLocation:
+    """Объявление проекта → элемент списка навигации."""
+    return LspLocation(
+        file_path=definition.file_path,
+        line=definition.line,
+        col=0,
+        kind=definition.kind,
+        badge=f"[{definition.kind_label}]",
+        preview=definition.qualified_name,
+    )
+
+
+def show_workspace_symbols_dialog(parent, index, on_select=None,
+                                  title: str = "Символы рабочей области (Ctrl+T)",
+                                  definitions=None) -> Optional[SymbolNavigationDialog]:
+    """Диалог глобального поиска символов: классы, функции и методы проекта.
+
+    Индексация выполняется в фоне, чтобы Ctrl+T не подвешивал интерфейс на
+    больших проектах; уже готовый список можно передать через ``definitions``.
+    """
+    dlg = SymbolNavigationDialog(title, [], parent, kind_of=lambda loc: loc.kind)
+    if on_select is not None:
+        def _cb(path: str, line: int, col: int):
+            on_select(path, line, col)
+        dlg.location_selected.connect(_cb)
+
+    def _fill(items):
+        dlg.set_loading(False)
+        dlg.set_locations([workspace_symbol_location(item) for item in items or []])
+
+    if definitions is not None:
+        _fill(definitions)
+    elif index is not None:
+        dlg.set_loading(True)
+        run_async(index.symbol_definitions, _fill,
+                  lambda _message: dlg.set_loading(False), parent=dlg)
     dlg.exec()
     return dlg

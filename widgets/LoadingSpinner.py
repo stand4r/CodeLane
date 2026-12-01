@@ -1,5 +1,4 @@
 """PyScribe widgets/LoadingSpinner.py: Reusable animated spinners and loading overlays."""
-import math
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 

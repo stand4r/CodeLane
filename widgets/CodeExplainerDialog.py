@@ -1,5 +1,5 @@
 """CodeLane widgets/CodeExplainerDialog.py: Professional Code Intelligence & Complexity Inspector."""
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtGui, QtWidgets
 from typing import Dict, Any
 
 

@@ -13,6 +13,8 @@ from widgets.Dialog import CustomDialog
 from widgets.DocumentViewerWidget import DOCUMENT_EXTENSIONS, DocumentViewerWidget
 from widgets.HexViewer import HexViewer
 from widgets.DiagramViewerWidget import DIAGRAM_EXTENSIONS, DiagramViewerWidget
+from widgets.ImageViewerWidget import IMAGE_EXTENSIONS, ImageViewerWidget
+from widgets.VectorImageViewerWidget import VECTOR_EXTENSIONS, VectorImageViewerWidget
 
 if TYPE_CHECKING:
     from app.main_window import ModernMainWindow
@@ -62,6 +64,12 @@ class FileManager:
                 return
             if suffix in DOCUMENT_EXTENSIONS:
                 self.open_document_file(path_str)
+                return
+            if suffix in VECTOR_EXTENSIONS:
+                self.open_vector_file(path_str)
+                return
+            if suffix in IMAGE_EXTENSIONS:
+                self.open_image_file(path_str)
                 return
 
             if self._is_binary_file(file_path_obj, suffix):
@@ -182,6 +190,40 @@ class FileManager:
         except Exception as e:
             CustomDialog(f"Ошибка открытия таблицы: {str(e)}").exec()
 
+    def open_vector_file(self, file_path: str):
+        """Open an SVG picture so zoom stays vector-sharp."""
+        try:
+            path_str = str(Path(file_path).resolve())
+            tab = self._find_tab(
+                lambda widget: isinstance(widget, VectorImageViewerWidget) and widget.file_path == path_str
+            )
+            if self._focus_tab(tab) is not None:
+                return
+            viewer = VectorImageViewerWidget(path_str, self.main_window)
+            index = self.main_window.active_tab_widget.addTab(viewer, Path(file_path).name)
+            self.main_window.active_tab_widget.setCurrentIndex(index)
+            self._register_file_open(path_str)
+            self.app_manager.logger.info("Opened vector image: %s", file_path)
+        except Exception as e:
+            CustomDialog(f"Ошибка открытия векторного изображения: {str(e)}").exec()
+
+    def open_image_file(self, file_path: str):
+        """Open a raster image in the dedicated viewer."""
+        try:
+            path_str = str(Path(file_path).resolve())
+            tab = self._find_tab(
+                lambda widget: isinstance(widget, ImageViewerWidget) and widget.file_path == path_str
+            )
+            if self._focus_tab(tab) is not None:
+                return
+            viewer = ImageViewerWidget(path_str, self.main_window)
+            index = self.main_window.active_tab_widget.addTab(viewer, Path(file_path).name)
+            self.main_window.active_tab_widget.setCurrentIndex(index)
+            self._register_file_open(path_str)
+            self.app_manager.logger.info("Opened image: %s", file_path)
+        except Exception as e:
+            CustomDialog(f"Ошибка открытия изображения: {str(e)}").exec()
+
     def open_document_file(self, file_path: str):
         """Open a native Office document tab."""
         viewer = DocumentViewerWidget(file_path, self.main_window)
@@ -297,12 +339,33 @@ class FileManager:
             viewer.open_preview_requested.connect(self.open_markdown_file)
 
             file_name = Path(file_path).name
-            tab_index = self.main_window.active_tab_widget.addTab(viewer, f"Просмотр: {file_name}")
-            self.main_window.active_tab_widget.setCurrentIndex(tab_index)
+            group = self._preview_tab_group(path_str, source)
+            tab_index = group.addTab(viewer, f"Просмотр: {file_name}")
+            group.setCurrentIndex(tab_index)
+            self.main_window._set_active_group(group)
             self._register_file_open(path_str)
 
         except Exception as e:
             CustomDialog(f"Ошибка предпросмотра: {e}").exec()
+
+    def _preview_tab_group(self, path_str: str, source=None):
+        """Группа вкладок, где открыт сам файл: предпросмотр появляется в том же окне."""
+        for candidate in (source,):
+            if candidate is None:
+                continue
+            try:
+                group, index = self.main_window.find_tab_for_widget(candidate)
+            except Exception:
+                group, index = None, -1
+            if group is not None and index >= 0:
+                return group
+        try:
+            existing = self._find_text_tab(path_str)
+        except Exception:
+            existing = None
+        if existing is not None and existing[0] is not None:
+            return existing[0]
+        return self.main_window.active_tab_widget
 
     def open_text_editor(self, file_path: str, *, activate=True):
         """Force open a file in code/text editor mode."""
@@ -328,7 +391,6 @@ class FileManager:
         def matches(widget):
             return (
                 not isinstance(widget, (HexViewer, DiagramViewerWidget))
-                and not hasattr(widget, "browser")
                 and callable(getattr(widget, "get_code", None))
                 and self._match_tab_path(widget, path_str)
             )

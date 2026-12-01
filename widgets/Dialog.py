@@ -1,4 +1,3 @@
-"""PyScribe widgets/Dialog.py: application module and reusable component."""
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout, QLabel
 
 

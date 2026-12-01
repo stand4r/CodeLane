@@ -16,9 +16,9 @@ import logging
 import os
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import List, Optional, Tuple
 
 import yaml
 from core.code_analysis.lsp_client import LspLocation
@@ -222,9 +222,7 @@ class OpenApiBridge:
             len(self.operations), len(self.client_calls), len(self.server_handlers)
         )
 
-    # ------------------------------------------------------------------
     # Indexing Specs
-    # ------------------------------------------------------------------
     def _check_and_index_spec(self, path: Path):
         try:
             content = path.read_text(encoding="utf-8", errors="replace")
@@ -304,9 +302,7 @@ class OpenApiBridge:
 
         return path_line
 
-    # ------------------------------------------------------------------
     # Indexing Source Code (Client API Calls & Server Route Handlers)
-    # ------------------------------------------------------------------
     def _index_source_file(self, path: Path):
         try:
             content = path.read_text(encoding="utf-8", errors="replace")
@@ -372,9 +368,7 @@ class OpenApiBridge:
 
         return None
 
-    # ------------------------------------------------------------------
     # End-to-End Query
-    # ------------------------------------------------------------------
     def find_cross_language_links(self, file_path: str, line: int, col: int, current_line_text: str = "") -> List[LspLocation]:
         """Resolve OpenAPI cross-language links from the current position.
 

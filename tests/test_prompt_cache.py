@@ -132,7 +132,7 @@ def test_stream_finishes_after_final_usage_without_waiting_for_done(monkeypatch)
 def test_agent_can_stop_before_the_provider_sends_headers(monkeypatch):
     from threading import Event, Thread
 
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
     started, cancelled, release = Event(), Event(), Event()
     answers = []
 
@@ -161,7 +161,7 @@ def test_agent_returns_completed_answer_if_provider_does_not_close_sse(monkeypat
 
     from services import ai_stream
 
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
     release = Event()
     monkeypatch.setattr(ai_stream, "USAGE_GRACE", 0.05)
 
@@ -176,3 +176,53 @@ def test_agent_returns_completed_answer_if_provider_does_not_close_sse(monkeypat
         assert monotonic() - started < 1
     finally:
         release.set()
+
+
+def _read_tool():
+    return {"type": "function",
+            "function": {"name": "read_file", "description": "",
+                         "parameters": {"type": "object", "properties": {}}}}
+
+
+def _cache_breaks(payload):
+    """Indexes of the messages that carry an ephemeral cache breakpoint."""
+    found = []
+    for index, message in enumerate(payload.get("messages") or []):
+        content = message.get("content")
+        if isinstance(content, list) and any(
+                isinstance(block, dict) and block.get("cache_control") for block in content):
+            found.append(index)
+    return found
+
+
+def test_anthropic_caches_the_stable_prefix_of_every_tool_round():
+    service = AIService({"ai_provider": "anthropic", "ai_model": "claude-test"})
+    assert service.is_anthropic
+    messages = [
+        {"role": "system", "content": "system prompt"},
+        {"role": "user", "content": "Прочитай файл"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "t1",
+                                           "name": "read_file", "input": {"path": "a.py"}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1",
+                                      "content": "x" * 400}]},
+    ]
+    payload = service._payload(messages, False, tools=[_read_tool()])
+
+    assert payload["system"][-1]["cache_control"] == {"type": "ephemeral"}
+    assert payload["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+    # The first user prompt and the assistant turn right before the newest tool
+    # result are the parts the next round reuses unchanged.
+    assert _cache_breaks(payload) == [0, 1]
+    assert payload["messages"][1]["content"][-1]["type"] == "tool_use"
+    assert not any(isinstance(block, dict) and "cache_control" in block
+                   for block in payload["messages"][2]["content"])
+    assert messages[1]["content"] == "Прочитай файл"
+
+
+def test_anthropic_caches_a_plain_turn_and_stays_within_the_breakpoint_limit():
+    service = AIService({"ai_provider": "anthropic", "ai_model": "claude-test"})
+    payload = service._payload([{"role": "system", "content": "s"},
+                                {"role": "user", "content": "привет"}], False)
+    assert _cache_breaks(payload) == [0]
+    assert "tools" not in payload
+    assert 1 + len(_cache_breaks(payload)) <= 4

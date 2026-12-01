@@ -50,18 +50,28 @@ def collect_snapshot(roots, previous):
 class ProjectTaskManager(QtWidgets.QWidget):
     def __init__(self, terminal, parent=None):
         super().__init__(parent)
+        self.setObjectName("projectTaskManager")
         self.terminal = terminal
         self.worker = None
         self.previous = {}
         self.session = None
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(6)
         self.summary = QtWidgets.QLabel()
+        self.summary.setObjectName("taskManagerSummary")
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         self.tree = QtWidgets.QTreeWidget()
+        self.tree.setObjectName("taskManagerTree")
+        header = self.tree.header()
+        if header is not None:
+            header.setObjectName("taskManagerHeader")
         self.tree.setHeaderLabels(["Процесс / поток", "PID / TID", "CPU", "RAM", "Потоки", "Состояние"])
         self.tree.setUniformRowHeights(True)
         self.tree.setAlternatingRowColors(True)
+        self.tree.setRootIsDecorated(True)
+        self.tree.setIndentation(16)
         self.tree.setColumnWidth(0, 270)
         self.tree.setToolTip("CPU — доля общей мощности компьютера. RAM — рабочая память процесса. "
                              "Потоки используют общую память процесса.")

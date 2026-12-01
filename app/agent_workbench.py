@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from itertools import islice
 from pathlib import Path
+import os
 import re
 import shutil
 
@@ -10,27 +11,8 @@ from PyQt6 import QtCore, QtGui
 
 
 def background_browser_window(window):
-    from PyQt6 import QtWidgets
-    from widgets.WebBrowserWidget import WebBrowserWidget
-
-    group = getattr(window, "_agent_browser_group", None)
-    if group is None:
-        group = QtWidgets.QTabWidget(window)
-        group.hide()
-        group.addTab(WebBrowserWidget(group), "Agent browser")
-        window._agent_browser_group = group
-
-    class BrowserContext:
-        def __getattr__(self, name):
-            return getattr(window, name)
-
-        def _find_special_tab(self, kind):
-            return (group, 0) if kind == "browser" else window._find_special_tab(kind)
-
-        def action_open_browser(self):
-            pass
-
-    return BrowserContext()
+    """Browser tools no longer need a hidden in-process page."""
+    return window
 
 
 def _limit(payload, default=100, maximum=200):
@@ -42,114 +24,31 @@ def _page(items, payload):
     return items[start:start + _limit(payload)]
 
 
-def _browser(window):
-    location = window._find_special_tab("browser")
-    if location is None:
-        raise RuntimeError("Браузер закрыт. Используй browser_navigate.")
-    group, index = location
-    return group.widget(index)
-
-
-def _search_browser(window, query, complete):
-    from services.browser_settings import search_url
+def _search_browser(query):
+    from services.system_browser import open_default_browser, search_url
 
     query = query.strip()
     if not query or len(query) > 500:
         raise RuntimeError("Укажите поисковый запрос до 500 символов.")
-    group = window.active_tab_widget
-    original = group.currentWidget()
-    if window._find_special_tab("browser") is None:
-        window.action_open_browser()
-    browser = _browser(window)
-    browser.new_tab()
-    tab = browser.stack.currentWidget()
     url = search_url(query)
-    browser.navigate(url, tab)
-    if original is not None and group.indexOf(original) >= 0:
-        window._set_active_group(group)
-        group.setCurrentWidget(original)
-    if tab.view is None:
-        raise RuntimeError("Не удалось запустить веб-поиск.")
-
-    view = tab.view
-    timer = QtCore.QTimer(view)
-    timer.setSingleShot(True)
-    done = False
-
-    def finish(value=None, *, error=""):
-        nonlocal done
-        if done:
-            return
-        done = True
-        timer.stop()
-        timer.deleteLater()
-        try:
-            view.loadFinished.disconnect(loaded)
-            view.destroyed.disconnect(closed)
-        except (RuntimeError, TypeError):
-            pass
-        complete(value, error=error)
-
-    def closed(*_):
-        nonlocal done
-        if not done:
-            done = True
-            complete(error="Поисковая вкладка закрыта.")
-
-    def results(items):
-        if done:
-            return
-        sources = items if isinstance(items, list) else []
-        finish({"query": query, "search_url": url.toString(), "sources": sources,
-                "status": "ok" if sources else "no_results"})
-
-    def loaded(ok):
-        if not ok:
-            finish(error="Поисковая страница не загрузилась.")
-            return
-        view.page().runJavaScript("""
-            (() => {
-                const links = document.querySelectorAll(
-                    'a[data-testid="result-title-a"], .result__a, h3 a, h2 a, a:has(h3), a:has(h2)');
-                const seen = new Set(), sources = [];
-                for (const link of links) {
-                    const title = (link.innerText || '').trim();
-                    const url = new URL(link.href, location.href);
-                    if (!title || !['http:', 'https:'].includes(url.protocol) ||
-                        url.hostname === location.hostname || url.username || url.password ||
-                        seen.has(url.href)) continue;
-                    seen.add(url.href);
-                    sources.push({title: title.slice(0, 250), url: url.href.slice(0, 3000)});
-                    if (sources.length >= 12) break;
-                }
-                return sources;
-            })()
-        """, results)
-
-    view.loadFinished.connect(loaded)
-    view.destroyed.connect(closed)
-    timer.timeout.connect(lambda: finish(error="Время ожидания веб-поиска истекло."))
-    timer.start(25000)
-    return PENDING
+    open_default_browser(url)
+    return {"query": query, "search_url": url, "status": "opened"}
 
 
-def _browser_control(browser, payload):
+def _browser_control(payload):
+    from services.system_browser import open_default_browser
+
     action = payload["action"]
-    if action == "new":
-        browser.new_tab()
-    elif action == "home":
-        browser.show_home()
-    elif action in ("select", "close"):
-        index = payload.get("tab", browser.tabs.currentIndex() + 1) - 1
-        if not 0 <= index < browser.tabs.count():
-            raise RuntimeError("Вкладка браузера не найдена.")
-        if action == "select":
-            browser.tabs.setCurrentIndex(index)
-        else:
-            browser._close_tab(index)
-    else:
-        browser._web_action(action)
-    return {"active_tab": browser.tabs.currentIndex() + 1, "count": browser.tabs.count()}
+    if action in ("new", "home"):
+        opened = open_default_browser()
+        return {"action": action, "url": opened, "status": "opened"}
+    raise RuntimeError(
+        "Системный браузер не принимает команды вкладок, назад, вперёд и обновить. "
+        "Откройте адрес через browser_navigate или поиск через browser_search."
+        if os.name != "nt" else
+        "Системный браузер Windows не принимает команды вкладок, назад, вперёд и обновить. "
+        "Откройте адрес через browser_navigate или поиск через browser_search."
+    )
 
 
 def _analysis_details(analysis, payload):
@@ -295,7 +194,33 @@ def _edit_explorer(window, payload, root):
     return {"path": str(target)}
 
 
-def _control_workbench(window, action):
+def _step_editor_tab(window, delta: int) -> None:
+    tabs = getattr(window, "active_tab_widget", None)
+    if tabs is None or tabs.count() == 0:
+        raise RuntimeError("Нет открытых вкладок.")
+    tabs.setCurrentIndex((tabs.currentIndex() + delta) % tabs.count())
+
+
+def _goto_editor_line(window, line: int) -> None:
+    editor = window.get_current_editor()
+    widget = getattr(editor, "editor", None)
+    if widget is None:
+        raise RuntimeError("Открой файл в редакторе.")
+    if int(line) < 1:
+        raise RuntimeError("Не указан номер строки.")
+    cursor = widget.textCursor()
+    cursor.movePosition(QtGui.QTextCursor.MoveOperation.Start)
+    cursor.movePosition(
+        QtGui.QTextCursor.MoveOperation.Down,
+        QtGui.QTextCursor.MoveMode.MoveAnchor,
+        int(line) - 1,
+    )
+    widget.setTextCursor(cursor)
+    widget.centerCursor()
+    widget.setFocus()
+
+
+def _control_workbench(window, action, payload=None):
     """Invoke a small, explicit set of live CodeLane UI actions on the Qt thread."""
     activities = {
         "show_explorer": "explorer",
@@ -321,11 +246,58 @@ def _control_workbench(window, action):
         if editor is None or not getattr(editor, "file_path", None):
             raise RuntimeError("Открой файл в редакторе перед запуском.")
         window.action_run_file()
+    elif action == "new_file":
+        window.action_new_file()
+    elif action == "close_file":
+        window.action_close_file()
+    elif action == "next_tab":
+        _step_editor_tab(window, 1)
+    elif action == "previous_tab":
+        _step_editor_tab(window, -1)
+    elif action == "command_palette":
+        window.show_command_palette()
+    elif action == "zoom_in":
+        window.action_zoom_in()
+    elif action == "zoom_out":
+        window.action_zoom_out()
+    elif action == "goto_line":
+        _goto_editor_line(window, int((payload or {}).get("line") or 0))
+    elif action == "undo":
+        window.action_undo()
+    elif action == "redo":
+        window.action_redo()
+    elif action == "toggle_comment":
+        window.action_toggle_comment()
+    elif action == "duplicate_line":
+        window.action_duplicate_line()
+    elif action == "delete_line":
+        window.action_delete_line()
+    elif action == "save_file":
+        window.action_save_file()
+    elif action == "goto_symbol":
+        window.action_goto_symbol()
+    elif action == "quick_open":
+        window.action_quick_open()
+    elif action == "focus_editor":
+        editor = window.get_current_editor()
+        widget = getattr(editor, "editor", None)
+        if widget is None:
+            raise RuntimeError("Открой файл в редакторе.")
+        widget.setFocus()
     else:
+        if action == "show_browser":
+            from services.system_browser import open_default_browser
+            open_default_browser()
+            return {
+                "action": action,
+                "status": "opened",
+                "sidebar_visible": bool(getattr(window, "sidebar_visible", False)),
+                "terminal_visible": bool(getattr(window, "terminal_visible", False)),
+                "active_panel": getattr(getattr(window, "activity_bar", None), "active_sidebar_key", None),
+            }
         methods = {
             "show_settings": "action_open_settings",
             "show_extensions": "action_open_extensions",
-            "show_browser": "action_open_browser",
             "show_documentation": "action_open_documentation",
             "show_problems": "show_problems_tab",
         }
@@ -354,7 +326,7 @@ def run_workbench(window, name, payload, complete):
     if name == "explorer_edit":
         return _edit_explorer(window, payload, root)
     if name == "workbench_control":
-        return _control_workbench(window, payload["action"])
+        return _control_workbench(window, payload["action"], payload)
     if name == "test_results":
         location = window._find_special_tab("testResults")
         if location is None:
@@ -366,6 +338,7 @@ def run_workbench(window, name, payload, complete):
         rows = [row for row in panel.results if not payload.get("failed_only") or row["outcome"] == "failed"]
         items = [{**row, "detail": row["detail"][-1000:]} for row in _page(rows, payload)]
         return {"ready": True, "exit_code": panel.exit_code, "nodeid": panel.nodeid,
+                "nodeids": list(getattr(panel, "nodeids", [])),
                 "total": len(rows), "items": items}
     if name == "preview_document":
         path = Path(payload["path"])
@@ -434,40 +407,21 @@ def run_workbench(window, name, payload, complete):
                 if not window.action_save_file():
                     raise RuntimeError("Не удалось сохранить вкладку.")
         return {"action": action}
+    if name == "browser_navigate":
+        from services.system_browser import open_default_browser
+        raw = str(payload.get("url") or "").strip()
+        url = QtCore.QUrl.fromUserInput(raw)
+        if url.scheme() not in ("http", "https") or not url.host() or url.userInfo():
+            raise RuntimeError("Укажи адрес http:// или https://.")
+        public = url.toString(QtCore.QUrl.UrlFormattingOption.RemovePassword)
+        open_default_browser(public)
+        return {"url": public, "status": "opened"}
     if name == "browser_search":
-        return _search_browser(window, payload["query"], complete)
+        return _search_browser(payload["query"])
     if name == "browser_control":
-        return _browser_control(_browser(window), payload)
+        return _browser_control(payload)
     if name == "browser_read":
-        tab = _browser(window).stack.currentWidget()
-        if tab is None or not tab.showing_web():
-            raise RuntimeError("Открой страницу браузера.")
-        view = tab.view
-        page = view.page()
-        if page.isLoading():
-            raise RuntimeError("Страница загружается. Повтори запрос после загрузки.")
-        url = view.url()
-        if url.scheme() not in ("http", "https"):
-            raise RuntimeError("Можно прочитать страницу HTTP или HTTPS.")
-        public_url = url.toString(QtCore.QUrl.UrlFormattingOption.RemoveUserInfo)
-
-        def page_read(value):
-            try:
-                stale = view.url() != url or page.isLoading()
-            except RuntimeError:
-                stale = True
-            if not isinstance(value, str):
-                complete(error="Страница закрылась во время чтения.")
-            elif stale:
-                complete(error="Адрес страницы изменился во время чтения.")
-            else:
-                complete({"url": public_url, "text": value[:16000], "truncated": len(value) > 16000})
-
-        page.runJavaScript(
-            "(document.body?.innerText || '').slice(0, 16001)",
-            page_read,
-        )
-        return PENDING
+        raise RuntimeError("Текст страницы системного браузера отсюда не читается.")
     if name == "analysis_details" or name == "dependency_graph":
         panel = window.intelligence_panel
         engine = panel.engine

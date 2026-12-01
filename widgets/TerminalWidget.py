@@ -25,7 +25,6 @@ import re
 import shlex
 import shutil
 import socket
-import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -114,26 +113,6 @@ class CompletionPopup(QtWidgets.QListWidget):
         # Hidden by default: QListWidget children are shown together with their
         # parent, which would paint a stray popup box over the terminal.
         self.hide()
-        self.setStyleSheet("""
-            QListWidget#terminalCompletion {
-                background: #10161F;
-                border: 1px solid #22303F;
-                border-radius: 6px;
-                color: #C9D1D9;
-                font-size: 12px;
-                padding: 4px;
-                outline: none;
-            }
-            QListWidget#terminalCompletion::item {
-                padding: 3px 6px;
-                border-radius: 4px;
-                min-height: 20px;
-            }
-            QListWidget#terminalCompletion::item:selected {
-                background: #1A3650;
-                color: #00F2FE;
-            }
-        """)
         self._opacity = None
         self._anim = None
         self.itemClicked.connect(lambda item: self.accepted.emit(self.row(item)))
@@ -232,19 +211,23 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         self._popup.accepted.connect(self._accept_completion)
         self._popup.dismissed.connect(self.setFocus)
 
-        try:
-            sm = get_settings_manager()
-            self.terminal_font_size = int(sm.get_setting("editor_font_size", 13))
-            self.terminal_font_family = str(sm.get_setting("editor_font", "Cascadia Code"))
-        except Exception:
-            self.terminal_font_size = 13
-            self.terminal_font_family = "Cascadia Code"
-
+        self.terminal_font_family, self.terminal_font_size = self._terminal_font_from_settings()
         self._apply_font()
 
-    # ------------------------------------------------------------------
+    @staticmethod
+    def _terminal_font_from_settings() -> tuple[str, int]:
+        from app.styling import DEFAULT_UI_FONT_SIZE, resolve_ui_font
+
+        try:
+            sm = get_settings_manager()
+            size = int(sm.get_setting("ui_font_size", DEFAULT_UI_FONT_SIZE) or DEFAULT_UI_FONT_SIZE)
+            explicit = str(sm.get_setting("ui_font", "") or "").strip()
+            family = explicit if explicit else resolve_ui_font()
+        except Exception:
+            family, size = resolve_ui_font(), DEFAULT_UI_FONT_SIZE
+        return family, size
+
     # Rendering / font
-    # ------------------------------------------------------------------
     def _apply_font(self):
         font = self._fmt_font()
         self.setFont(font)
@@ -255,16 +238,25 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         from app.ui_scale import scale_px
 
         font = QtGui.QFont(self.terminal_font_family, scale_px(self.terminal_font_size))
-        font.setStyleHint(QtGui.QFont.StyleHint.Monospace)
-        font.setFixedPitch(True)
+        font.setStyleStrategy(QtGui.QFont.StyleStrategy.PreferAntialias)
+        font.setStyleHint(QtGui.QFont.StyleHint.SansSerif)
         return font
 
     def get_input_format(self) -> QtGui.QTextCharFormat:
         fmt = QtGui.QTextCharFormat()
         fmt.setFont(self._fmt_font())
         fmt.setFontWeight(QtGui.QFont.Weight.Normal)
-        fmt.setForeground(QtGui.QColor("#CCCCCC"))
+        fmt.setForeground(QtGui.QColor(self._theme_colors().get("output", "#C5D4E3")))
         return fmt
+
+    def _theme_colors(self) -> dict:
+        from design.themes import terminal_colors
+
+        try:
+            theme = get_settings_manager().get_setting("theme", "midnight")
+        except Exception:
+            theme = "midnight"
+        return terminal_colors(theme)
 
     def _update_document_font_size(self):
         """Scale all existing text in the terminal buffer to the new font size."""
@@ -276,21 +268,11 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         cursor.mergeCharFormat(fmt)
 
     def apply_terminal_settings(self):
-        try:
-            sm = get_settings_manager()
-            self.terminal_font_size = int(sm.get_setting("editor_font_size", 13))
-            family = sm.get_setting("editor_font", "Cascadia Code")
-            if family:
-                self.terminal_font_family = str(family)
-        except Exception:
-            self.terminal_font_size = 13
-
+        self.terminal_font_family, self.terminal_font_size = self._terminal_font_from_settings()
         self._apply_font()
         self._update_document_font_size()
 
-    # ------------------------------------------------------------------
     # Zoom
-    # ------------------------------------------------------------------
     def wheelEvent(self, event):
         if event.modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier:
             delta = event.angleDelta().y()
@@ -314,15 +296,12 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         self._zoom_to(self.terminal_font_size - 1)
 
     def reset_zoom(self):
-        try:
-            default_sz = int(get_settings_manager().get_setting("editor_font_size", 13))
-        except Exception:
-            default_sz = 13
+        _family, default_sz = self._terminal_font_from_settings()
+        self.terminal_font_family = _family
         self._zoom_to(default_sz)
 
     def zoom_by_wheel_animation(self, step: int):
         """Smooth wheel zoom: animate through one size step."""
-        from widgets.animations import animate_property
         start = self.terminal_font_size
         target = max(8, min(32, start + step))
         if target == start:
@@ -338,9 +317,7 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         anim.valueChanged.connect(_apply)
         anim.start(QtCore.QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
-    # ------------------------------------------------------------------
     # Input
-    # ------------------------------------------------------------------
     def mousePressEvent(self, event):
         self._popup.hide_popup()
         super().mousePressEvent(event)
@@ -590,9 +567,7 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
                 self.history = store
         self.tab.execute_command(command, typed_in_buffer=True)
 
-    # ------------------------------------------------------------------
     # Command buffer helpers
-    # ------------------------------------------------------------------
     def get_current_command(self) -> str:
         cursor = self.textCursor()
         cursor.setPosition(self.prompt_pos)
@@ -638,9 +613,7 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
             self.history_index = -1
             self._set_input_text(self.draft_text)
 
-    # ------------------------------------------------------------------
     # Completion
-    # ------------------------------------------------------------------
     def _token_at_cursor(self) -> Tuple[str, int]:
         text = self.get_current_command()
         rel_pos = self._input_cursor_offset()
@@ -728,9 +701,7 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         cur.setPosition(self.prompt_pos + len(new_text[:token_start + len(replacement)].encode("utf-16-le")) // 2)
         self.setTextCursor(cur)
 
-    # ------------------------------------------------------------------
     # Context menu
-    # ------------------------------------------------------------------
     def _context_menu(self, pos: QtCore.QPoint):
         menu = QtWidgets.QMenu(self)
         act_copy = menu.addAction("Копировать")
@@ -829,7 +800,6 @@ class TerminalTab(QtWidgets.QWidget):
         self._start_timer.timeout.connect(self.start_shell)
         self._start_timer.start(0)
 
-    # ------------------------------------------------------------------
     @staticmethod
     def get_linux_user_host():
         user = (os.getenv("USER") or os.getenv("USERNAME") or "user").lower()
@@ -882,9 +852,7 @@ class TerminalTab(QtWidgets.QWidget):
             builtins = ["cd", "ls", "pwd", "echo", "clear", "git", "python3", "pip", "make", "grep", "cat"]
         return builtins
 
-    # ------------------------------------------------------------------
     # Prompt rendering
-    # ------------------------------------------------------------------
     def _fmt(self, **kwargs) -> QtGui.QTextCharFormat:
         fmt = QtGui.QTextCharFormat()
         fmt.setFont(self.screen._fmt_font())
@@ -895,11 +863,26 @@ class TerminalTab(QtWidgets.QWidget):
                 fmt.setFontWeight(QtGui.QFont.Weight.DemiBold if value else QtGui.QFont.Weight.Normal)
         return fmt
 
+    @staticmethod
+    def _prompt_path_sep() -> str:
+        """Gap between ``user@host`` and the working directory in the drawn prompt."""
+        return " : "
+
+    def _theme_palette(self) -> dict:
+        from design.themes import terminal_colors
+
+        try:
+            theme = get_settings_manager().get_setting("theme", "midnight")
+        except Exception:
+            theme = "midnight"
+        return terminal_colors(theme)
+
     def _insert_prompt_segments(self, cursor, user, host, path):
-        cursor.insertText(f"{user}@{host}", self._fmt(color="#89D185", bold=True))
-        cursor.insertText(":", self._fmt(color="#6E7681"))
-        cursor.insertText(path, self._fmt(color="#75BEFF", bold=True))
-        cursor.insertText("$ ", self._fmt(color="#D4D4D4"))
+        theme = self._theme_palette()
+        cursor.insertText(f"{user}@{host}", self._fmt(color=theme["accent"]))
+        cursor.insertText(self._prompt_path_sep(), self._fmt(color=theme["muted"]))
+        cursor.insertText(path, self._fmt(color=theme["path"]))
+        cursor.insertText("$ ", self._fmt(color=theme["output"]))
 
     def print_prompt(self, initial_text: str = ""):
         if getattr(self, "_run_process", None) is not None or getattr(self, "_command_marker", ""):
@@ -934,7 +917,7 @@ class TerminalTab(QtWidgets.QWidget):
             del self._restored_draft
         user, host = self.get_linux_user_host()
         path = self.format_linux_path(self.working_dir)
-        prompt_plain = f"{user}@{host}:{path}$ "
+        prompt_plain = f"{user}@{host}{self._prompt_path_sep()}{path}$ "
 
         cursor = self.screen.textCursor()
         cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
@@ -981,7 +964,8 @@ class TerminalTab(QtWidgets.QWidget):
         if not last_line or last_line == prompt_plain:
             return False
         user, host = self.get_linux_user_host()
-        if not last_line.startswith(f"{user}@{host}:") or not last_line.rstrip().endswith('$'):
+        prefix = f"{user}@{host}{self._prompt_path_sep()}"
+        if not last_line.startswith(prefix) or not last_line.rstrip().endswith('$'):
             return False
         cursor = self.screen.textCursor()
         cursor.setPosition(self.screen.document().lastBlock().position())
@@ -991,9 +975,7 @@ class TerminalTab(QtWidgets.QWidget):
         self.screen.prompt_pos = cursor.position()
         return True
 
-    # ------------------------------------------------------------------
     # Shell process management
-    # ------------------------------------------------------------------
     @staticmethod
     def _detect_shell() -> Tuple[str, List[str]]:
         """Prefer PowerShell on Windows, keep bash/zsh on POSIX."""
@@ -1303,9 +1285,7 @@ class TerminalTab(QtWidgets.QWidget):
         if not self._closing and self.process is process:
             self.start_shell()
 
-    # ------------------------------------------------------------------
     # Shell I/O
-    # ------------------------------------------------------------------
     def _read_stdout(self):
         if self._closing or not self.process:
             return
@@ -1406,7 +1386,8 @@ class TerminalTab(QtWidgets.QWidget):
     def _prompt_regex(self) -> re.Pattern:
         """Regex matching the prompt line we render (use with re.escape'd prefix)."""
         user, host = self.get_linux_user_host()
-        return re.compile(r"(?m)^" + re.escape(f"{user}@{host}:") + r"[^\r\n]*\$\s*$")
+        prefix = f"{user}@{host}{self._prompt_path_sep()}"
+        return re.compile(r"(?m)^" + re.escape(prefix) + r"[^\r\n]*\$\s*$")
 
     def _strip_shell_prompt(self, text: str) -> str:
         """Remove shell prompts that leak into the captured output."""
@@ -1418,7 +1399,7 @@ class TerminalTab(QtWidgets.QWidget):
         text = self._prompt_regex().sub("", text)
         # Our prompt echoed *after* output on the same line (no preceding \n).
         user, host = self.get_linux_user_host()
-        inline = re.compile(re.escape(f"{user}@{host}:") + r"[^\r\n$]*\$\s*")
+        inline = re.compile(re.escape(f"{user}@{host}{self._prompt_path_sep()}") + r"[^\r\n$]*\$\s*")
         text = inline.sub("", text)
         # PowerShell prompt emitted before we replaced it ("PS C:\dir> ").
         text = re.sub(r"(?m)^[ \t]*PS [A-Za-z]:[^\r\n>]*>[ \t]*\r?\n?", "", text)
@@ -1447,9 +1428,7 @@ class TerminalTab(QtWidgets.QWidget):
                 return False
         return False
 
-    # ------------------------------------------------------------------
     # Output rendering
-    # ------------------------------------------------------------------
     _OUTPUT_ROLES = (
         (re.compile(r"\b(error|failed|failure|exception|traceback|fatal|cannot|ошибка)\b", re.I), "error"),
         (re.compile(r"\b(warning|deprecated|warn|предупреждение)\b", re.I), "warning"),
@@ -1481,14 +1460,15 @@ class TerminalTab(QtWidgets.QWidget):
         cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
         cursor.beginEditBlock()
 
+        theme = self._theme_palette()
         palette = {
-            "system": "#75BEFF",
-            "command": "#D4D4D4",
-            "error": "#F14C4C",
-            "warning": "#CCA700",
-            "success": "#89D185",
-            "path": "#75BEFF",
-            "output": "#D4D4D4",
+            "system": theme["accent"],
+            "command": theme["output"],
+            "error": theme["error"],
+            "warning": theme["warning"],
+            "success": theme["accent"],
+            "path": theme["path"],
+            "output": theme["output"],
         }
 
         formats = {}
@@ -1581,9 +1561,7 @@ class TerminalTab(QtWidgets.QWidget):
         if had_prompt:
             self.print_prompt(initial_text=user_draft)
 
-    # ------------------------------------------------------------------
     # Command execution
-    # ------------------------------------------------------------------
     def _is_cd(self, command: str) -> bool:
         low = command.strip().lower()
         return low == "cd" or low.startswith("cd ") or low.startswith("cd\\") or low.startswith("cd/")
@@ -1797,11 +1775,13 @@ class TerminalTab(QtWidgets.QWidget):
             return
         self.start_run_process(command)
 
-    # ------------------------------------------------------------------
     # IDE run processes (separate channel)
-    # ------------------------------------------------------------------
-    def start_run_process(self, command: str, assembly=None, *, shell=False):
-        """Start *command* as a dedicated child process and stream its output."""
+    def start_run_process(self, command: str, assembly=None, *, shell=False, extra_env=None):
+        """Start *command* as a dedicated child process and stream its output.
+
+        ``extra_env`` добавляет/переопределяет переменные окружения процесса:
+        используется профилями запуска из ``.codelane/run.json``.
+        """
         record_action("run_started")
         self._last_command = command
         self._stop_run_process(kill=True)
@@ -1840,6 +1820,10 @@ class TerminalTab(QtWidgets.QWidget):
             database_url = database_manager.runtime_url(proc.workingDirectory()) if database_manager else None
             if database_url:
                 env.insert("DATABASE_URL", database_url)
+            if extra_env:
+                for key, value in extra_env.items():
+                    if key:
+                        env.insert(str(key), "" if value is None else str(value))
             proc.setProcessEnvironment(env)
         except Exception:
             pass
@@ -2272,7 +2256,6 @@ class TerminalWidget(QtWidgets.QWidget):
         """
         return
 
-    # ------------------------------------------------------------------
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -2321,7 +2304,7 @@ class TerminalWidget(QtWidgets.QWidget):
         left_corner.setObjectName("terminalCorner")
         left_l = QtWidgets.QHBoxLayout(left_corner)
         left_l.setContentsMargins(8, 0, 8, 0)
-        left_l.setSpacing(4)
+        left_l.setSpacing(8)
         left_l.addWidget(self.shell_button)
         self.tab_widget.setCornerWidget(left_corner, QtCore.Qt.Corner.TopLeftCorner)
 
@@ -2340,7 +2323,6 @@ class TerminalWidget(QtWidgets.QWidget):
             shortcut.activated.connect(handler)
             self._terminal_shortcuts.append(shortcut)
 
-    # ------------------------------------------------------------------
     def change_shell(self, shell_name, shell_prog, shell_args):
         self.shell_button.setText(f"{shell_name} ▾")
         tab = self._current()
@@ -2507,6 +2489,24 @@ class TerminalWidget(QtWidgets.QWidget):
         if tab:
             tab.submit_command(str(command))
             tab.screen.setFocus()
+
+    def run_profile_command(self, command, working_dir=None, env=None):
+        """Запустить команду профиля (``.codelane/run.json``) с её окружением.
+
+        В отличие от :meth:`run_command` команда выполняется отдельным
+        процессом с дополнительными переменными окружения профиля.
+        """
+        if working_dir:
+            self.set_working_directory(working_dir)
+        tab = self._current()
+        if not tab:
+            self.create_new_tab(working_dir)
+            tab = self._current()
+        if tab:
+            tab.start_run_process(str(command), shell=True, extra_env=env or {})
+            tab.screen.setFocus()
+            return True
+        return False
 
     def run_assembly(self, file_path, args="", working_dir=None):
         from core.assembly import windows_build

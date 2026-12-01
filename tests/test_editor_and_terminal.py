@@ -405,6 +405,22 @@ def _make_editor(code: str = ""):
     return ed
 
 
+def test_editor_font_change_updates_existing_text():
+    editor = _make_editor("def answer():\n    return 1\n")
+    cursor = editor.editor.textCursor()
+    cursor.setPosition(4)
+    editor.editor.setTextCursor(cursor)
+    editor.editor.document().setModified(False)
+    editor.editor.apply_editor_font("Courier New", 18)
+    probe = editor.editor.textCursor()
+    probe.movePosition(QtGui.QTextCursor.MoveOperation.Start)
+    families = [name for name in probe.charFormat().fontFamilies() if name]
+    assert "Courier New" in families or probe.charFormat().font().family() == "Courier New"
+    assert editor.editor.font().family() == "Courier New"
+    assert editor.editor.textCursor().position() == 4
+    assert editor.editor.document().isModified() is False
+
+
 def _select(ed, start: int, end: int):
     cursor = ed.editor.textCursor()
     cursor.setPosition(start)
@@ -767,17 +783,23 @@ def test_welcome_icon_has_no_plate():
     from widgets.WelcomeWidget import Ui_Welcome
     widget = Ui_Welcome(settings={}, recent_files=[])
     try:
-        icon = widget.findChild(QtWidgets.QLabel, "welcomeIcon")
-        assert icon is not None, "welcome icon label must exist"
-        pixmap = icon.pixmap()
-        assert pixmap is not None and not pixmap.isNull()
-        image = pixmap.toImage()
+        brand = widget.findChild(QtWidgets.QWidget, "welcomeBrand")
+        assert brand is not None and brand.width() > 40 and brand.height() > 20
+        image = QtGui.QImage(brand.size(), QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(image)
+        # Skip the style background: the lockup itself paints only the mark.
+        brand.render(painter, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag(0))
+        painter.end()
         # Corners must be transparent — a plate would paint them.
         for x, y in ((0, 0), (image.width() - 1, 0),
                      (0, image.height() - 1),
                      (image.width() - 1, image.height() - 1)):
             assert image.pixelColor(x, y).alpha() == 0, \
                 "welcome icon must have no background plate"
+        # The strokes themselves are painted, not an empty placeholder.
+        mid = image.height() // 2
+        assert any(image.pixelColor(x, mid).alpha() > 200 for x in range(image.width()))
     finally:
         widget.deleteLater()
 

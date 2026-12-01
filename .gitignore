@@ -73,6 +73,9 @@ htmlcov/
 
 # Local credentials, settings and development captures
 /config/settings.json
+/config/ai_agent.json
+/config/ai_chats/
+/config/ai_memory/
 /.env.*
 !/.env.example
 /nul

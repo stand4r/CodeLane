@@ -1,11 +1,10 @@
-"""PyScribe core/analyzers/polyglot.py: application module and reusable component."""
 from __future__ import annotations
 
 import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from core.code_analysis.treesitter_pack import pack_has_language, pack_language, parse_pack_root
 from core.code_analysis.registry import get_language_registry

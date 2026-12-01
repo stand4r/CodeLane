@@ -1,2 +1,1 @@
-"""Central PyScribe design system."""
-from .colors import COLORS
+"""Темы, стили и ресурсы интерфейса CodeLane."""

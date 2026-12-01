@@ -1,9 +1,8 @@
-"""PyScribe utils/CodeAnalyzer.py: application module and reusable component."""
 import ast
 import re
 import json
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Set, Any, Callable
+from typing import Dict, List, Optional, Set
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
 from enum import Enum

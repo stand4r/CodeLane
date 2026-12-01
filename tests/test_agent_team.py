@@ -730,7 +730,7 @@ def test_open_document_context_is_available_before_first_model_round(tmp_path, m
     document.add_paragraph("Method for lab three")
     document.save(path)
     statuses = []
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
 
     def model_round(messages, tools, *_):
         assert "Method for lab three" in messages[-1]["content"]
@@ -773,7 +773,7 @@ def test_provider_failure_retains_already_reported_usage(tmp_path, monkeypatch):
     from services.ai_service import AIError, AIService, ToolCall
 
     (tmp_path / "app.js").write_text("const enabled = true;")
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
     turns = iter((True, False))
 
     def model_round(instance, *_):

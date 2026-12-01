@@ -20,7 +20,7 @@ Public API
 """
 from __future__ import annotations
 
-from typing import Callable, Iterable, List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -89,9 +89,7 @@ def safe_call(fn: Optional[Callable], *args) -> None:
         pass
 
 
-# ---------------------------------------------------------------------------
 # Core tweening
-# ---------------------------------------------------------------------------
 
 def animate_property(
     widget: QtWidgets.QWidget,
@@ -144,9 +142,7 @@ def animate_property(
     return anim
 
 
-# ---------------------------------------------------------------------------
 # Opacity helpers
-# ---------------------------------------------------------------------------
 
 def _get_opacity_effect(widget: QtWidgets.QWidget) -> QtWidgets.QGraphicsOpacityEffect:
     """Reuse an existing opacity effect when present to avoid stacking effects.
@@ -329,9 +325,7 @@ def cross_fade(old: Optional[QtWidgets.QWidget], new: Optional[QtWidgets.QWidget
         fade_in(new, duration=duration)
 
 
-# ---------------------------------------------------------------------------
 # Collapsible bars (find/replace bar, banners, toolbars)
-# ---------------------------------------------------------------------------
 
 def slide_reveal(container: QtWidgets.QWidget, target_height: Optional[int] = None,
                  duration: int = DURATION["normal"], on_finished: Optional[Callable] = None):
@@ -379,9 +373,7 @@ def slide_conceal(container: QtWidgets.QWidget, duration: int = DURATION["fast"]
     )
 
 
-# ---------------------------------------------------------------------------
 # Emphasis effects
-# ---------------------------------------------------------------------------
 
 def pulse(widget: QtWidgets.QWidget, times: int = 2, duration: int = DURATION["slow"],
           strength: float = 0.35, on_finished: Optional[Callable] = None):
@@ -416,7 +408,7 @@ def pulse(widget: QtWidgets.QWidget, times: int = 2, duration: int = DURATION["s
     return seq
 
 
-def flash(widget: QtWidgets.QWidget, color: str = "#00F2FE", alpha: int = 70,
+def flash(widget: QtWidgets.QWidget, color: str | None = None, alpha: int = 70,
           duration: int = 380, on_finished: Optional[Callable] = None):
     """One-shot background flash overlay drawn on top of *widget* (non-intrusive).
 
@@ -426,6 +418,9 @@ def flash(widget: QtWidgets.QWidget, color: str = "#00F2FE", alpha: int = 70,
     if not widget_alive(widget):
         safe_call(on_finished)
         return None
+    if color is None:
+        from design.colors import workbench_accent
+        color = workbench_accent()
     overlay = _FlashOverlay(widget, QtGui.QColor(color), alpha)
     overlay.setGeometry(widget.rect())
     overlay.show()
@@ -474,9 +469,7 @@ class _FlashOverlay(QtWidgets.QWidget):
         painter.fillRect(self.rect(), c)
 
 
-# ---------------------------------------------------------------------------
 # Misc helpers
-# ---------------------------------------------------------------------------
 
 def stagger(items: Sequence, delay_ms: int, fn: Callable, *, reverse: bool = False) -> List[QtCore.QTimer]:
     """Call ``fn(item)`` for each item with an incremental delay (cascade effect)."""

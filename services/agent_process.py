@@ -97,28 +97,30 @@ class CommandSession:
             raise ValueError("yield_time_ms должен быть от 0 до 10000.")
         if type(max_output_chars) is not int or not 256 <= max_output_chars <= 48000:
             raise ValueError("max_output_chars должен быть от 256 до 48000.")
+        note = ""
         if terminate:
             self.stop()
         elif chars:
             if self.process.poll() is not None:
-                raise ValueError("Процесс уже завершён.")
-            error = []
+                note = "Процесс уже завершён, ввод не передан."
+            else:
+                error = []
 
-            def send():
-                try:
-                    self.process.stdin.write(chars.encode("utf-8"))
-                    self.process.stdin.flush()
-                except OSError as exc:
-                    error.append(exc)
+                def send():
+                    try:
+                        self.process.stdin.write(chars.encode("utf-8"))
+                        self.process.stdin.flush()
+                    except OSError as exc:
+                        error.append(exc)
 
-            writer = Thread(target=send, daemon=True)
-            writer.start()
-            writer.join(2)
-            if writer.is_alive():
-                self.stop("stdin_timeout")
-                raise ValueError("Процесс не принимает ввод и был остановлен.")
-            if error:
-                raise ValueError(f"Не удалось передать ввод: {error[0]}")
+                writer = Thread(target=send, daemon=True)
+                writer.start()
+                writer.join(2)
+                if writer.is_alive():
+                    self.stop("stdin_timeout")
+                    raise ValueError("Процесс не принимает ввод и был остановлен.")
+                if error:
+                    raise ValueError(f"Не удалось передать ввод: {error[0]}")
         self.finished.wait(yield_time_ms / 1000)
         with self.lock, self.path.open("rb") as stream:
             stream.seek(self.offset)
@@ -133,10 +135,13 @@ class CommandSession:
             self.offset += len(data)
             more = self.path.stat().st_size > self.offset
             code = self.process.poll()
-            return {"session_id": self.id, "command": self.command, "cwd": self.cwd,
-                    "output": decode_console_output(data), "exit_code": code,
-                    "completed": code is not None, "has_more_output": more,
-                    "reason": self.reason}
+            result = {"session_id": self.id, "command": self.command, "cwd": self.cwd,
+                      "output": decode_console_output(data), "exit_code": code,
+                      "completed": code is not None, "has_more_output": more,
+                      "reason": self.reason}
+            if note:
+                result["note"] = note
+            return result
 
     def close(self):
         self.stop()
@@ -154,11 +159,30 @@ class CommandSessions:
 
     def start(self, launch, **options):
         with self.lock:
-            if len(self.sessions) >= 8:
-                raise ValueError("Не более 8 командных сессий. Дочитай вывод завершённых команд.")
+            self._make_room()
             session = CommandSession(launch, **options)
             self.sessions[session.id] = session
             return session.id
+
+    def _make_room(self):
+        """Drop finished sessions, then the oldest one, so a new command can start."""
+        finished = []
+        for sid, session in self.sessions.items():
+            process = getattr(session, "process", None)
+            poll = getattr(process, "poll", None)
+            if not callable(poll) or poll() is None:
+                continue
+            try:
+                size = session.path.stat().st_size
+            except OSError:
+                size = getattr(session, "offset", 0)
+            if getattr(session, "offset", 0) >= size:
+                finished.append(sid)
+        for sid in finished:
+            self.sessions.pop(sid).close()
+        while len(self.sessions) >= 8:
+            sid = next(iter(self.sessions))
+            self.sessions.pop(sid).close()
 
     def poll(self, session_id, **options):
         with self.lock:

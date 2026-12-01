@@ -20,21 +20,21 @@ from __future__ import annotations
 import html
 import json
 import re
+import threading
+import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtTextToSpeech import QTextToSpeech
 from widgets.AgentMark import AgentMark
 
 from core.logging_config import get_logger
 from design.icons import codicon_icon, line_icon
 from services.ai_budget import input_tokens
-from services.ai_commands import COMMANDS, find_command, parse_input
-from services.ai_providers import PROVIDERS, get_provider, models_for
+from services.ai_commands import COMMANDS, parse_input
+from services.ai_providers import PROVIDERS, get_provider
 from services.ai_service import AIMessage, AIService, AIError, extract_code_blocks
 from services.mcp_client import MCPClient, MCPServerConfig, parse_servers, run_tool
-from services.voice_control import command_for, recognize_once
 
 logger = get_logger("ai_agent")
 _detached_workers = set()
@@ -107,28 +107,6 @@ class _ModelsWorker(QtCore.QThread):
             self.failed.emit(str(exc))
 
 
-class _VoiceWorker(QtCore.QThread):
-    """Keep microphone recognition off the GUI thread."""
-
-    recognized = QtCore.pyqtSignal(str)
-    failed = QtCore.pyqtSignal(str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-
-    def stop(self):
-        self.requestInterruption()
-
-    def run(self):
-        try:
-            result = recognize_once(cancelled=self.isInterruptionRequested)
-            if not self.isInterruptionRequested():
-                self.recognized.emit(result)
-        except Exception as exc:  # noqa: BLE001 - show device errors in the panel
-            if not self.isInterruptionRequested():
-                self.failed.emit(str(exc))
-
-
 class _RequestStopped(Exception):
     """Raised inside the streaming callback to abort a request immediately."""
 
@@ -164,7 +142,7 @@ class AIWorker(QtCore.QThread):
                  tool_runner=None, on_tool=None,
                  mcp_servers: Optional[List[MCPServerConfig]] = None,
                  mcp_clients: Optional[dict] = None,
-                 local_tools=None):
+                 local_tools=None, mcp_enabled: bool = False):
         super().__init__(parent)
         self.service = service
         self.prompt = prompt
@@ -180,6 +158,7 @@ class AIWorker(QtCore.QThread):
         # thread. ``mcp_clients`` lets a previous request's servers be reused.
         self.mcp_servers = mcp_servers or []
         self.mcp_clients: dict = dict(mcp_clients or {})
+        self.mcp_enabled = bool(mcp_enabled)
         self.mcp_errors: List[str] = []
         self.mcp_refreshed = False
         # File / terminal / application tools confined to the open project.
@@ -225,10 +204,13 @@ class AIWorker(QtCore.QThread):
     def _connect_mcp(self) -> List[dict]:
         self.mcp_refreshed = True
         tools: List[dict] = []
+        from services.builtin_mcp import BUILTIN_NAMES, attach_builtin, project_roots
+
         configured = {config.name for config in self.mcp_servers}
         for name in tuple(self.mcp_clients):
-            if name not in configured:
+            if name not in configured and name not in BUILTIN_NAMES:
                 self.mcp_clients.pop(name).close()
+        roots = lambda: project_roots(getattr(self.local_tools, "root", None))
         for config in self.mcp_servers:
             client = self.mcp_clients.get(config.name)
             if client is not None and client.config != config:
@@ -249,7 +231,7 @@ class AIWorker(QtCore.QThread):
                     self.mcp_clients.pop(config.name).close()
                     client = None
             if client is None:
-                client = MCPClient(config, timeout=15)
+                client = MCPClient(config, timeout=15, roots=roots)
                 try:
                     client.connect()
                 except Exception as exc:  # noqa: BLE001
@@ -259,6 +241,11 @@ class AIWorker(QtCore.QThread):
                     continue
                 self.mcp_clients[config.name] = client
             tools.extend(tool.as_openai_tool() for tool in client.tools)
+        if self.mcp_enabled:
+            try:
+                tools.extend(attach_builtin(self.mcp_clients, getattr(self.local_tools, "root", None)))
+            except Exception as exc:  # noqa: BLE001
+                self.mcp_errors.append(f"встроенные MCP: {exc}")
         return tools
 
     def run(self):
@@ -288,7 +275,7 @@ class AIWorker(QtCore.QThread):
                 tools = []
             tool_runner = self.tool_runner
             mcp_tools: List[dict] = []
-            if not restricted and (self.mcp_servers or self.mcp_clients):
+            if not restricted and self.mcp_enabled:
                 mcp_tools = self._connect_mcp()
 
             local_names = set()
@@ -302,11 +289,15 @@ class AIWorker(QtCore.QThread):
             tools = tools + mcp_tools
 
             from services.agent_delegation import DELEGATE_TOOL, delegate
-            from services.mcp_client import resource_tools, run_resource_tool
+            from services.mcp_client import prompt_tools, resource_tools, run_prompt_tool, run_resource_tool
 
-            resource_defs = [] if restricted else resource_tools(self.mcp_clients)
+            mcp_active = not restricted and self.mcp_enabled
+            resource_defs = resource_tools(self.mcp_clients) if mcp_active else []
+            prompt_defs = prompt_tools(self.mcp_clients) if mcp_active else []
             resource_names = {item["function"]["name"] for item in resource_defs}
+            prompt_names = {item["function"]["name"] for item in prompt_defs}
             tools.extend(resource_defs)
+            tools.extend(prompt_defs)
             can_delegate = bool(getattr(self.local_tools, "root", None)) and (
                 self.local_tools.access_mode != "write_only" and "read_file" in local_names)
             if can_delegate:
@@ -327,6 +318,8 @@ class AIWorker(QtCore.QThread):
                         remaining_delegations -= 1
                         return delegate(self.service, self.local_tools, local_defs, args or {},
                                         lambda: self._stop, on_usage=usage.add, read_only=True)
+                    if name in prompt_names:
+                        return run_prompt_tool(self.mcp_clients, name, args or {})
                     if name in resource_names:
                         return run_resource_tool(self.mcp_clients, name, args or {})
                     if not restricted and name not in local_names and fallback is not None and not self.mcp_clients:
@@ -677,8 +670,9 @@ class _ComposerInput(QtWidgets.QPlainTextEdit):
         self.setPlaceholderText("Сообщение")
         self.setTabChangesFocus(True)
         self.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
-        self._min_height = 56
-        self._max_height = 210
+        # About 30% shorter than the previous 56–210 field, still one line tall.
+        self._min_height = 39
+        self._max_height = 147
         self.setFixedHeight(self._min_height)
         self.textChanged.connect(self._autosize)
 
@@ -777,6 +771,8 @@ class AIAgentPanel(QtWidgets.QWidget):
     _tool_called = QtCore.pyqtSignal(str, str)
     _approval_requested = QtCore.pyqtSignal(object, object, object, object, object)
     _ui_tool_requested = QtCore.pyqtSignal(object, object, object, object)
+    # Emitted after the project session index (list of chats) changed.
+    sessions_changed = QtCore.pyqtSignal()
 
     def __init__(self, main_window=None, parent=None):
         super().__init__(parent or main_window)
@@ -786,8 +782,6 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._worker: Optional[AIWorker] = None
         self._quick_result = None
         self._models_worker: Optional[_ModelsWorker] = None
-        self._voice_worker: Optional[_VoiceWorker] = None
-        self._speech = QTextToSpeech(self)
         self._current_answer: List[str] = []
         self._stream_open = False
         # Queued prompts, connected MCP clients and added bubbles.
@@ -908,9 +902,7 @@ class AIAgentPanel(QtWidgets.QWidget):
             return ""
         return text[:300] + ("…" if len(text) > 300 else "")
 
-    # ------------------------------------------------------------------
     # UI construction
-    # ------------------------------------------------------------------
     def _build(self):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -973,9 +965,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         except Exception:
             logger.exception("Не удалось согласовать контекст с проектом")
 
-    # ------------------------------------------------------------------
     # Context menu (right click)
-    # ------------------------------------------------------------------
     def _build_context_menu(self) -> QtWidgets.QMenu:
         """Actions that used to be buttons, now on right click."""
         menu = QtWidgets.QMenu(self)
@@ -991,7 +981,7 @@ class AIAgentPanel(QtWidgets.QWidget):
 
         menu.addSeparator()
         act_stop = menu.addAction("Остановить ответ")
-        act_stop.setEnabled(self._worker is not None)
+        act_stop.setEnabled(self._worker is not None or self._team_is_busy())
         act_stop.triggered.connect(self.stop_request)
 
         act_retry = menu.addAction("Повторить запрос")
@@ -1039,6 +1029,13 @@ class AIAgentPanel(QtWidgets.QWidget):
             journals.setEnabled(available)
             snapshots.setEnabled(available)
 
+        team = self._agent_team_tab()
+        edits = list(getattr(team, "_edits", []) or []) if team is not None else []
+        changes = menu.addAction(f"Изменения ({len(edits)})…" if edits else "Изменения…")
+        changes.setEnabled(bool(edits) and getattr(team, "_applying", None) is None)
+        if team is not None:
+            changes.triggered.connect(team._show_changes)
+
         if self.pending_count():
             act_clear_queue = menu.addAction(f"Очистить очередь ({self.pending_count()})")
             act_clear_queue.triggered.connect(self.clear_queue)
@@ -1063,6 +1060,26 @@ class AIAgentPanel(QtWidgets.QWidget):
         act_settings = menu.addAction("Настройки ИИ-агента…")
         act_settings.triggered.connect(self._open_settings)
         return menu
+
+    def _agent_team_tab(self):
+        """The workspace that owns this chat, when the agent tab is open."""
+        parent = self.parent()
+        while parent is not None:
+            if type(parent).__name__ == "AgentTeamTab":
+                return parent
+            parent = parent.parent()
+        window = self.main_window
+        find = getattr(window, "_find_special_tab", None)
+        if not callable(find):
+            return None
+        found = find("agentTeam")
+        if not found:
+            return None
+        group, index = found
+        widget = group.widget(index)
+        if type(widget).__name__ != "AgentTeamTab":
+            return None
+        return widget
 
     def _show_team_archive(self, action_name: str):
         window = self.main_window
@@ -1231,19 +1248,6 @@ class AIAgentPanel(QtWidgets.QWidget):
         attach.clicked.connect(self._choose_attachments)
         toolbar.addWidget(attach)
 
-        self.voice_btn = QtWidgets.QToolButton(self.composer)
-        self.voice_btn.setObjectName("aiVoiceButton")
-        # Palette text colour matches the "+" attach glyph next to it, so the
-        # microphone stays white in every theme instead of a dim grey.
-        self.voice_btn.setIcon(line_icon("microphone-agent"))
-        self.voice_btn.setIconSize(QtCore.QSize(16, 16))
-        self.voice_btn.setFixedSize(32, 32)
-        self.voice_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        self.voice_btn.setAccessibleName("Голосовой ввод")
-        self.voice_btn.setToolTip("Произнести команду или сообщение (до 8 секунд)")
-        self.voice_btn.clicked.connect(self._start_voice_input)
-        toolbar.addWidget(self.voice_btn)
-
         # Context flags stay available to the code, but no longer occupy the
         # composer: they are toggled from the right-click menu.
         self.include_file = _ContextChip("Файл", "Прикрепить содержимое текущего файла")
@@ -1313,9 +1317,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         outer_layout.addWidget(self.stats_label)
         return wrapper
 
-    # ------------------------------------------------------------------
     # Status / configuration
-    # ------------------------------------------------------------------
     def _wake_planner(self):
         from widgets.AgentPlanner import AgentPlanner
         from services.team_cache import TeamCache
@@ -1383,8 +1385,6 @@ class AIAgentPanel(QtWidgets.QWidget):
     def _service(self) -> AIService:
         from utils.settings_manager import get_settings_manager
         settings = get_settings_manager().get_all_settings()
-        profile_id = str(settings.get("ai_active_profile") or "")
-        profiles = settings.get("ai_profiles") or []
         profile = self._active_profile()
         if profile is not None:
             previous_provider = str(settings.get("ai_provider") or "deepseek")
@@ -1423,9 +1423,14 @@ class AIAgentPanel(QtWidgets.QWidget):
         return next((item for item in profiles if isinstance(item, dict)
                      and str(item.get("id") or "") == profile_id), None)
 
-    # ------------------------------------------------------------------
     # MCP
-    # ------------------------------------------------------------------
+    def _mcp_enabled(self) -> bool:
+        from utils.settings_manager import get_settings_manager
+        try:
+            return bool(get_settings_manager().get_setting("ai_mcp_enabled", True))
+        except Exception:
+            return True
+
     def _mcp_server_configs(self) -> List[MCPServerConfig]:
         """Configured MCP servers (parsing only — cheap, safe on the UI thread)."""
         from utils.settings_manager import get_settings_manager
@@ -1644,24 +1649,7 @@ class AIAgentPanel(QtWidgets.QWidget):
                     },
                 }, ensure_ascii=False, default=str)
             elif kind == "browser_navigate":
-                url = QtCore.QUrl.fromUserInput(str(payload.get("url") or ""))
-                if url.scheme() not in ("http", "https") or not url.host() or url.userInfo():
-                    raise RuntimeError("Укажи адрес http:// или https://.")
-                location = window._find_special_tab("browser")
-                if location is None:
-                    previous_group = getattr(window, "active_tab_widget", None)
-                    previous = previous_group.currentWidget() if previous_group is not None else None
-                    window.action_open_browser()
-                    if previous is not None and previous.property("pyscribeSpecial") == "agentTeam":
-                        window._set_active_group(previous_group)
-                        previous_group.setCurrentWidget(previous)
-                    location = window._find_special_tab("browser")
-                if location is None:
-                    raise RuntimeError("Браузер недоступен. Проверь расширение браузера.")
-                group, index = location
-                browser = group.widget(index)
-                browser.navigate(url)
-                result["value"] = "Навигация запущена. Проверь workspace_state после загрузки."
+                result["value"] = self._navigate_browser(window, payload.get("url"))
             elif kind == "analysis_refresh":
                 panel = getattr(window, "intelligence_panel", None)
                 engine = getattr(panel, "engine", None)
@@ -1950,10 +1938,6 @@ class AIAgentPanel(QtWidgets.QWidget):
         buttons = [b for b in buttons if b is not None]
         if composer is None or not buttons:
             return
-        for name in ("voice_btn",):
-            control = getattr(self, name, None)
-            if control is not None:
-                control.setVisible(self.width() >= 250)
         PAD = 18          # 8 px padding left/right + 2 px border from the QSS
         SPACING = 6
         send_width = self.send_btn.width() if hasattr(self, "send_btn") else 28
@@ -2071,9 +2055,7 @@ class AIAgentPanel(QtWidgets.QWidget):
             f"({TEACH_STRICTNESS_HINTS[level]})", "◆")
         return True
 
-    # ------------------------------------------------------------------
-    # Reasoning depth (auto / none / low / medium / high)
-    # ------------------------------------------------------------------
+    # Reasoning depth (auto / none / low / medium / high / max)
     def _reasoning_effort(self) -> str:
         from services.ai_service import REASONING_EFFORTS
         from utils.settings_manager import get_settings_manager
@@ -2083,7 +2065,7 @@ class AIAgentPanel(QtWidgets.QWidget):
 
     def _refresh_reasoning_menu(self):
         from services.ai_service import (REASONING_EFFORTS, REASONING_HINTS,
-                                         REASONING_LABELS, REASONING_SHORT)
+                                         REASONING_LABELS)
         button = getattr(self, "reasoning_btn", None)
         if button is None:
             return
@@ -2119,12 +2101,12 @@ class AIAgentPanel(QtWidgets.QWidget):
                                          REASONING_LABELS)
         level = str(level or "").strip().lower()
         aliases = {"off": "none", "disabled": "none", "default": "auto",
-                   "minimal": "low", "max": "high"}
+                   "minimal": "low"}
         level = aliases.get(level, level)
         if level not in REASONING_EFFORTS:
             self._append_notice(
                 "Неизвестный уровень размышлений. Доступно: "
-                "/reasoning auto|none|low|medium|high", "warn")
+                "/reasoning auto|none|low|medium|high|max", "warn")
             return False
         from utils.settings_manager import get_settings_manager
         sm = get_settings_manager()
@@ -2223,9 +2205,9 @@ class AIAgentPanel(QtWidgets.QWidget):
         Returns how many provider submenus were added.
         """
         offered = 0
-        from services.ai_providers import family_of
+        from services.ai_providers import family_of, provider_choices
         groups: List[tuple] = []
-        for spec in PROVIDERS.values():
+        for spec in provider_choices():
             if not spec.models:
                 continue
             for entry in groups:
@@ -2239,8 +2221,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         for _credential, specs in groups:
             if not any(self._provider_ready(spec) for spec in specs):
                 continue
-            # A local server is only advertised while it is the active choice:
-            # we cannot know whether Ollama/LM Studio is running right now.
+            # A local server is only advertised while it is the active choice.
             if specs[0].local and active_provider not in {s.key for s in specs}:
                 continue
             primary = next((spec for spec in specs if spec.key == active_provider),
@@ -2310,8 +2291,15 @@ class AIAgentPanel(QtWidgets.QWidget):
         if isinstance(extra, dict):
             for key, value in extra.items():
                 text = str(value or "").strip()
-                if text and str(key) in PROVIDERS:
-                    keys[get_provider(key).credential_key] = text
+                if text and (str(key) in PROVIDERS or str(key).lower().startswith("custom:")):
+                    keys[str(key) if str(key).lower().startswith("custom:")
+                          else get_provider(key).credential_key] = text
+        for entry in settings.get("ai_custom_providers") or []:
+            if not isinstance(entry, dict):
+                continue
+            secret = str(entry.get("api_key") or "").strip()
+            if secret and entry.get("id"):
+                keys[f"custom:{entry['id']}"] = secret
         self._provider_keys = keys
 
     def _switch_provider_model(self, provider_key: str, model_id: str):
@@ -2380,9 +2368,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         if self.main_window is not None and hasattr(self.main_window, "action_open_settings"):
             self.main_window.action_open_settings()
 
-    # ------------------------------------------------------------------
     # Transcript rendering
-    # ------------------------------------------------------------------
     def _at_bottom(self) -> bool:
         bar = self.transcript.verticalScrollBar()
         return bar.value() >= bar.maximum() - 60
@@ -2704,13 +2690,14 @@ class AIAgentPanel(QtWidgets.QWidget):
 
     # -- transient activity line (tool trace, removed when the answer lands) --
     def _show_activity(self, text: str, icon: str = "›"):
-        """Show the tool that is running right now in one mutable line.
+        """Show that a request is still running, in one mutable chat line.
 
-        The line is a live status, not history: it is replaced as tools change
-        and removed in ``_on_finished``/``_on_failed``, so the transcript ends
-        up containing only the explanation. This is what used to leave
-        ``› run_terminal_command · …`` lines behind after every answer.
+        The line is a live status, not history: it appears as soon as the
+        request starts, is replaced as tools change, and is removed in
+        ``_on_finished``/``_on_failed``. A spinning mark keeps moving so the
+        row reads as work in progress rather than a finished note.
         """
+        self._activity_text = text
         label = getattr(self, "_activity_label", None)
         if label is None:
             label = QtWidgets.QLabel("")
@@ -2721,17 +2708,70 @@ class AIAgentPanel(QtWidgets.QWidget):
             label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
             self._add_message_widget(label)
             self._activity_label = label
+        self._anchor_activity(label)
+        self._paint_activity()
+        timer = getattr(self, "_activity_timer", None)
+        if timer is None:
+            timer = QtCore.QTimer(self)
+            timer.setInterval(360)
+            timer.timeout.connect(self._advance_activity)
+            self._activity_timer = timer
+        if not timer.isActive():
+            self._activity_phase = 0
+            timer.start()
+        self._scroll_to_bottom()
+
+    def _anchor_activity(self, label: QtWidgets.QWidget) -> None:
+        """Keep the live line directly under the request that is running."""
+        layout = self.messages
+        current = layout.indexOf(label)
+        slot = self._activity_slot()
+        if current == slot:
+            return
+        layout.removeWidget(label)
+        layout.insertWidget(self._activity_slot(), label)
+
+    def _activity_slot(self) -> int:
+        """Index just after the latest user request, or at the end of the chat."""
+        layout = self.messages
+        slot = max(0, layout.count() - 1)
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if widget is not None and getattr(widget, "_side", None) == "out":
+                slot = index + 1
+        return slot
+
+    def _advance_activity(self):
+        if getattr(self, "_activity_label", None) is None:
+            timer = getattr(self, "_activity_timer", None)
+            if timer is not None:
+                timer.stop()
+            return
+        self._activity_phase = (getattr(self, "_activity_phase", 0) + 1) % 4
+        self._paint_activity()
+
+    def _paint_activity(self):
+        label = getattr(self, "_activity_label", None)
+        if label is None:
+            return
+        frames = ("◐", "◓", "◑", "◒")
+        icon = frames[getattr(self, "_activity_phase", 0) % 4]
+        text = getattr(self, "_activity_text", "Запрос выполняется")
         label.setText(
             f'<div style="margin:4px 0 4px 4px; color:{TEXT_MUTED};'
             f' font-size:{self._meta_px()}px;">'
-            f'<span style="color:{TEXT_DIM};">{html.escape(icon)}</span>&nbsp;&nbsp;'
+            f'<span style="color:#5EA6FF;">{icon}</span>&nbsp;&nbsp;'
             f'{html.escape(text)}</div>')
-        self._scroll_to_bottom()
 
     def _clear_activity(self):
-        """Remove the live tool line — invoked whenever a request ends."""
+        """Remove the live status line — invoked whenever a request ends."""
+        timer = getattr(self, "_activity_timer", None)
+        if timer is not None:
+            timer.stop()
         label = getattr(self, "_activity_label", None)
         self._activity_label = None
+        self._activity_text = ""
         if label is None:
             return
         try:
@@ -2870,19 +2910,16 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._append_welcome()
         self.save_chat_session()
 
-    # ------------------------------------------------------------------
-    # Chat session persistence (project/.codelane/ai_chat.json)
-    # ------------------------------------------------------------------
+    # Chat transcripts live in the program folder (config/ai_chats), one file
+    # per project. A missing project still has a local scratch transcript.
     def _session_path(self) -> Optional[Path]:
         window = self.main_window
         project = getattr(window, "current_project", None) if window else None
         root = getattr(project, "root_path", None) if project else None
-        if not root:
-            return None
         try:
-            from core.project_state import project_state_file
-            return project_state_file(root, "ai_chat.json")
-        except (OSError, ValueError):
+            from core.ai_store import chat_file
+            return chat_file(str(root) if root else None)
+        except OSError:
             return None
 
     @staticmethod
@@ -2945,6 +2982,7 @@ class AIAgentPanel(QtWidgets.QWidget):
             payload = {"version": 2, "active_session_id": self._active_session_id,
                        "sessions": self._session_records}
             path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+            self.sessions_changed.emit()
         except OSError:
             logger.debug("Не удалось сохранить сессию чата", exc_info=True)
 
@@ -3087,6 +3125,32 @@ class AIAgentPanel(QtWidgets.QWidget):
         except OSError:
             pass
 
+    def delete_chat_session(self, session_id: str) -> bool:
+        """Remove one saved chat of this project (never the active one)."""
+        path = self._session_path()
+        session_id = str(session_id or "")
+        if path is None or not session_id or session_id == str(self._active_session_id or ""):
+            return False
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        sessions = payload.get("sessions") if isinstance(payload, dict) else None
+        if not isinstance(sessions, list):
+            return False
+        kept = [item for item in sessions
+                if isinstance(item, dict) and str(item.get("id") or "") != session_id]
+        if len(kept) == len(sessions):
+            return False
+        payload["sessions"] = kept
+        try:
+            path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            return False
+        self._session_records = kept
+        self.sessions_changed.emit()
+        return True
+
     def _discard_worker(self):
         """Detach the current worker so its signals no longer reach this panel."""
         self._clear_activity()
@@ -3096,11 +3160,6 @@ class AIAgentPanel(QtWidgets.QWidget):
             _detach_worker(worker)
 
     def shutdown(self):
-        voice_worker = self._voice_worker
-        self._voice_worker = None
-        if voice_worker is not None and voice_worker.isRunning():
-            voice_worker.stop()
-            voice_worker.wait(2000)
         self._close_quick_result()
         self._planner_timer.stop()
         self._stop_agent_team()
@@ -3126,9 +3185,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         self.shutdown()
         super().closeEvent(event)
 
-    # ------------------------------------------------------------------
     # Context gathering
-    # ------------------------------------------------------------------
     def _collect_context(self, exclude_file: bool = False) -> str:
         window = self.main_window
         if window is None:
@@ -3234,9 +3291,7 @@ class AIAgentPanel(QtWidgets.QWidget):
             parts.append("проблемы")
         return ", ".join(parts) if parts else "без контекста"
 
-    # ------------------------------------------------------------------
     # Sending
-    # ------------------------------------------------------------------
     def _quick_result_dialog(self):
         if self._quick_result is None:
             parent = self.main_window if isinstance(self.main_window, QtWidgets.QWidget) else self
@@ -3280,9 +3335,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         )
         return self.send_quick_action(prompt, context=context)
 
-    # ------------------------------------------------------------------
     # Commands, mentions and scoped context
-    # ------------------------------------------------------------------
     def _scope(self) -> str:
         from utils.settings_manager import get_settings_manager
         value = str(get_settings_manager().get_setting("ai_context_scope", "none") or "none")
@@ -3462,43 +3515,31 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._attachments.clear()
         self._render_attachments()
 
-    def _start_voice_input(self):
-        if self._voice_worker is not None and self._voice_worker.isRunning():
-            return
-        worker = _VoiceWorker(self)
-        self._voice_worker = worker
-        self.voice_btn.setEnabled(False)
-        self.voice_btn.setToolTip("Слушаю…")
-        worker.recognized.connect(self._on_voice_recognized)
-        worker.failed.connect(lambda message: self._append_notice("⚠ " + message, "warn"))
-        worker.finished.connect(self._voice_input_finished)
-        worker.finished.connect(worker.deleteLater)
-        worker.start()
+    def _set_agent_busy(self, busy: bool) -> None:
+        handler = getattr(self.main_window, "set_agent_busy", None)
+        if callable(handler):
+            handler(busy)
 
-    def _voice_input_finished(self):
-        self._voice_worker = None
-        self.voice_btn.setEnabled(True)
-        self.voice_btn.setToolTip("Произнести команду или сообщение (до 8 секунд)")
+    def _navigate_browser(self, window, url_text: str) -> str:
+        """Open an http(s) address in the Windows default browser."""
+        del window
+        from services.system_browser import open_default_browser
 
-    def _sync_voice_reply(self):
-        from utils.settings_manager import get_settings_manager
-        if not get_settings_manager().get_setting("ai_voice_reply", False):
-            self._speech.stop()
+        url = QtCore.QUrl.fromUserInput(str(url_text or ""))
+        if url.scheme() not in ("http", "https") or not url.host() or url.userInfo():
+            raise RuntimeError("Укажи адрес http:// или https://.")
+        open_default_browser(url.toString(QtCore.QUrl.UrlFormattingOption.RemovePassword))
+        import os
+        if os.name == "nt":
+            return "Адрес открыт в браузере Windows по умолчанию."
+        return "Адрес открыт в браузере по умолчанию."
 
-    def _on_voice_recognized(self, text: str):
-        if not text:
-            self._append_notice("Речь не распознана. Попробуйте ещё раз.", "warn")
-            return
-        action = command_for(text)
-        if action is not None and self.main_window is not None:
-            handler = getattr(self.main_window, action, None)
-            if callable(handler):
-                self._append_step("Голосовая команда: " + text, "◆")
-                handler()
-                return
-        self.input.setPlainText(text)
+    def focus_input(self):
+        """Поставить курсор в поле запроса агента."""
         self.input.setFocus()
-        self.send_message()
+        cursor = self.input.textCursor()
+        cursor.movePosition(QtGui.QTextCursor.MovePosition.End)
+        self.input.setTextCursor(cursor)
 
     def send_message(self):
         raw = self.input.toPlainText().strip()
@@ -3790,7 +3831,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         from services.ai_providers import PROVIDERS, get_provider
         key = key.strip().lower()
         spec = get_provider(key)
-        if key not in PROVIDERS:
+        if spec.key.lower() != key:
             self._append_notice(f"Неизвестный провайдер «{key}». "
                                 f"Доступны: {', '.join(PROVIDERS)}", "warn")
             return
@@ -3836,11 +3877,10 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._clear_welcome()
         self._append_user(prompt)
         self._clear_activity()
+        self._show_activity("Запрос выполняется")
         self._current_answer.clear()
         self._stream_open = False
-        self.send_btn.setEnabled(False)
-        self.send_btn.setVisible(False)
-        self.stop_btn.setVisible(True)
+        self._set_stop_available(True)
         self.status_label.setVisible(False)
 
         access_mode = self._access_mode()
@@ -3853,7 +3893,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         worker = AIWorker(service, prompt, [] if access_mode == "write_only" else list(self._history), context, self,
                           mcp_servers=self._mcp_server_configs(),
                           mcp_clients=getattr(self, "_mcp_clients", {}),
-                          local_tools=None)
+                          local_tools=None, mcp_enabled=self._mcp_enabled())
         worker.project_context = project_context
         worker.attachment_paths = attachment_paths
         worker.local_tools = self._build_local_tools(should_stop=lambda: worker._stop)
@@ -3871,11 +3911,10 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._worker = worker
         if on_worker_created is not None:
             on_worker_created(worker)
+        self._set_agent_busy(True)
         worker.start()
 
-    # ------------------------------------------------------------------
     # Message queue
-    # ------------------------------------------------------------------
     def _enqueue(self, prompt: str, context: str, mentions=None, *, attachment_paths=()):
         if getattr(self, "_queue", None) is None:
             self._queue = []
@@ -3938,7 +3977,8 @@ class AIAgentPanel(QtWidgets.QWidget):
         if not queue:
             self._render_queue_chip()
             return
-        prompt, context, mentions, paths = queue.pop(0)
+        item = queue.pop(0)
+        prompt, context, mentions, paths = item[:4]
         self._render_queue_chip()
         options = {"attachment_paths": paths} if paths else {}
         QtCore.QTimer.singleShot(0, lambda: self._send(prompt, context, mentions, **options))
@@ -4031,12 +4071,6 @@ class AIAgentPanel(QtWidgets.QWidget):
             self._record_session_stats(usage)
         if answer:
             self._append_assistant(answer, mark_thinking=False)
-            from utils.settings_manager import get_settings_manager
-            if get_settings_manager().get_setting("ai_voice_reply", False):
-                spoken = re.sub(r"```.*?```", "", answer, flags=re.DOTALL)
-                spoken = re.sub(r"[`*_#>|]", "", spoken).strip()
-                if spoken:
-                    self._speech.say(spoken[:600])
             if getattr(self, "_answer_truncated", False):
                 # The provider hit its own output ceiling even after automatic
                 # continuations; there is no local token limit to raise any more.
@@ -4175,29 +4209,44 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._restore_composer_after_request()
         # Keep a queued conversation flowing.
         self._drain_queue()
+        self._set_agent_busy(self._worker is not None)
+
+    def _set_stop_available(self, running: bool) -> None:
+        """Swap the send button for Stop while a request is still running."""
+        self.stop_btn.setVisible(bool(running))
+        self.send_btn.setVisible(not running)
+        self.send_btn.setEnabled(not running)
+
+    def _team_is_busy(self) -> bool:
+        team = self._agent_team_tab()
+        return team is not None and bool(getattr(team, "busy", False))
 
     def _restore_composer_after_request(self):
         """Return the composer to its idle controls after a request ends."""
-        self.stop_btn.setVisible(False)
-        self.send_btn.setVisible(True)
-        self.send_btn.setEnabled(True)
+        self._set_stop_available(False)
         self.refresh_status()
 
     def stop_request(self):
         if self._worker is not None:
             self._worker.stop()
+        team = self._agent_team_tab()
+        if team is None:
+            return
+        cancel = getattr(team, "_cancel", None)
+        applying = getattr(team, "_applying", None)
+        if (cancel is not None and not cancel.is_set()) or applying is not None:
+            team.stop()
 
     def keyPressEvent(self, event):
         # Esc stops a streaming answer, like the reference chat UIs.
-        if event.key() == QtCore.Qt.Key.Key_Escape and self._worker is not None:
+        if event.key() == QtCore.Qt.Key.Key_Escape and (
+                self._worker is not None or self._team_is_busy()):
             self.stop_request()
             event.accept()
             return
         super().keyPressEvent(event)
 
-    # ------------------------------------------------------------------
     # Inline completion for "/" commands and "@" mentions
-    # ------------------------------------------------------------------
     def _project_entries(self):
         """Refresh @-completion in the background and discard stale scans."""
         from threading import Event
@@ -4323,9 +4372,7 @@ class AIAgentPanel(QtWidgets.QWidget):
                     return True
         return super().eventFilter(watched, event)
 
-    # ------------------------------------------------------------------
     # Actions on the answer
-    # ------------------------------------------------------------------
     def apply_last_code(self) -> bool:
         """Append the first code block of the last answer into the editor."""
         answer = "".join(self._current_answer)
@@ -4398,9 +4445,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         return True
 
 
-# ----------------------------------------------------------------------
 # Markdown helpers
-# ----------------------------------------------------------------------
 def _stream_format() -> QtGui.QTextCharFormat:
     fmt = QtGui.QTextCharFormat()
     fmt.setForeground(QtGui.QColor(TEXT))

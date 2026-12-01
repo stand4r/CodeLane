@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -219,3 +220,66 @@ def test_command_test_evidence_is_invalidated_by_edits_during_process():
     ]}))
     evidence.observe("write_stdin", {"session_id": "s"}, json.dumps({**started, "completed": True, "exit_code": 0}))
     assert evidence.blocking_reason("готово", []) == "Нет успешного результата запрошенных тестов для текущего состояния."
+
+
+def test_mcp_accepts_command_and_pattern_aliases(tmp_path):
+    (tmp_path / "a.py").write_text("marker = 1\n", encoding="utf-8")
+    box = LocalToolbox(str(tmp_path))
+    try:
+        found = IDEMCP(box).call("search_in_project", {"pattern": "marker", "output_mode": "files"})
+        assert found == "a.py"
+        assert box.search_in_project(queries="marker", output_mode="files") == "a.py"
+        text = IDEMCP(box).call("exec_command", {
+            "command": _command("print(12345)"),
+            "shell": "cmd",
+            "yield_time_ms": 4000,
+        })
+        assert "12345" in text and not text.startswith("Ошибка MCP")
+        page = json.loads(box.exec_command(
+            _command("print('x' * 2000)"), shell="cmd",
+            yield_time_ms=3000, max_output_chars=256,
+        ))
+        assert "x" in page["output"] and page["completed"] and page["has_more_output"]
+        follow = IDEMCP(box).call("write_stdin", {
+            "session_id": page["session_id"],
+            "chars": "late\n",
+            "timeout_sec": 30,
+            "yield_time_ms": 100,
+        })
+        assert "Процесс уже завершён, ввод не передан." in follow
+        assert not follow.startswith("Ошибка MCP")
+    finally:
+        box.close()
+
+
+def test_full_command_table_lets_the_next_command_start(tmp_path):
+    box = LocalToolbox(str(tmp_path))
+    try:
+        closed = []
+
+        class Idle:
+            def __init__(self, sid, done):
+                self.process = SimpleNamespace(poll=lambda: 0 if done else None)
+                self.offset = 0
+                self.path = SimpleNamespace(stat=lambda: SimpleNamespace(st_size=0 if done else 1))
+                self.sid = sid
+
+            def close(self):
+                closed.append(self.sid)
+
+        for index in range(8):
+            box.command_sessions.sessions[f"done{index}"] = Idle(f"done{index}", True)
+        result = json.loads(box.exec_command(
+            _command("print('room')"), shell="cmd", yield_time_ms=3000,
+        ))
+        assert "room" in result["output"]
+        assert closed == [f"done{index}" for index in range(8)]
+        assert not any(str(key).startswith("done") for key in box.command_sessions.sessions)
+
+        closed.clear()
+        for index in range(8):
+            box.command_sessions.sessions[f"run{index}"] = Idle(f"run{index}", False)
+        box.exec_command(_command("print('next')"), shell="cmd", yield_time_ms=2000)
+        assert closed == ["run0"]
+    finally:
+        box.close()

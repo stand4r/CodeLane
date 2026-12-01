@@ -1,9 +1,12 @@
 """Run pytest in the project's interpreter and display machine-readable results."""
 
 import json
+import time
 from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
+
+LAST_RUN_FILE = ".codelane/last_test_run.json"
 
 
 _PYTEST_DRIVER = """
@@ -42,6 +45,22 @@ raise SystemExit(pytest.main(["-q", *sys.argv[2:]], plugins=[Reports()]))
 """
 
 
+def normalize_nodeids(value) -> list:
+    """Привести аргумент запуска к списку уникальных node id, сохранив порядок."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        candidates = [value]
+    else:
+        candidates = [str(item) for item in value]
+    ordered = []
+    for item in candidates:
+        nodeid = item.strip()
+        if nodeid and nodeid not in ordered:
+            ordered.append(nodeid)
+    return ordered
+
+
 class TestResultsPanel(QtWidgets.QWidget):
     run_finished = QtCore.pyqtSignal(int)
 
@@ -57,19 +76,27 @@ class TestResultsPanel(QtWidgets.QWidget):
         self._startup_retries = 0
         self.exit_code = None
         self.nodeid = None
+        self.nodeids = []
         self.results = []
+        self.last_run_path = self.root / LAST_RUN_FILE
+        self.last_run = self._load_last_run()
         layout = QtWidgets.QVBoxLayout(self)
         toolbar = QtWidgets.QHBoxLayout()
         layout.addLayout(toolbar)
         self.run_button = QtWidgets.QPushButton("Запустить все", self)
         self.run_file_button = QtWidgets.QPushButton("Текущий файл", self)
         self.rerun_button = QtWidgets.QPushButton("Повторить выбранный", self)
+        self.rerun_failed_button = QtWidgets.QPushButton("Только упавшие", self)
+        self.rerun_failed_button.setToolTip(
+            "Перезапустить только тесты, которые упали в последнем прогоне"
+        )
         self.open_button = QtWidgets.QPushButton("Открыть строку", self)
         self.stop_button = QtWidgets.QPushButton("Остановить", self)
         self.failures_only = QtWidgets.QCheckBox("Только ошибки", self)
         self.status = QtWidgets.QLabel(self)
-        for widget in (self.run_button, self.run_file_button, self.rerun_button, self.open_button,
-                       self.stop_button, self.failures_only, self.status):
+        for widget in (self.run_button, self.run_file_button, self.rerun_button,
+                       self.rerun_failed_button, self.open_button, self.stop_button,
+                       self.failures_only, self.status):
             toolbar.addWidget(widget)
         toolbar.addStretch()
         self.tree = QtWidgets.QTreeWidget(self)
@@ -89,14 +116,21 @@ class TestResultsPanel(QtWidgets.QWidget):
         self.run_button.clicked.connect(lambda: self.start())
         self.run_file_button.clicked.connect(self._run_file)
         self.rerun_button.clicked.connect(self._rerun)
+        self.rerun_failed_button.clicked.connect(self.rerun_failed)
         self.open_button.clicked.connect(self._open)
         self.stop_button.clicked.connect(self.shutdown)
         self.tree.itemSelectionChanged.connect(self._update_actions)
         self.tree.itemDoubleClicked.connect(self._open)
         self.failures_only.toggled.connect(self._filter)
+        if self.last_run.get("failed"):
+            self.status.setText(
+                f"Прошлый прогон: упавших тестов {len(self.last_run['failed'])} — "
+                "кнопка «Только упавшие»"
+            )
         self._update_actions()
 
     def start(self, nodeid=None):
+        """Запустить тесты: без аргумента — все, иначе один или несколько node id."""
         if self._report is not None:
             return
         folder = QtCore.QTemporaryDir()
@@ -107,7 +141,8 @@ class TestResultsPanel(QtWidgets.QWidget):
         self._cancelled = False
         self._startup_retries = 0
         self.exit_code = None
-        self.nodeid = nodeid
+        self.nodeids = normalize_nodeids(nodeid)
+        self.nodeid = self.nodeids[0] if len(self.nodeids) == 1 else None
         self.results = []
         self.tree.clear()
         self.output.clear()
@@ -121,8 +156,8 @@ class TestResultsPanel(QtWidgets.QWidget):
 
     def _launch(self):
         args = ["-c", _PYTEST_DRIVER, self._report.filePath("results.jsonl")]
-        if self.nodeid:
-            args.extend(["--", self.nodeid])
+        if self.nodeids:
+            args.extend(["--", *self.nodeids])
         self.process.start(self.executable, args)
 
     def _run_file(self):
@@ -166,20 +201,27 @@ class TestResultsPanel(QtWidgets.QWidget):
         self._report = None
         self.exit_code = code
         self.results = sorted(rows.values(), key=lambda row: row["outcome"] != "failed")
+        self._populate()
+        failed = sum(row["outcome"] == "failed" for row in self.results)
+        status = "Остановлено" if self._cancelled else "Тесты не найдены" if code == 5 else (
+            f"Тестов: {len(self.results)} · ошибок: {failed} · код: {code}"
+        )
+        if not self._cancelled and self.results:
+            self._save_last_run(code)
+        self.status.setText(status)
+        self._filter()
+        self._update_actions()
+        self.run_finished.emit(code)
+
+    def _populate(self):
+        """Показать строки результатов в дереве (порядок задаёт self.results)."""
+        self.tree.clear()
         labels = {"passed": "Пройден", "failed": "Ошибка", "skipped": "Пропущен"}
         for row in self.results:
             item = QtWidgets.QTreeWidgetItem([row["id"], labels[row["outcome"]]])
             item.setData(0, QtCore.Qt.ItemDataRole.UserRole, row)
             item.setToolTip(0, row["detail"])
             self.tree.addTopLevelItem(item)
-        failed = sum(row["outcome"] == "failed" for row in self.results)
-        status = "Остановлено" if self._cancelled else "Тесты не найдены" if code == 5 else (
-            f"Тестов: {len(self.results)} · ошибок: {failed} · код: {code}"
-        )
-        self.status.setText(status)
-        self._filter()
-        self._update_actions()
-        self.run_finished.emit(code)
 
     def _process_error(self, error):
         if error == QtCore.QProcess.ProcessError.FailedToStart:
@@ -199,12 +241,63 @@ class TestResultsPanel(QtWidgets.QWidget):
         item = self.tree.currentItem()
         return item.data(0, QtCore.Qt.ItemDataRole.UserRole) if item else None
 
+    def failed_nodeids(self):
+        """Node id упавших тестов последнего прогона (без ошибок сборки файлов)."""
+        if not self.results:
+            return list(self.last_run.get("failed", []))
+        ids = []
+        for row in self.results:
+            if row["outcome"] != "failed" or row.get("collection"):
+                continue
+            if row["id"] not in ids:
+                ids.append(row["id"])
+        return ids
+
+    def _load_last_run(self):
+        """Прочитать сохранённый результат предыдущей сессии, если он есть."""
+        try:
+            data = json.loads(self.last_run_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        failed = data.get("failed")
+        if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
+            failed = []
+        return {"failed": normalize_nodeids(failed),
+                "exit_code": data.get("exit_code"),
+                "updated": data.get("updated")}
+
+    def _save_last_run(self, code):
+        """Сохранить список упавших тестов, чтобы его можно было перезапустить позже."""
+        payload = {"failed": self.failed_nodeids(), "exit_code": code,
+                   "updated": time.time()}
+        try:
+            self.last_run_path.parent.mkdir(parents=True, exist_ok=True)
+            self.last_run_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except OSError:
+            return
+        self.last_run = payload
+
+    def rerun_failed(self):
+        """Запустить заново только упавшие тесты."""
+        if self._report is not None:
+            return
+        ids = self.failed_nodeids()
+        if not ids:
+            self.status.setText("Упавших тестов нет — перезапуск не требуется.")
+            return
+        self.start(ids)
+
     def _update_actions(self):
         running = self._report is not None
         selected = self._selected()
         self.run_button.setEnabled(not running)
         self.run_file_button.setEnabled(not running)
         self.rerun_button.setEnabled(not running and bool(selected and not selected["collection"]))
+        self.rerun_failed_button.setEnabled(not running and bool(self.failed_nodeids()))
         self.open_button.setEnabled(bool(selected))
         self.stop_button.setEnabled(running)
 

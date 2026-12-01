@@ -18,7 +18,7 @@ import base64
 import datetime
 import struct
 from pathlib import Path
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, List, Optional, Union
 
 from design.icons import set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -158,7 +158,8 @@ class DataInspectorWidget(QtWidgets.QWidget):
         # Header with Endianness toggle
         header = QtWidgets.QHBoxLayout()
         title = QtWidgets.QLabel("Инспектор данных")
-        title.setStyleSheet("font-weight: bold; color: #00F2FE;")
+        from design.colors import workbench_accent
+        title.setStyleSheet(f"font-weight: bold; color: {workbench_accent()};")
         header.addWidget(title)
         header.addStretch()
 
@@ -549,9 +550,7 @@ class HexViewer(QtWidgets.QWidget):
     def _toggle_inspector(self, checked: bool):
         self.inspector.setVisible(checked)
 
-    # ------------------------------------------------------------------
     # Data Loading
-    # ------------------------------------------------------------------
     def load_file(self, data: Union[bytes, bytearray]):
         """Load binary data into the virtual hex model."""
         self.data = bytes(data)
@@ -569,9 +568,7 @@ class HexViewer(QtWidgets.QWidget):
         else:
             self.status_offset_lbl.setText("Файл пуст")
 
-    # ------------------------------------------------------------------
     # Selection and Offset Tracking
-    # ------------------------------------------------------------------
     def _on_current_changed(self, current: QtCore.QModelIndex, _previous: QtCore.QModelIndex):
         off = self.model.get_offset_for_index(current)
         if off is not None:
@@ -608,9 +605,7 @@ class HexViewer(QtWidgets.QWidget):
         min_off, max_off = offsets[0], offsets[-1]
         return self.data[min_off:max_off + 1]
 
-    # ------------------------------------------------------------------
     # Navigation / Go to offset
-    # ------------------------------------------------------------------
     def prompt_goto_offset(self):
         text, ok = QtWidgets.QInputDialog.getText(
             self, "Перейти к смещению",
@@ -651,9 +646,7 @@ class HexViewer(QtWidgets.QWidget):
             return True
         return False
 
-    # ------------------------------------------------------------------
     # Search
-    # ------------------------------------------------------------------
     def _find_next(self):
         self._search(forward=True)
 
@@ -713,9 +706,7 @@ class HexViewer(QtWidgets.QWidget):
             self.table_view.setCurrentIndex(idx)
             self.table_view.scrollTo(idx, QtWidgets.QAbstractItemView.ScrollHint.PositionAtCenter)
 
-    # ------------------------------------------------------------------
     # Copying
-    # ------------------------------------------------------------------
     def copy_selected(self, fmt: str = "hex"):
         selected = self._get_selected_bytes()
         if not selected:

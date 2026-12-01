@@ -40,7 +40,6 @@ class FileTemplateDialog(QtWidgets.QDialog):
         self._fill_templates()
         self._apply_style()
 
-    # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -169,7 +168,6 @@ class FileTemplateDialog(QtWidgets.QDialog):
             QPushButton:hover { background: #1177bb; }
         """)
 
-    # -------------------------------------------------------------- helpers
     def template_body(self) -> str:
         """Готовый текст файла: пустая строка для пункта «Без шаблона»."""
         if self.selected_template is None:

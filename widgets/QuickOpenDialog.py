@@ -1,6 +1,5 @@
-"""PyScribe widgets/QuickOpenDialog.py: application module and reusable component."""
 from pathlib import Path
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 
 class QuickOpenDialog(QtWidgets.QDialog):

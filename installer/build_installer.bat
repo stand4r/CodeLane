@@ -15,6 +15,9 @@ if errorlevel 1 (
     set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
   ) else if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" (
     set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+  ) else if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" (
+    rem Per-user install of Inno Setup 6 (no admin rights required).
+    set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
   ) else (
     echo Inno Setup 6 was not found.
     echo Install Inno Setup and run this script again.

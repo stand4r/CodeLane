@@ -1,4 +1,3 @@
-"""PyScribe widgets/ProjectManager.py: application module and reusable component."""
 from core.logging_config import get_logger
 from core.project_state import sync_project_config
 import json

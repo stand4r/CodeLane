@@ -1,4 +1,3 @@
-"""PyScribe extensions/examples/completion_demo/extension.py: application module and reusable component."""
 from extensions.api import Extension, CompletionItem
 
 

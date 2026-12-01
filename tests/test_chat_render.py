@@ -123,11 +123,24 @@ def test_message_resizes_parts():
     assert snippets and snippets[0].width() == 340
 
 
+def test_answer_keeps_line_breaks_strikethrough_and_diff_label():
+    html_text = markdown_to_html("Сделано.\nФайл обновлён.\n~~старое~~ имя")
+    assert "Сделано.<br>Файл обновлён." in html_text
+    assert "<s>старое</s>" in html_text
+    snippet = CodeSnippet("+ added\n- removed\n context\n", "diff")
+    assert snippet.findChild(QtWidgets.QLabel, "chatCodeLanguage").text() == "Diff"
+    assert type(snippet.highlighter).__name__ == "_DiffHighlighter"
+    plain = CodeSnippet("print(1)\n", "text")
+    assert plain.findChild(QtWidgets.QLabel, "chatCodeLanguage").text() == ""
+    assert getattr(plain, "highlighter", None) is None
+
+
 def test_numbered_list_uses_hanging_indent():
     """Wrapped item text must align under the text, not under the number."""
     html_text = markdown_to_html("1. Первый длинный пункт списка\n2. Второй пункт")
     assert html_text.count("<li>") == 2, html_text
     assert '<ol start="1"' in html_text
+    assert "-qt-list-indent:1" in html_text
 
 
 def test_fully_bold_line_becomes_subheading():

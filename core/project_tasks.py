@@ -1,11 +1,4 @@
-"""Project task board («Диспетчер задач»).
-
-Keeps a small, explicit list of things to do in the project — created by hand or
-promoted from an analyzer recommendation — and stores it next to the project in
-``.codelane/tasks.json`` so it survives restarts.
-
-No Qt imports here on purpose: the store is plain Python and unit-testable.
-"""
+"""Задачи проекта в ``.codelane/tasks.json`` (без зависимостей от Qt)."""
 from __future__ import annotations
 
 import json
@@ -54,6 +47,8 @@ class Task:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     created: float = field(default_factory=time.time)
     updated: float = field(default_factory=time.time)
+    spent_seconds: float = 0.0   # накопленное время в фокусе (помидоры)
+    pomodoros: int = 0           # сколько завершённых интервалов зачтено
 
     def normalize(self) -> "Task":
         self.status = self.status if self.status in STATUSES else "todo"
@@ -62,6 +57,14 @@ class Task:
         self.line = int(self.line or 0)
         self.tag = (self.tag or "TASK").upper()
         self.author = (self.author or "").strip()
+        try:
+            self.spent_seconds = max(0.0, float(self.spent_seconds or 0.0))
+        except (TypeError, ValueError):
+            self.spent_seconds = 0.0
+        try:
+            self.pomodoros = max(0, int(self.pomodoros or 0))
+        except (TypeError, ValueError):
+            self.pomodoros = 0
         return self
 
     @property
@@ -139,6 +142,8 @@ class TaskStore:
                     id=str(raw.get("id") or uuid.uuid4().hex[:12]),
                     created=float(raw.get("created", time.time())),
                     updated=float(raw.get("updated", time.time())),
+                    spent_seconds=float(raw.get("spent_seconds", 0.0) or 0.0),
+                    pomodoros=int(raw.get("pomodoros", 0) or 0),
                 ).normalize())
             except (TypeError, ValueError):
                 continue
@@ -198,6 +203,21 @@ class TaskStore:
 
     def set_status(self, task_id: str, status: str) -> Optional[Task]:
         return self.update(task_id, status=status)
+
+    def add_spent(self, task_id: str, seconds: float, pomodoros: int = 0) -> Optional[Task]:
+        """Book focused time to a task; returns the task or ``None`` if missing."""
+        task = self.find(task_id)
+        if task is None:
+            return None
+        try:
+            extra = max(0.0, float(seconds or 0.0))
+        except (TypeError, ValueError):
+            extra = 0.0
+        task.spent_seconds = max(0.0, float(task.spent_seconds or 0.0) + extra)
+        task.pomodoros = max(0, int(task.pomodoros or 0) + max(0, int(pomodoros or 0)))
+        task.updated = time.time()
+        self.save()
+        return task
 
     @staticmethod
     def duplicate_key(task: Task) -> tuple:

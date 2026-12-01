@@ -1,8 +1,7 @@
 """PyScribe widgets/FindReplaceBar.py: in-editor find and replace overlay."""
-import re
 from design.icons import set_line_icon
-from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6 import QtWidgets
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QTextCursor, QTextCharFormat, QColor, QTextDocument
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QLineEdit, QToolButton, QLabel,

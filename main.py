@@ -1,6 +1,6 @@
-"""PyScribe entry point.
+"""CodeLane entry point.
 
-Initializes the PyScribe IDE environment and launches the main application window.
+Initializes the IDE environment and launches the main application window.
 All core subsystems are modularized under the `app` package:
 - `app.application`: ApplicationManager, lifecycle, bootstrap
 - `app.main_window`: ModernMainWindow

@@ -1,9 +1,9 @@
-"""PyScribe utils/WorkspaceIndex.py: application module and reusable component."""
 import ast
 from bisect import bisect_left
+from dataclasses import dataclass
+from pathlib import Path
 import re
 import time
-from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 
@@ -14,6 +14,124 @@ SOURCE_EXTENSIONS = {".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".java", ".c",
 # costs far more than the whole rest of a batch, so oversized files are skipped
 # instead of stalling the GUI thread that runs the indexer.
 MAX_INDEX_BYTES = 192 * 1024
+
+# Виды символов для глобального поиска по рабочей области (Ctrl+T).
+SYMBOL_CLASS = "class"
+SYMBOL_FUNCTION = "function"
+SYMBOL_METHOD = "method"
+SYMBOL_KINDS = (SYMBOL_CLASS, SYMBOL_FUNCTION, SYMBOL_METHOD)
+SYMBOL_KIND_LABELS = {
+    SYMBOL_CLASS: "Класс",
+    SYMBOL_FUNCTION: "Функция",
+    SYMBOL_METHOD: "Метод",
+}
+MAX_SYMBOL_DEFINITIONS = 20000
+
+
+@dataclass(frozen=True)
+class SymbolDefinition:
+    """Объявление символа проекта: имя, вид, файл и строка."""
+
+    name: str
+    kind: str
+    file_path: str
+    line: int
+    container: str = ""
+
+    @property
+    def kind_label(self) -> str:
+        return SYMBOL_KIND_LABELS.get(self.kind, self.kind)
+
+    @property
+    def qualified_name(self) -> str:
+        return f"{self.container}.{self.name}" if self.container else self.name
+
+
+_BLOCK_NODES = (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
+
+
+def _python_block(node) -> List[list]:
+    """Вложенные списки операторов узелa (ветки if/try/with/for/while)."""
+    blocks: List[list] = []
+    for field in ("body", "orelse", "finalbody"):
+        values = getattr(node, field, None)
+        if values:
+            blocks.append(values)
+    for handler in getattr(node, "handlers", None) or []:
+        blocks.append(handler.body)
+    return blocks
+
+
+def _walk_python_definitions(nodes, file_path: str, container: str,
+                             out: List[SymbolDefinition]) -> None:
+    for node in nodes:
+        if isinstance(node, ast.ClassDef):
+            out.append(SymbolDefinition(node.name, SYMBOL_CLASS, file_path,
+                                        node.lineno, container))
+            _walk_python_definitions(node.body, file_path, node.name, out)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            kind = SYMBOL_METHOD if container else SYMBOL_FUNCTION
+            out.append(SymbolDefinition(node.name, kind, file_path,
+                                        node.lineno, container))
+            # Тела функций не разворачиваются: вложенные функции — не символы API.
+        elif isinstance(node, _BLOCK_NODES):
+            for block in _python_block(node):
+                _walk_python_definitions(block, file_path, container, out)
+
+
+_OTHER_LANGUAGE_DEFINITION = re.compile(
+    r"(?m)^(?P<indent>[ \t]*)"
+    r"(?:export\s+|public\s+|private\s+|protected\s+|internal\s+|static\s+|async\s+|override\s+)*"
+    r"(?:(?P<type_kw>class|interface|struct|enum|trait|record)\s+(?P<type_name>[A-Za-z_$][\w$]*)"
+    r"|(?:def|func|fn|function|fun|sub|procedure)\s+(?P<func_name>[A-Za-z_$][\w$]*))"
+)
+
+# Члены типов в C-подобных языках объявляются без ключевого слова: `fetchAll() {`.
+_OTHER_LANGUAGE_MEMBER = re.compile(
+    r"(?m)^(?P<indent>[ \t]+)"
+    r"(?:(?:public|private|protected|internal|static|async|final|override|virtual)\s+)*"
+    r"(?P<member_name>[A-Za-z_$][\w$]*)\s*\([^;{}]*\)\s*"
+    r"(?::\s*[^;{}\n]+)?\s*(?:\{|=>)"
+)
+_NOT_MEMBERS = {
+    "if", "for", "while", "switch", "catch", "return", "else", "do", "try",
+    "with", "function", "def", "new", "await", "yield", "match", "when",
+}
+
+
+def definitions_in_source(path: Path, code: str) -> List[SymbolDefinition]:
+    """Объявления в исходнике: AST для Python, регулярное выражение для остальных."""
+    file_path = str(path)
+    if path.suffix.lower() in {".py", ".pyw"}:
+        try:
+            tree = ast.parse(code)
+        except (SyntaxError, ValueError):
+            return []
+        out: List[SymbolDefinition] = []
+        _walk_python_definitions(tree.body, file_path, "", out)
+        return out
+
+    out: List[SymbolDefinition] = []
+    seen: set = set()
+    for match in _OTHER_LANGUAGE_DEFINITION.finditer(code):
+        line = code.count("\n", 0, match.start()) + 1
+        if match.group("type_name"):
+            name, kind = match.group("type_name"), SYMBOL_CLASS
+        else:
+            name = match.group("func_name")
+            # Отступ отличает метод в теле типа от функции верхнего уровня.
+            kind = SYMBOL_METHOD if match.group("indent") else SYMBOL_FUNCTION
+        out.append(SymbolDefinition(name, kind, file_path, line))
+        seen.add((name, line))
+    for match in _OTHER_LANGUAGE_MEMBER.finditer(code):
+        name = match.group("member_name")
+        if name.lower() in _NOT_MEMBERS:
+            continue
+        line = code.count("\n", 0, match.start()) + 1
+        if (name, line) in seen:
+            continue
+        out.append(SymbolDefinition(name, SYMBOL_METHOD, file_path, line))
+    return out
 
 
 class WorkspaceIndex:
@@ -34,6 +152,8 @@ class WorkspaceIndex:
         self.file_class_members: Dict[str, Set[str]] = {}
         self.structure_symbols: Dict[str, Set[str]] = {}
         self.structure_members: Dict[str, Set[str]] = {}
+        # Кэш объявлений для глобального поиска: путь → (mtime, size, записи).
+        self._definition_cache: Dict[str, Tuple[float, int, Tuple[SymbolDefinition, ...]]] = {}
         self._pending: List[Path] = []
         self._pending_index = 0
         self._generation = 0
@@ -48,6 +168,7 @@ class WorkspaceIndex:
 
     def _clear(self) -> None:
         self.symbols.clear()
+        self._definition_cache.clear()
         self._completion_symbols = None
         self.file_symbols.clear()
         self.file_members.clear()
@@ -186,6 +307,42 @@ class WorkspaceIndex:
         if not code:
             return set(), {}
         return self._extract(path, code)
+
+    def symbol_definitions(self, limit: int = MAX_SYMBOL_DEFINITIONS
+                           ) -> List[SymbolDefinition]:
+        """Все объявления проекта (классы, функции, методы) для поиска по Ctrl+T.
+
+        Файлы читаются один раз: результат кэшируется по ``mtime`` и размеру,
+        поэтому повторное открытие палитры символов не перечитывает проект.
+        """
+        if self.root is None:
+            return []
+        definitions: List[SymbolDefinition] = []
+        for path in self._iter_source_files():
+            key = str(path)
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            cached = self._definition_cache.get(key)
+            if cached is not None and cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+                records = cached[2]
+            else:
+                records = tuple(self._definition_records(path))
+                self._definition_cache[key] = (stat.st_mtime, stat.st_size, records)
+            definitions.extend(records)
+            if len(definitions) >= limit:
+                definitions = definitions[:limit]
+                break
+        definitions.sort(key=lambda item: (item.file_path.lower(), item.line, item.name.lower()))
+        return definitions
+
+    def _definition_records(self, path: Path) -> List[SymbolDefinition]:
+        """Объявления одного файла; битый или слишком большой файл пропускается."""
+        code = self._read(path)
+        if not code:
+            return []
+        return definitions_in_source(path, code)
 
     def _store(self, path_key: str, symbols: Set[str],
                members: Dict[str, Set[str]]) -> None:

@@ -1,22 +1,18 @@
-"""PyScribe widgets/QCodeEditor.py: application module and reusable component."""
 from core.activity_log import record_action
 from core.logging_config import get_logger
-import ast
 import re
-import json
 from bisect import bisect_left
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Set, Any, Callable
+from typing import List, Tuple, Optional, Any
 import re
-from dataclasses import dataclass
-from abc import ABC, abstractmethod
 from enum import Enum
 
+from design.colors import workbench_accent
 from design.icons import line_icon, set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtCore import Qt, pyqtSlot, pyqtSignal, QStringListModel, QPoint, QTimer, QPropertyAnimation, QEasingCurve, QRect, QSize, QEvent, QVariantAnimation
-from PyQt6.QtGui import QColor, QSyntaxHighlighter, QFont, QTextCursor, QKeySequence, QTextCharFormat, QPainter, QPen, QLinearGradient, QTextBlock, QMouseEvent, QKeyEvent, QWheelEvent, QTextDocument, QPaintEvent
-from PyQt6.QtWidgets import QCompleter, QPlainTextEdit, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QApplication, QTextEdit, QFrame, QToolButton
+from PyQt6.QtCore import Qt, pyqtSignal, QPoint, QTimer, QRect, QSize
+from PyQt6.QtGui import QColor, QSyntaxHighlighter, QFont, QTextCursor, QKeySequence, QTextCharFormat, QPainter, QPen, QMouseEvent, QWheelEvent, QTextDocument, QPaintEvent
+from PyQt6.QtWidgets import QCompleter, QPlainTextEdit, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QApplication, QTextEdit, QFrame
 from PyQt6.QtGui import QShortcut
 from core.language_services import *
 def _ui_font(point_size: int = 9, **kwargs):
@@ -25,7 +21,7 @@ def _ui_font(point_size: int = 9, **kwargs):
         from app.styling import ui_qfont
         return ui_qfont(point_size, **kwargs)
     except Exception:
-        return QFont("Segoe UI", point_size)
+        return QFont("Inter", point_size)
 
 
 def _ui_font_family() -> str:
@@ -34,7 +30,7 @@ def _ui_font_family() -> str:
         from app.styling import ui_font_family
         return ui_font_family()
     except Exception:
-        return "Segoe UI"
+        return "Inter"
 try:
     from pygments import lex
     from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
@@ -50,13 +46,11 @@ except ImportError:
 try:
     from widgets.FindReplaceBar import FindReplaceBar
     from widgets.CodeLensBar import CodeLensBar
-    CodeRadarWidget = CodeLensBar
 except ImportError:
     # pyrefly: ignore[missing-import]
     from FindReplaceBar import FindReplaceBar
     # pyrefly: ignore[missing-import]
     from CodeLensBar import CodeLensBar
-    CodeRadarWidget = CodeLensBar
 
 class SelectionMode(Enum):
     """Режимы выделения текста"""
@@ -134,9 +128,6 @@ class EnhancedTextEdit(QPlainTextEdit):
         if file_path and hasattr(window, "run_target"):
             run_action = menu.addAction("Запустить")
             run_action.triggered.connect(lambda: window.run_target(str(file_path), False))
-        if hasattr(window, "action_analyze_current_impact"):
-            impact_action = menu.addAction("Анализ влияния")
-            impact_action.triggered.connect(window.action_analyze_current_impact)
         menu.exec(event.globalPos())
 
     def update_rectangle_selection(self):
@@ -614,7 +605,8 @@ class CodeEditor(EnhancedTextEdit):
     def _setup_editor(self):
         """Настройка базовых параметров редактора"""
         font_size = int(self.settings.get("editor_font_size", self.settings.get("fontsize", 13)))
-        font_family = str(self.settings.get("editor_font", "Cascadia Code"))
+        from app.styling import DEFAULT_EDITOR_FONT
+        font_family = str(self.settings.get("editor_font", DEFAULT_EDITOR_FONT))
         bg_color = self.settings.get("editor_background", self.settings.get("second_color", "#1E1E1E"))
         text_color = self.settings.get("text_primary", self.settings.get("text_color", "#D4D4D4"))
         
@@ -732,42 +724,69 @@ class CodeEditor(EnhancedTextEdit):
         except (RuntimeError, AttributeError):
             pass
 
+    def apply_editor_font(self, family: str, point_size: int) -> None:
+        """Apply a font to the widget and to text that already carries a face.
+
+        Typing stores the family on each character. Changing only the widget
+        font leaves that text on the previous face, so the setting looks ignored.
+        """
+        point_size = max(7, min(48, int(point_size)))
+        family = str(family or "").strip() or self.font().family()
+        if isinstance(getattr(self, "settings", None), dict):
+            self.settings["editor_font"] = family
+        self.current_font_size = point_size
+        font = QFont(family, point_size)
+        if QtGui.QFontDatabase.isFixedPitch(family):
+            font.setStyleHint(QFont.StyleHint.Monospace)
+        else:
+            font.setStyleHint(QFont.StyleHint.SansSerif)
+        font.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
+        self.setFont(font)
+        document = self.document()
+        if document is None or document.isEmpty() or self._characters_use_font(family, point_size):
+            return
+        position = self.textCursor().position()
+        anchor = self.textCursor().anchor()
+        was_modified = document.isModified()
+        document.blockSignals(True)
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        try:
+            cursor.select(QTextCursor.SelectionType.Document)
+            fmt = QTextCharFormat()
+            fmt.setFontFamilies([family])
+            fmt.setFontPointSize(point_size)
+            cursor.mergeCharFormat(fmt)
+        finally:
+            cursor.endEditBlock()
+            document.blockSignals(False)
+            document.setModified(was_modified)
+        restored = self.textCursor()
+        restored.setPosition(min(anchor, document.characterCount() - 1))
+        restored.setPosition(min(position, document.characterCount() - 1), QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(restored)
+
+    def _characters_use_font(self, family: str, point_size: int) -> bool:
+        cursor = QTextCursor(self.document())
+        fmt = cursor.charFormat()
+        families = [name for name in fmt.fontFamilies() if name]
+        current = families[0] if families else fmt.font().family()
+        size = fmt.fontPointSize()
+        if size <= 0:
+            size = fmt.font().pointSize()
+        return current == family and int(round(size)) == int(point_size)
+
     def _apply_font_size(self, size: int):
         """Гарантированное масштабирование шрифта редактора, синхронизирующее исходный и вводимый текст."""
         size = max(7, min(48, int(size)))
-        self.current_font_size = size
-        font_family = str(self.settings.get("editor_font", "Cascadia Code")) or self.font().family()
-        new_font = QFont(font_family, size)
-        new_font.setStyleHint(QFont.StyleHint.Monospace)
-        new_font.setHintingPreference(QFont.HintingPreference.PreferVerticalHinting)
-        
-        self.setFont(new_font)
-        
-        # Обновляем форматирование всего существующего текста в документе
-        cursor = self.textCursor()
-        cursor.beginEditBlock()
-        try:
-            doc = self.document()
-            if doc and not doc.isEmpty():
-                c = QTextCursor(doc)
-                c.select(QTextCursor.SelectionType.Document)
-                fmt = QTextCharFormat()
-                fmt.setFont(new_font)
-                fmt.setFontPointSize(size)
-                c.mergeCharFormat(fmt)
-        finally:
-            cursor.endEditBlock()
-            
-        # Синхронизируем формат для всех вновь вводимых символов
-        cf = self.currentCharFormat()
-        cf.setFont(new_font)
-        cf.setFontPointSize(size)
-        self.setCurrentCharFormat(cf)
-        
-        self.settings["editor_font_size"] = size
-        p = self.parent()
-        if p and hasattr(p, 'settings') and isinstance(p.settings, dict):
-            p.settings["editor_font_size"] = size
+        from app.styling import DEFAULT_EDITOR_FONT
+        font_family = str(self.settings.get("editor_font", DEFAULT_EDITOR_FONT)) or self.font().family()
+        self.apply_editor_font(font_family, size)
+        self.settings["editor_font_size"] = self.current_font_size
+        parent = self.parent()
+        if parent is not None and hasattr(parent, "settings") and isinstance(parent.settings, dict):
+            parent.settings["editor_font"] = font_family
+            parent.settings["editor_font_size"] = self.current_font_size
 
     def _zoom_in(self):
         curr = getattr(self, 'current_font_size', None)
@@ -833,7 +852,7 @@ class CodeEditor(EnhancedTextEdit):
         menu = self.createStandardContextMenu()
         menu.addSeparator()
 
-        # Code Navigation & Cross-Language Analysis
+        # Navigation stays in the menu. Formatting, docstrings and analysis live on the code lens.
         act_goto_def = menu.addAction(line_icon("code"), "Перейти к определению")
         act_goto_def.setShortcut(QKeySequence("F12"))
         act_goto_def.triggered.connect(self.action_goto_definition)
@@ -842,58 +861,21 @@ class CodeEditor(EnhancedTextEdit):
         act_find_ref.setShortcut(QKeySequence("Shift+F12"))
         act_find_ref.triggered.connect(self.action_find_references)
 
-        act_openapi = menu.addAction("Перейти по контракту OpenAPI")
-        act_openapi.triggered.connect(self.action_goto_openapi)
-
-        act_call_hierarchy = menu.addAction("Иерархия вызовов")
-        act_call_hierarchy.triggered.connect(self.action_show_call_hierarchy)
-
-        menu.addSeparator()
-
         cursor = self.textCursor()
         selected_text = cursor.selectedText().replace('\u2029', '\n').strip()
-        has_selection = bool(selected_text)
-
-        # 1. Run snippet option if code is selected
-        if has_selection:
-            act_run = menu.addAction(line_icon("play"), "Запустить выделенный фрагмент кода")
-            act_run.setShortcut(QKeySequence("Ctrl+Enter"))
-            act_run.triggered.connect(self.run_selected_code)
-            menu.addSeparator()
-
-        clean_menu = menu.addMenu("Форматирование")
-        if has_selection:
-            act_clean_sel = clean_menu.addAction("Форматировать выделение")
-            act_clean_sel.triggered.connect(self._format_selection_clean_code)
-        act_clean_all = clean_menu.addAction("Форматировать весь файл")
-        act_clean_all.triggered.connect(self._format_entire_file_clean_code)
-
-        doc_menu = menu.addMenu("Docstrings")
-        act_doc_sel = doc_menu.addAction("Для функции или класса")
-        act_doc_sel.triggered.connect(self._generate_docstring_selection)
-        act_doc_all = doc_menu.addAction("Документировать весь файл")
-        act_doc_all.triggered.connect(self._generate_docstrings_entire_file)
-
-        menu.addSeparator()
-
-        # 4. Impact & Run file
         window = self.window()
         current = window.get_current_editor() if hasattr(window, "get_current_editor") else None
         file_path = getattr(current, "file_path", None)
-        if file_path and hasattr(window, "run_target"):
+        can_run_file = bool(file_path and hasattr(window, "run_target"))
+        if selected_text or can_run_file:
+            menu.addSeparator()
+        if selected_text:
+            act_run = menu.addAction(line_icon("play"), "Запустить выделенный фрагмент кода")
+            act_run.setShortcut(QKeySequence("Ctrl+Enter"))
+            act_run.triggered.connect(self.run_selected_code)
+        if can_run_file:
             run_file_act = menu.addAction("Запустить весь файл")
             run_file_act.triggered.connect(lambda: window.run_target(str(file_path), False))
-
-        if hasattr(window, "action_analyze_current_impact"):
-            impact_action = menu.addAction("Анализ влияния изменений файла")
-            impact_action.triggered.connect(window.action_analyze_current_impact)
-
-        menu.addSeparator()
-        ai_menu = menu.addMenu("⚡ Code Intelligence")
-        act_explain = ai_menu.addAction(line_icon("search"), "Интеллектуальный разбор кода")
-        act_explain.triggered.connect(self._explain_code_intelligence)
-        act_prep = ai_menu.addAction(line_icon("info"), "Архитектурный анализ и вопросы для Code Review")
-        act_prep.triggered.connect(self._explain_code_intelligence)
 
         menu.exec(event.globalPos())
 
@@ -1216,7 +1198,7 @@ class CodeEditor(EnhancedTextEdit):
                 if pt <= 0:
                     pt = 13
                 if block_number + 1 == current_line:
-                    painter.setPen(QColor("#00F2FE"))
+                    painter.setPen(QColor(workbench_accent()))
                     painter.setFont(QFont(self.font().family(), pt, QFont.Weight.Bold))
                 else:
                     painter.setPen(QColor("#6E7681"))
@@ -1357,9 +1339,7 @@ class CodeEditor(EnhancedTextEdit):
         
         self.setExtraSelections(extra_selections)
 
-    # ------------------------------------------------------------------
     # Line operations (VS Code semantics)
-    # ------------------------------------------------------------------
 
     def _selected_block_range(self):
         """Return (first_block_number, last_block_number) touched by the selection."""
@@ -1610,7 +1590,7 @@ class CodeEditor(EnhancedTextEdit):
                         for item in items or []:
                             label = getattr(item, "label", str(item))
                             completion_items[str(label)] = "builtin"
-                except Exception as exc:
+                except Exception:
                     logger.exception("Completion provider error")
 
         ranks = {"workspace": 2, "keyword": 1}
@@ -2064,7 +2044,6 @@ class ModernCodeEditor(QWidget):
         except Exception:
             self.find_bar = None
 
-        # 3. PyScribe CodeLens & Context Action Hub (Умная навигация и экспресс-действия)
         try:
             self.code_lens = CodeLensBar(self)
             insert_idx = 1 if (hasattr(self, 'find_bar') and self.find_bar) else 0
@@ -2348,7 +2327,10 @@ class ModernCodeEditor(QWidget):
             self.editor_spinner.start()
         if hasattr(self, 'center_status_label') and self.center_status_label:
             self.center_status_label.setText(message)
-            self.center_status_label.setStyleSheet("color: #00F2FE;  font-size: 11px; font-weight: 500;")
+            accent = workbench_accent()
+            self.center_status_label.setStyleSheet(
+                f"color: {accent};  font-size: 11px; font-weight: 500;"
+            )
         self._animate_status_strip(active=True)
 
     def stop_busy_indicator(self, ready_message: str = "Готово"):
@@ -2358,7 +2340,10 @@ class ModernCodeEditor(QWidget):
             self.editor_spinner.hide()
         if hasattr(self, 'center_status_label') and self.center_status_label:
             self.center_status_label.setText(ready_message)
-            self.center_status_label.setStyleSheet("color: #38E1FF;  font-size: 11px; font-weight: 500;")
+            ready = QColor(workbench_accent()).lighter(108).name()
+            self.center_status_label.setStyleSheet(
+                f"color: {ready};  font-size: 11px; font-weight: 500;"
+            )
         self._animate_status_strip(active=False)
 
     def _animate_status_strip(self, active: bool):
@@ -2375,7 +2360,7 @@ class ModernCodeEditor(QWidget):
         else:
             fade_out(label, duration=DURATION["slow"])
 
-    def flash_status(self, color: str = "#00F2FE"):
+    def flash_status(self, color: str | None = None):
         """Подсветка нижней строки статуса при сохранении/запуске."""
         try:
             from widgets.animations import flash

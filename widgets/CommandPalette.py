@@ -1,5 +1,4 @@
-"""PyScribe widgets/CommandPalette.py: application module and reusable component."""
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 
 class CommandPalette(QtWidgets.QDialog):

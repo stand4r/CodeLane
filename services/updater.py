@@ -222,9 +222,7 @@ def launch_installer(path: Path) -> None:
     popen_detached(installer_command(path))
 
 
-# ---------------------------------------------------------------------------
 # Source checkout mode
-# ---------------------------------------------------------------------------
 def _git_executable() -> Optional[str]:
     return shutil.which("git")
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional, Set
+from typing import List, Optional
 
 from core.code_analysis.lsp_client import LspLocation
 

@@ -1,4 +1,3 @@
-"""PyScribe core/analyzers/binary.py: application module and reusable component."""
 from __future__ import annotations
 
 import hashlib

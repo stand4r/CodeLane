@@ -604,7 +604,7 @@ def test_long_tool_task_compacts_observations_without_a_request_or_token_limit()
 
 
 def test_long_explicit_user_prompt_and_provider_default_output_are_preserved(monkeypatch):
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
     prompt = "part " * 25_000
 
     def stream(path, payload):
@@ -617,7 +617,7 @@ def test_long_explicit_user_prompt_and_provider_default_output_are_preserved(mon
 
 
 def test_automatic_continuation_uses_the_provider_limits(monkeypatch):
-    service = AIService({"ai_provider": "ollama"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local"})
     requests = []
 
     def stream(path, payload):

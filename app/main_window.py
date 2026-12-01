@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import json
 import sys
-import shlex
 import os
+import subprocess
 from pathlib import Path
 from functools import partial
-from typing import Dict, List, Optional, Any, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 from PyQt6 import QtWidgets, QtCore, QtGui
-from PyQt6.QtCore import QSize, QTimer, Qt
-from PyQt6.QtGui import QIcon, QPalette, QColor, QFont
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtGui import QIcon, QPalette, QColor
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QFileDialog, QMessageBox,
     QDialog, QVBoxLayout, QLabel, QPushButton
@@ -19,12 +19,12 @@ from PyQt6.QtWidgets import (
 
 from utils.FabricRunCode import *
 from utils.programs import (
-    load_settings, saveRecent, load_session_state,
-    saveSession, clearCache, clear_backup, backup, restore_backup
+    saveRecent, load_session_state,
+    saveSession, clearCache, clear_backup, restore_backup
 )
-from utils.settings_manager import init_settings_manager, get_settings_manager
+from utils.settings_manager import get_settings_manager
 from utils.CSharpCompiler import *
-from widgets.ProjectDialog import ProjectDialog, ProjectConfigDialog
+from widgets.ProjectDialog import ProjectConfigDialog
 from widgets.KeyboardShortcutsDialog import KeyboardShortcutsDialog
 from widgets.ChangeCapsuleDialog import ChangeCapsuleDialog
 from widgets.Dialog import CustomDialog
@@ -36,34 +36,37 @@ from widgets.UpdateDialog import UpdateDialog
 from widgets.WelcomeWidget import Ui_Welcome
 from widgets.TabWidget import TabWidget
 from widgets.PushButtons import *
-from widgets.Explorer import Explorer
 from widgets.QCodeEditor import ModernCodeEditor
 from widgets.ConsoleWidget import ConsoleWidget
 from widgets.HexViewer import HexViewer
-from widgets.DocumentViewerWidget import DocumentViewerWidget
-from widgets.ActivityBar import ActivityBar
-from widgets.SearchPanel import SearchPanel
 from widgets.CommandPalette import CommandPalette
 from widgets.QuickOpenDialog import QuickOpenDialog
 from core.activity_log import record_action
-from core.single_instance import SingleInstance
-from core.logging_config import configure_logging, get_logger
+from core.run_profiles import (
+    RunProfileError,
+    RunProfiles,
+    ensure_run_file,
+    load_profiles,
+    pre_launch_failure,
+    record_last_used,
+    run_file_path,
+)
+from core.subprocess_utils import decode_console_output, run_hidden
+from core.logging_config import get_logger
 from core.file_templates import load_templates
 from widgets.FileTemplateDialog import ask_template
-from widgets.GitPanel import GitPanel
 from utils.WorkspaceIndex import WorkspaceIndex
-from widgets.ProjectIntelligenceDashboard import ProjectIntelligenceDashboard, ProjectGraphEditorWidget
+from widgets.ProjectIntelligenceDashboard import ProjectGraphEditorWidget
 from widgets.EditorRunControls import EditorRunControls, is_runnable_file
 from extensions import ExtensionManager
-from design.themes import THEMES, THEME_NAMES
+from design.themes import THEMES
 
-from app.top_bar import WorkbenchTopBar, ExplorerHeader
 from app.ui_manager import UIManager
 from app.file_manager import FileManager
 from app.project_handler import ProjectHandler
 from app.code_runner import CodeRunner
 from app.controller import WorkbenchController
-from app.styling import _load_design_qss, setup_application_style
+from app.styling import _load_design_qss
 
 if TYPE_CHECKING:
     from app.application import ApplicationManager
@@ -426,6 +429,8 @@ class ModernMainWindow(QMainWindow):
             if app.font() != font:
                 app.setFont(font)
         self.apply_interface_settings()
+        if getattr(self, "top_bar", None) is not None:
+            self.top_bar.refresh_search_pill()
         self.apply_builtin_extensions()
         self.apply_accessibility_scale()
 
@@ -553,10 +558,12 @@ class ModernMainWindow(QMainWindow):
             pass
         if getattr(self, 'terminal_visible', False) and getattr(self, 'console_widget', None):
             QtCore.QTimer.singleShot(0, self._adjust_terminal_size)
-        for group in self.editor_groups():
-            for button in getattr(group, "split_buttons", ()):
-                button.setFixedSize(scale_px(29), scale_px(29))
-                button.setIconSize(QtCore.QSize(scale_px(20), scale_px(20)))
+        try:
+            from widgets.editor_tab_chrome import refresh_editor_group_chrome
+            for group in self.editor_groups():
+                refresh_editor_group_chrome(group, scale)
+        except Exception:
+            logger.exception("Не удалось масштабировать кнопки редактора")
         self.status_bar.showMessage(f"Масштаб интерфейса: {int(factor * 100)}%")
 
     def action_zoom_interface_in(self):
@@ -613,8 +620,9 @@ class ModernMainWindow(QMainWindow):
             else:
                 self.auto_save_timer.stop()
         # Update editor widgets without forcing a destructive document reload.
-        editor_font = str(s.get('editor_font', 'Cascadia Code'))
-        editor_size = scale_px(int(s.get('editor_font_size', 13)))
+        from app.styling import DEFAULT_EDITOR_FONT, DEFAULT_EDITOR_FONT_SIZE
+        editor_font = str(s.get("editor_font", DEFAULT_EDITOR_FONT))
+        editor_size = scale_px(int(s.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE)))
         word_wrap = bool(s.get('word_wrap', False))
         show_ln = bool(s.get('show_line_numbers', True))
         syntax_hl = bool(s.get('syntax_highlighting', True))
@@ -645,10 +653,13 @@ class ModernMainWindow(QMainWindow):
         if getattr(ed, "_codelane_preferences", None) == preferences:
             return
         ed._codelane_preferences = preferences
-        f = ed.font()
-        f.setFamily(font_family)
-        f.setPointSize(font_size)
-        ed.setFont(f)
+        if hasattr(ed, "apply_editor_font"):
+            ed.apply_editor_font(font_family, font_size)
+        else:
+            font = ed.font()
+            font.setFamily(font_family)
+            font.setPointSize(font_size)
+            ed.setFont(font)
         if hasattr(ed, 'setLineWrapMode'):
             wrap_mode = QtWidgets.QPlainTextEdit.LineWrapMode.WidgetWidth if word_wrap else QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap
             ed.setLineWrapMode(wrap_mode)
@@ -752,12 +763,13 @@ class ModernMainWindow(QMainWindow):
             if terminal:
                 terminal.append_system_line(message)
 
-    def run_in_terminal_command(self, command, working_dir=None):
+    def run_in_terminal_command(self, command, working_dir=None, env=None):
         """Выполняет запуск рабочего процесса in terminal command.
 
         Args:
             command: Параметр command.
             working_dir: Параметр working dir.
+            env: Дополнительные переменные окружения (для профилей запуска).
         """
         if not self.terminal_visible:
             self.toggle_terminal()
@@ -765,6 +777,11 @@ class ModernMainWindow(QMainWindow):
             self.console_widget.set_current_tab("Terminal")
         terminal = self.console_widget.get_terminal()
         if terminal:
+            if env:
+                runner = getattr(terminal, "run_profile_command", None)
+                if runner is not None:
+                    runner(command, working_dir, env)
+                    return
             database = getattr(self, "database_manager", None)
             if working_dir and database and database.runtime_url(working_dir):
                 terminal.run_file(command, working_dir)
@@ -853,8 +870,6 @@ class ModernMainWindow(QMainWindow):
 
         self.activity_bar.activity_changed.connect(self._handle_activity)
         self.activity_bar.terminal_requested.connect(self.toggle_terminal)
-        self.activity_bar.browser_requested.connect(self.action_open_browser)
-
         self.auto_save_timer = QTimer()
         self.auto_save_timer.timeout.connect(self.auto_save)
         self.auto_save_timer.start(max(0, int(get_settings_manager().get_setting('auto_save_interval', 30))) * 1000)
@@ -876,6 +891,7 @@ class ModernMainWindow(QMainWindow):
             ("Ctrl+Shift+S", self.action_save_as_file),
             ("Ctrl+W", self.action_close_file),
             ("Ctrl+P", self.action_quick_open),
+            ("Ctrl+T", self.action_goto_symbol),
             ("Ctrl+Shift+P", self.show_command_palette),
             ("F1", self.action_open_documentation),
             ("Ctrl+Shift+V", self.action_preview_markdown),
@@ -921,8 +937,7 @@ class ModernMainWindow(QMainWindow):
         group.currentChanged.connect(lambda index, g=group: self._on_editor_tab_changed(g))
         group.groupActivated.connect(self._set_active_group)
         group.tabMovedOut.connect(self._collapse_empty_editor_group)
-        from design.icons import set_line_icon
-        from app.ui_scale import scale_px
+        from widgets.editor_tab_chrome import refresh_editor_group_chrome, set_editor_tab_codicon
         controls = QtWidgets.QWidget(group)
         layout = QtWidgets.QHBoxLayout(controls)
         layout.setContentsMargins(6, 2, 6, 2)
@@ -931,24 +946,24 @@ class ModernMainWindow(QMainWindow):
         layout.addWidget(group.run_controls)
         group.split_buttons = []
         for icon, title, action in (
-            ("split-right", "Разделить вправо", partial(self.split_editor, orientation=Qt.Orientation.Horizontal)),
-            ("split-down", "Разделить вниз", partial(self.split_editor, orientation=Qt.Orientation.Vertical)),
-            ("unsplit", "Закрыть разделение", self.unsplit_editor),
+            ("split-horizontal", "Разделить вправо", partial(self.split_editor, orientation=Qt.Orientation.Horizontal)),
+            ("split-vertical", "Разделить вниз", partial(self.split_editor, orientation=Qt.Orientation.Vertical)),
+            ("editor-layout", "Закрыть разделение", self.unsplit_editor),
         ):
             button = QtWidgets.QToolButton(controls)
             button.setAutoRaise(True)
             button.setObjectName("editorTabAction")
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            button.setFixedSize(scale_px(29), scale_px(29))
             button.setToolTip(title)
             button.setAccessibleName(title)
-            set_line_icon(button, icon, scale_px(20))
+            set_editor_tab_codicon(button, icon, 16)
             group.split_buttons.append(button)
             button.clicked.connect(lambda checked=False, fn=action: fn())
             layout.addWidget(button)
-            if icon == "unsplit":
+            if icon == "editor-layout":
                 group.merge_split_button = button
                 button.setVisible(self.split_tab_widget is not None)
+        refresh_editor_group_chrome(group)
         group.setCornerWidget(controls, Qt.Corner.TopRightCorner)
         controls.show()
 
@@ -1019,6 +1034,12 @@ class ModernMainWindow(QMainWindow):
         if not self.extension_enabled("ai"):
             return
         self._handle_activity("ai")
+
+    def set_agent_busy(self, busy: bool):
+        """Подсветить иконку агента, пока выполняется команда пользователя."""
+        setter = getattr(getattr(self, "top_bar", None), "set_agent_busy", None)
+        if callable(setter):
+            setter(bool(busy))
 
     def action_ai_explain_selection(self):
         """Ask the AI agent to explain the current selection/line."""
@@ -1188,6 +1209,7 @@ class ModernMainWindow(QMainWindow):
             ("Настройки: Параметры", "settings"),
             ("Окно: Закрыть активный редактор", "close"),
             ("Перейти к файлу (Быстрое открытие)", "quick_open"),
+            ("Перейти к символу проекта", "goto_symbol"),
             ("Перейти к строке", "goto_line"),
             ("Переименовать символ", "rename"),
             ("Проект: Анализ проекта", "intelligence"),
@@ -1224,6 +1246,7 @@ class ModernMainWindow(QMainWindow):
             "tests": self.workbench.run_tests,
             "settings": self.action_open_settings, "close": self.action_close_file,
             "quick_open": self.action_quick_open, "goto_line": self.action_goto_line,
+            "goto_symbol": self.action_goto_symbol,
             "rename": self.action_rename_symbol,
             "intelligence": self.show_project_analysis,
             "analyzers": self.show_project_analyzers,
@@ -1485,7 +1508,8 @@ class ModernMainWindow(QMainWindow):
             return
         if key == QtCore.Qt.Key.Key_F5:
             if ctrl: self.action_run_project()
-            else: self.action_run_file()
+            elif shift: self.action_debug_from_shortcut()
+            else: self.action_run_from_f5()
             return
         if ctrl and key == QtCore.Qt.Key.Key_G:
             self.action_goto_line()
@@ -1859,14 +1883,6 @@ class ModernMainWindow(QMainWindow):
             chain.append(current)
             current = current.parentWidget()
         for candidate in chain:
-            if hasattr(candidate, "triggerPageAction") and hasattr(candidate, "page"):
-                try:
-                    from PyQt6.QtWebEngineCore import QWebEnginePage
-
-                    candidate.page().triggerAction(QWebEnginePage.WebAction.Copy)
-                    return True
-                except Exception:
-                    pass
             text = self._selected_text_of(candidate)
             if not text:
                 continue
@@ -2003,34 +2019,6 @@ class ModernMainWindow(QMainWindow):
             args_window = ArgsWindow(Path(file_path).name, str(file_path), language)
             args_window.show()
 
-    def action_open_browser(self):
-        if not self.extension_enabled("browser"):
-            return
-        existing = self._find_special_tab("browser")
-        if existing:
-            group, index = existing
-            self._set_active_group(group)
-            group.setCurrentIndex(index)
-            group.widget(index).focus_entry()
-            self._sync_special_activity()
-            return
-        browser_error = getattr(QtWidgets.QApplication.instance(), "_pyscribe_browser_error", "")
-        if browser_error:
-            CustomDialog(browser_error).exec()
-            return
-        try:
-            from widgets.WebBrowserWidget import WebBrowserWidget
-            browser = WebBrowserWidget(self)
-        except Exception:
-            logger.exception("Не удалось открыть встроенный браузер")
-            CustomDialog("Не удалось запустить встроенный браузер. Подробности записаны в журнал CodeLane.").exec()
-            return
-        group = self.active_tab_widget
-        index = group.addTab(browser, "Браузер")
-        group.setCurrentIndex(index)
-        browser.focus_entry()
-        self._sync_special_activity()
-
     def _find_special_tab(self, kind: str):
         """Выполняет поиск и возвращает special tab.
 
@@ -2053,6 +2041,35 @@ class ModernMainWindow(QMainWindow):
         dialog = QuickOpenDialog(root, self.app_manager.recent_files, self)
         dialog.file_selected.connect(self.file_manager.open_file)
         dialog.exec()
+
+    def action_goto_symbol(self):
+        """Глобальный поиск символов рабочей области (Ctrl+T)."""
+        from widgets.SymbolNavigationDialog import show_workspace_symbols_dialog
+
+        index = self.workspace_index
+        if index.root is None:
+            root = self.current_project.root_path if self.current_project else None
+            if root:
+                index.set_root(str(root))
+        if index.root is None:
+            return
+        record_action("symbol_search_opened")
+        show_workspace_symbols_dialog(self, index, on_select=self._open_symbol_location)
+
+    def _open_symbol_location(self, path: str, line: int, col: int = 0) -> None:
+        """Открыть файл объявления и поставить курсор на нужную строку."""
+        self.file_manager.open_file(path)
+        editor = self.get_current_editor()
+        widget = getattr(editor, "editor", None)
+        if widget is None:
+            return
+        block = widget.document().findBlockByNumber(max(0, int(line) - 1))
+        if block.isValid():
+            cursor = QtGui.QTextCursor(block)
+            cursor.movePosition(QtGui.QTextCursor.MoveOperation.Right,
+                                QtGui.QTextCursor.MoveMode.MoveAnchor, max(0, int(col)))
+            widget.setTextCursor(cursor)
+            widget.centerCursor()
 
     def action_goto_line(self):
         """Выполняет операцию action goto line.
@@ -2147,9 +2164,7 @@ class ModernMainWindow(QMainWindow):
         """Показать диалог 'О программе'"""
         AboutDialog(self).exec()
 
-    # ------------------------------------------------------------------
     # Updates and Windows Explorer integration
-    # ------------------------------------------------------------------
     def action_check_updates(self):
         """«Справка → Проверить обновления…» (manual check, no throttle)."""
         self._open_update_dialog(auto=False)
@@ -2229,10 +2244,6 @@ class ModernMainWindow(QMainWindow):
             activity.set_sidebar_active("explorer")
             self._handle_activity("explorer")
 
-        browser_enabled = self.extension_enabled("browser")
-        activity.browser_button.setVisible(browser_enabled)
-        if not browser_enabled:
-            self.close_special_tab("browser")
         if not enabled["ai"]:
             self.ai_panel._close_quick_result()
             self.ai_panel.clear_queue()
@@ -2298,8 +2309,11 @@ class ModernMainWindow(QMainWindow):
                 source = getattr(editor, "editor", editor)
                 if isinstance(source, (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)):
                     viewer.bind_source(source)
-                index = self.active_tab_widget.addTab(viewer, "Предпросмотр Markdown")
-                self.active_tab_widget.setCurrentIndex(index)
+                group, _index = self.find_tab_for_widget(editor)
+                group = group if group is not None else self.active_tab_widget
+                index = group.addTab(viewer, "Предпросмотр Markdown")
+                group.setCurrentIndex(index)
+                self._set_active_group(group)
                 return
         self.status_bar.showMessage("Откройте Markdown или HTML для предпросмотра")
 
@@ -2327,6 +2341,204 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию action run project.
         """
         self.workbench.run_project()
+
+    # Профили запуска и отладки (.codelane/run.json)
+    def run_profiles_root(self):
+        """Корень проекта для run.json или ``None``, если проект не открыт."""
+        project = getattr(self, "current_project", None)
+        root = getattr(project, "root_path", None)
+        if not root:
+            return None
+        return Path(str(root))
+
+    def _selector_run_profiles(self):
+        selector = getattr(self, "top_bar", None)
+        return getattr(selector, "run_profile_selector", None) if selector is not None else None
+
+    def load_run_profiles(self, *, create=False):
+        """Прочитать профили запуска текущего проекта."""
+        root = self.run_profiles_root()
+        if root is None:
+            return RunProfiles()
+        if create:
+            try:
+                ensure_run_file(root, entry_point=self._detect_entry_point_name(root))
+            except (OSError, RunProfileError):
+                return RunProfiles()
+        try:
+            return load_profiles(root)
+        except RunProfileError:
+            return RunProfiles()
+
+    def _detect_entry_point_name(self, root):
+        """Имя файла точки входа проекта (для шаблона run.json)."""
+        for candidate in self._ENTRY_CANDIDATES:
+            if (Path(str(root)) / candidate).is_file():
+                return candidate
+        return ""
+
+    def refresh_run_profiles(self, *, create=False):
+        """Перечитать run.json и обновить селектор профилей в тулбаре."""
+        root = self.run_profiles_root()
+        profiles = self.load_run_profiles(create=create)
+        selector = self._selector_run_profiles()
+        setter = getattr(selector, "set_profiles", None)
+        if callable(setter):
+            active = profiles.active()
+            prefix = f"Профили запуска: {run_file_path(root)}" if root is not None else ""
+            setter(
+                profiles.names(),
+                active.name if active is not None else "",
+                tooltip_prefix=prefix,
+            )
+        return profiles
+
+    def active_run_profile(self):
+        """Выбранный в тулбаре профиль (с учётом последнего использованного)."""
+        root = self.run_profiles_root()
+        if root is None:
+            return None
+        profiles = self.load_run_profiles()
+        selector = self._selector_run_profiles()
+        name = selector.current_profile() if selector is not None else ""
+        return profiles.active(name)
+
+    def on_run_profile_changed(self, name):
+        """Запомнить выбранный в тулбаре профиль."""
+        root = self.run_profiles_root()
+        if root is None or not name:
+            return
+        try:
+            record_last_used(root, name)
+        except (OSError, RunProfileError):
+            pass
+
+    def action_run_profile(self, debug=False):
+        """Запустить (или отладить) выбранный профиль из .codelane/run.json."""
+        profile = self.active_run_profile()
+        if profile is None:
+            if debug:
+                self.action_debug_file()
+            else:
+                self.action_run_file()
+            return False
+        return self.run_profile(profile, debug=debug)
+
+    def run_profile(self, profile, debug=False):
+        """Выполнить профиль: pre-launch шаги, затем команда в терминале."""
+        root = self.run_profiles_root()
+        current_file = self._current_editor_path()
+        try:
+            command = profile.command_line(root, debug=debug, current_file=current_file)
+        except RunProfileError as exc:
+            CustomDialog(str(exc)).exec()
+            return False
+        working_dir = profile.working_directory(root)
+        if not working_dir.is_dir():
+            CustomDialog(f"Рабочая папка профиля не найдена: {working_dir}").exec()
+            return False
+        env = profile.environment(root, current_file=current_file)
+        if not self._run_pre_launch_steps(profile, root, working_dir, env, current_file):
+            return False
+        if root is not None:
+            self.on_run_profile_changed(profile.name)
+        self.workbench.announce(
+            f"{'Отладка' if debug else 'Запуск'} профиля «{profile.name}»: {command}"
+        )
+        self._launch_profile_command(command, working_dir, env)
+        return True
+
+    def _current_editor_path(self):
+        """Путь файла, открытого в активном редакторе (может быть пустым)."""
+        try:
+            editor = self.get_current_editor()
+        except Exception:
+            return ""
+        path = getattr(editor, "file_path", None)
+        return str(path) if path else ""
+
+    def _run_pre_launch_steps(self, profile, root, working_dir, env, current_file=""):
+        """Выполнить pre-launch шаги профиля; ``False`` при первой ошибке."""
+        steps = profile.pre_launch_commands(root, current_file=current_file)
+        if not steps:
+            return True
+        process_env = dict(os.environ)
+        process_env.update(env)
+        for step in steps:
+            self.workbench.announce(f"Профиль «{profile.name}»: шаг перед запуском — {step}")
+            try:
+                completed = run_hidden(
+                    step,
+                    shell=True,
+                    cwd=str(working_dir),
+                    env=process_env,
+                    capture_output=True,
+                    timeout=self.RUN_PRE_LAUNCH_TIMEOUT,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                CustomDialog(f"Шаг перед запуском не выполнен:\n{step}\n\n{exc}").exec()
+                return False
+            output = decode_console_output((completed.stdout or b"") + (completed.stderr or b""))
+            if completed.returncode != 0:
+                CustomDialog(pre_launch_failure(profile, step, completed.returncode, output)).exec()
+                return False
+            if output.strip():
+                self._report_pre_launch_output(profile, step, output)
+        return True
+
+    def _report_pre_launch_output(self, profile, step, output):
+        """Показать вывод успешного pre-launch шага в терминале."""
+        lines = output.strip().splitlines()[-20:]
+        terminal = None
+        console = getattr(self, "console_widget", None)
+        if console is not None:
+            try:
+                terminal = console.get_terminal()
+            except Exception:
+                terminal = None
+        if terminal is not None and hasattr(terminal, "append_system_line"):
+            for line in lines:
+                terminal.append_system_line(line)
+            return
+        self.workbench.announce(
+            f"Профиль «{profile.name}»: шаг выполнен — {step}"
+        )
+
+    def _launch_profile_command(self, command, working_dir, env):
+        """Отправить команду профиля в интегрированный терминал."""
+        self.run_in_terminal_command(command, str(working_dir), env=env)
+        return True
+
+    def action_edit_run_profiles(self):
+        """Открыть (при необходимости создать) .codelane/run.json."""
+        root = self.run_profiles_root()
+        if root is None:
+            CustomDialog("Сначала откройте проект.").exec()
+            return None
+        try:
+            path = ensure_run_file(root, entry_point=self._detect_entry_point_name(root))
+        except (OSError, RunProfileError) as exc:
+            CustomDialog(f"Не удалось создать профили запуска:\n{exc}").exec()
+            return None
+        self.file_manager.open_file(str(path))
+        self.refresh_run_profiles()
+        return path
+
+    def action_run_from_f5(self):
+        """F5: профиль из run.json, иначе обычный запуск активного файла."""
+        if self.active_run_profile() is not None:
+            return self.action_run_profile()
+        self.action_run_file()
+        return True
+
+    def action_debug_from_shortcut(self):
+        """Shift+F5: отладка профиля, иначе отладка активного файла."""
+        if self.active_run_profile() is not None:
+            return self.action_run_profile(debug=True)
+        self.action_debug_file()
+        return True
+
+    RUN_PRE_LAUNCH_TIMEOUT = 600
 
     def _stage_database_sql(self, source, source_path):
         if not self.database_manager.open_sql(source, source_path):
@@ -2540,11 +2752,17 @@ class ModernMainWindow(QMainWindow):
         ed = getattr(editor, 'editor', None)
         if not ed:
             return
-        f = ed.font()
-        f.setFamily(str(s.get('editor_font', 'Cascadia Code')))
+        from app.styling import DEFAULT_EDITOR_FONT, DEFAULT_EDITOR_FONT_SIZE
         from app.ui_scale import scale_px
-        f.setPointSize(scale_px(int(s.get('editor_font_size', 13))))
-        ed.setFont(f)
+        family = str(s.get("editor_font", DEFAULT_EDITOR_FONT))
+        point_size = scale_px(int(s.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE)))
+        if hasattr(ed, "apply_editor_font"):
+            ed.apply_editor_font(family, point_size)
+        else:
+            font = ed.font()
+            font.setFamily(family)
+            font.setPointSize(point_size)
+            ed.setFont(font)
         if hasattr(ed, 'setLineWrapMode'):
             wrap = QtWidgets.QPlainTextEdit.LineWrapMode.WidgetWidth if s.get('word_wrap', False) else QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap
             ed.setLineWrapMode(wrap)
@@ -2967,7 +3185,7 @@ class ModernMainWindow(QMainWindow):
             self._propagate_analysis_to_editors(analysis)
             self.update_analysis_panels()
             self.stop_busy_indicator(f"✓ Анализ завершён")
-        except Exception as exc:
+        except Exception:
             logger.exception("Ошибка анализа")
         finally:
             # Graph/passport actions wait for exactly this moment instead of
@@ -3073,9 +3291,6 @@ class ModernMainWindow(QMainWindow):
             self.activity_bar.sync_special_state(
                 terminal_visible=self.terminal_visible,
                 settings_open=settings_open,
-                browser_open=any(group.currentWidget() is not None and
-                                 group.currentWidget().property("pyscribeSpecial") == "browser"
-                                 for group in self.editor_groups()),
                 analysis_open=any(group.currentWidget() is not None and
                                   group.currentWidget().property("pyscribeSpecial") in {"projectAnalysis", "projectAnalyzers"}
                                   for group in self.editor_groups()),
@@ -3095,7 +3310,7 @@ class ModernMainWindow(QMainWindow):
                 if kind == "projectAnalysis":
                     widget.hide()
                     widget.setParent(self)
-                elif kind in {"browser", "projectAnalyzers"}:
+                elif kind == "projectAnalyzers":
                     widget.deleteLater()
 
     def close_special_tab(self, kind: str):
@@ -3143,10 +3358,12 @@ class ModernMainWindow(QMainWindow):
         if widget is None:
             return True
         prop = getattr(widget, "property", None)
-        if prop and prop("pyscribeSpecial") in {"welcome", "settings", "extensions", "browser"}:
+        if prop and prop("pyscribeSpecial") in {"welcome", "settings", "extensions"}:
             return True
         cname = widget.__class__.__name__
-        if cname in {"Ui_Welcome", "SettingsWidget", "DocumentViewerWidget", "HexViewer", "MarkdownViewerWidget", "DiagramViewerWidget", "PDFViewerWidget", "TableViewerWidget"}:
+        if cname in {"Ui_Welcome", "SettingsWidget", "DocumentViewerWidget", "HexViewer",
+                     "MarkdownViewerWidget", "DiagramViewerWidget", "PDFViewerWidget",
+                     "TableViewerWidget", "ImageViewerWidget", "VectorImageViewerWidget"}:
             return True
         fp = getattr(widget, "file_path", None)
         if not fp:

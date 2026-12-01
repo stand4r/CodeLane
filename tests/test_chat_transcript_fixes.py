@@ -68,9 +68,10 @@ def test_hover_actions_do_not_change_bubble_geometry():
     panel.close()
 
 
-def test_restored_session_opens_at_last_message(tmp_path):
+def test_restored_session_opens_at_last_message(tmp_path, monkeypatch):
     """A restored conversation starts at the end, and manual scrolling wins later."""
     from core.project_state import project_state_file
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: tmp_path / "install")
 
     messages = []
     for index in range(14):
@@ -117,8 +118,15 @@ def test_agent_workspace_uses_a_single_progress_line():
     labels = [button.text() for button in group.findChildren(QtWidgets.QPushButton)]
     assert "Режим: команда" not in labels and "Режим: чат" not in labels
     assert panel.input.placeholderText() == "Задача для агента"
+    assert tab.findChild(QtWidgets.QFrame, "agentWorkspacePanel") is None
     assert tab.activity.text() == "Готов к задаче"
     assert not tab.activity.wordWrap()
+    assert "Готов к задаче" not in panel.transcript_text()
+    tab._set_phase("Читаю файл")
+    assert "Читаю файл" in panel.transcript_text()
+    tab._set_phase("Задача завершена")
+    assert "Читаю файл" not in panel.transcript_text()
+    assert tab.activity.text() == "Задача завершена"
     group.close()
     assert AIAgentPanel is not None
 

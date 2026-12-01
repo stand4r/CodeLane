@@ -1,7 +1,6 @@
-"""PyScribe utils/programs.py: application module and reusable component."""
 from core.logging_config import get_logger
 import shutil
-from os import path, getlogin, name, environ, remove, makedirs, listdir
+from os import path, getlogin, name, environ
 from dataclasses import dataclass, asdict
 from typing import Dict, Any
 import json
@@ -244,7 +243,7 @@ def backup(file):
             f.write(f"\n# Original file: {file}\n")
             f.write(f"# Encoding: {original_encoding}\n")
             
-    except Exception as e:
+    except Exception:
         logger.exception("Error creating backup for {file}: ")
 
 
@@ -307,7 +306,7 @@ def restore_backup():
                 else:
                     logger.info(f"Original file not found: {original_file}")
                     
-        except Exception as e:
+        except Exception:
             logger.exception("Error restoring backup {file}: ")
             continue
     
@@ -355,7 +354,7 @@ class SettingsManager:
             with open(self.settings_path, "r") as f:
                 data = json.load(f)
             return EditorSettings.from_dict(data.get("settings", {}))
-        except Exception as e:
+        except Exception:
             logger.exception("Error loading settings: ")
             return EditorSettings()
     
@@ -368,7 +367,7 @@ class SettingsManager:
                     f.seek(0)
                     json.dump(data, f, indent=2)
                     f.truncate()
-            except Exception as e:
+            except Exception:
                 logger.exception("Error saving settings: ")
     
     def get_setting(self, key: str):

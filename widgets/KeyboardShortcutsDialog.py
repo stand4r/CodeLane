@@ -23,6 +23,7 @@ class KeyboardShortcutsDialog(QtWidgets.QDialog):
         ]),
         ("Навигация", [
             ("Быстрое открытие", "Ctrl+P"), ("Палитра команд", "Ctrl+Shift+P"),
+            ("Символы проекта", "Ctrl+T"),
             ("Поиск по проекту", "Ctrl+Shift+F"),
             ("Боковая панель", "Ctrl+\\"), ("Терминал", "Ctrl+`"),
             ("Панель CodeLens ", "Ctrl+Shift+B"),

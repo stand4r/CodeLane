@@ -1,4 +1,3 @@
-"""PyScribe extensions/manager.py: application module and reusable component."""
 import importlib.util
 import json
 import sys

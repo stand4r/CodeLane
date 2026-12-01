@@ -2,7 +2,7 @@
 from os import path
 from json import dumps, load
 from pathlib import Path
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 
 class ArgsWindow(QtWidgets.QWidget):

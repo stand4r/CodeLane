@@ -24,6 +24,10 @@ class AgentJournalWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self.setProperty("pyscribeSpecial", "agentJournal")
         self.setObjectName("agentJournalView")
+        # Paint the themed canvas up to the tab edge so the page background
+        # matches the selected tab instead of the default widget colour.
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAutoFillBackground(False)
         self._edits = []
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)

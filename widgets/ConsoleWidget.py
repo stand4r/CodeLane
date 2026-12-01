@@ -114,9 +114,7 @@ class ConsoleWidget(QtWidgets.QWidget):
         self._busy_timer = QtCore.QTimer(self)
         self._busy_timer.setInterval(120)
 
-    # ------------------------------------------------------------------
     # Panel toolbar actions
-    # ------------------------------------------------------------------
     def _new_terminal(self):
         self.set_current_tab("Терминал")
         self.terminal_widget.create_new_tab()
@@ -146,9 +144,7 @@ class ConsoleWidget(QtWidgets.QWidget):
             button.setFixedSize(size, size)
             button.setIconSize(QtCore.QSize(scale_px(16), scale_px(16)))
 
-    # ------------------------------------------------------------------
     # Panel animations
-    # ------------------------------------------------------------------
     def _set_terminal_busy(self, busy: bool):
         """Animated '● process running' indicator on the Терминал tab."""
         index = self.tab_widget.indexOf(self.terminal_widget)
@@ -156,7 +152,7 @@ class ConsoleWidget(QtWidgets.QWidget):
             return
         self.tab_widget.setTabText(index, "Терминал ●" if busy else "Терминал")
         try:
-            from widgets.animations import fade_in, fade_out
+            from widgets.animations import fade_in
             if busy:
                 fade_in(self.tab_widget.tabBar(), duration=100)
         except Exception:
@@ -488,6 +484,15 @@ class ConsoleWidget(QtWidgets.QWidget):
     def run_command(self, command, working_dir=None):
         self.set_current_tab("Терминал")
         self.terminal_widget.run_command(command, working_dir)
+
+    def run_profile_command(self, command, working_dir=None, env=None):
+        """Выполнить команду профиля запуска в терминале с его окружением."""
+        self.set_current_tab("Терминал")
+        runner = getattr(self.terminal_widget, "run_profile_command", None)
+        if runner is not None:
+            return runner(command, working_dir, env)
+        self.terminal_widget.run_command(command, working_dir)
+        return True
 
     def shutdown(self):
         if hasattr(self, 'terminal_widget') and hasattr(self.terminal_widget, 'shutdown'):

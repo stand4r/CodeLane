@@ -3,7 +3,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from design import icons as codicons
 
-ACTIVITY_BAR_WIDTH = 46
+ACTIVITY_BAR_WIDTH = 52
 ITEM_SIZE = 38
 ITEM_SIZE_DEFAULT = ITEM_SIZE
 ICON_SIZE = 20
@@ -56,7 +56,6 @@ class ActivityBar(QtWidgets.QFrame):
 
     activity_changed = QtCore.pyqtSignal(str)
     terminal_requested = QtCore.pyqtSignal()
-    browser_requested = QtCore.pyqtSignal()
 
     ITEMS = [
         ("explorer", "files", "Проводник (Ctrl+Shift+E)"),
@@ -78,7 +77,7 @@ class ActivityBar(QtWidgets.QFrame):
 
     def _build(self):
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(4, 6, 4, 6)
+        layout.setContentsMargins(7, 6, 7, 6)
         layout.setSpacing(3)
 
         for key, icon_name, tooltip in self.ITEMS:
@@ -93,10 +92,6 @@ class ActivityBar(QtWidgets.QFrame):
         analysis_button.clicked.connect(lambda: self._activate_or_toggle("intelligence"))
         layout.addWidget(analysis_button, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
         self.buttons["intelligence"] = analysis_button
-
-        self.browser_button = self._button("browser-globe", "Браузер")
-        self.browser_button.clicked.connect(self.browser_requested)
-        layout.addWidget(self.browser_button, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         self.terminal_button = self._button("terminal", "Терминал (Ctrl+`)")
         self.terminal_button.clicked.connect(self.terminal_requested)
@@ -140,20 +135,6 @@ class ActivityBar(QtWidgets.QFrame):
             return codicons.ai_icon(size, color)
         if name == "circle-check":
             return codicons.line_icon(name, color)
-        if name == "browser-globe":
-            pixmap = QtGui.QPixmap(size * 2, size * 2)
-            pixmap.setDevicePixelRatio(2)
-            pixmap.fill(QtCore.Qt.GlobalColor.transparent)
-            painter = QtGui.QPainter(pixmap)
-            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-            painter.setPen(QtGui.QPen(QtGui.QColor(color), 1.35))
-            inset = size * 0.16
-            circle = QtCore.QRectF(inset, inset, size - 2 * inset, size - 2 * inset)
-            painter.drawEllipse(circle)
-            painter.drawEllipse(QtCore.QRectF(size * 0.36, inset, size * 0.28, circle.height()))
-            painter.drawLine(QtCore.QLineF(circle.left(), size / 2, circle.right(), size / 2))
-            painter.end()
-            return QtGui.QIcon(pixmap)
         return codicons.codicon_icon(name, size, color)
 
     def _icon_color(self, highlighted: bool) -> str:
@@ -286,11 +267,9 @@ class ActivityBar(QtWidgets.QFrame):
         else:
             self.set_sidebar_active(key)
 
-    def sync_special_state(self, terminal_visible=False, settings_open=False, browser_open=None, analysis_open=None):
+    def sync_special_state(self, terminal_visible=False, settings_open=False, analysis_open=None):
         self.set_terminal_active(terminal_visible)
         self.set_settings_active(settings_open)
-        if browser_open is not None:
-            self._update_button_visual(self.browser_button, browser_open)
         if analysis_open is not None:
             self.analysis_active = analysis_open
             self._update_button_visual(self.buttons.get("intelligence"), analysis_open)
@@ -319,7 +298,7 @@ class ActivityBar(QtWidgets.QFrame):
         self.setFixedWidth(max(36, int(round(ACTIVITY_BAR_WIDTH * factor))))
         item = max(32, int(round(ITEM_SIZE_DEFAULT * factor)))
         icon = max(16, int(round(ICON_SIZE_DEFAULT * factor)))
-        for button in list(self.buttons.values()) + [self.browser_button, self.terminal_button, self.settings_button]:
+        for button in list(self.buttons.values()) + [self.terminal_button, self.settings_button]:
             button.setFixedSize(item, item)
             button.setIconSize(QtCore.QSize(icon, icon))
             name = button.property("iconName")

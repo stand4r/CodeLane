@@ -73,7 +73,7 @@ def test_ui_font_resolution():
     assert family == "Segoe UI" or is_font_available(family)
     assert ui_font_family() == family
     assert resolve_mono_font()
-    assert UI_FONT_CANDIDATES[0] == "Segoe UI Variable Text"
+    assert UI_FONT_CANDIDATES[0] == "Inter"
     assert "Bahnschrift" not in UI_FONT_CANDIDATES
 
 

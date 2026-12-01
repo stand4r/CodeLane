@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 from design.icons import line_icon, set_line_icon
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QDesktopServices
 
@@ -707,10 +707,6 @@ class GitPanel(QtWidgets.QFrame):
         self.diff_summary.setToolTip("Изменения в рабочем дереве и в индексе")
         layout.addWidget(self.diff_summary)
 
-        review = self._button("Ревью диффа…", self.open_diff_review, object_name="gitReviewButton")
-        review.setToolTip("Разобрать изменения по хункам и проиндексировать только выбранные")
-        layout.addWidget(review)
-
         actions = QtWidgets.QHBoxLayout()
         actions.setSpacing(4)
         stage = self._button("Index+", self.stage_all)
@@ -858,9 +854,7 @@ class GitPanel(QtWidgets.QFrame):
         menu.addAction("Создать ветку…", self._create_branch_dialog)
         self.branch_btn.setMenu(menu)
 
-    # ------------------------------------------------------------------
     # Git I/O never runs on the GUI thread
-    # ------------------------------------------------------------------
     def _run_background(self, work, on_done, status_text: str) -> bool:
         """Execute a blocking git job on the thread pool.
 
@@ -1115,9 +1109,7 @@ class GitPanel(QtWidgets.QFrame):
         except RuntimeError:
             pass
 
-    # ------------------------------------------------------------------
     # Repository state (read on the worker thread)
-    # ------------------------------------------------------------------
     def _collect_state(self) -> dict:
         """Read branch/status/remote/branches — runs off the GUI thread."""
         root = self.root_path
@@ -1237,23 +1229,6 @@ class GitPanel(QtWidgets.QFrame):
                          "в изменённых файлах.")
         label.setText(text)
 
-    # ------------------------------------------------------------------
-    # Diff review with per-hunk staging
-    # ------------------------------------------------------------------
-    def _review_git(self, args, input_text=None):
-        """Run git for the review dialog; ``input_text`` feeds ``git apply``."""
-        return self._run(list(args), timeout=30, input=input_text)
-
-    def open_diff_review(self, _checked=False, *, path=None):
-        """Open the hunk-level review of worktree changes."""
-        if not self.root_path:
-            return
-        from widgets.DiffReviewDialog import DiffReviewDialog
-
-        dialog = DiffReviewDialog(self, root=self.root_path, run_git=self._review_git, path=path)
-        dialog.staged.connect(self.refresh)
-        dialog.exec()
-
     def _apply_state(self, state):
         """Paint the state collected by :meth:`_collect_state` (GUI thread)."""
         self.files.clear()
@@ -1317,7 +1292,6 @@ class GitPanel(QtWidgets.QFrame):
         if item:
             path = item.data(QtCore.Qt.ItemDataRole.UserRole)
             menu.addAction("Открыть файл", lambda: self._open_item(item))
-            menu.addAction("Ревью диффа по хункам…", lambda: self.open_diff_review(path=path))
             menu.addAction("Индексировать (git add)", lambda: self._stage_file(path))
             menu.addAction("Снять с индекса (git reset)", lambda: self._unstage_file(path))
             menu.addAction("Отменить локальные изменения…", lambda: self._discard_file_changes(path))

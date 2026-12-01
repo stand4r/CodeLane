@@ -12,6 +12,7 @@ from services.ai_budget import clip_utf8, input_tokens, total_tokens
 from services.agent_team import run_team
 from services.background import run_async
 from widgets.AgentPlanner import AgentPlanner
+from widgets.ChatSessionsWidget import ChatSessionsWidget
 
 REASONING_BREAK = re.compile(r"(?<=[.!?。！？])\s+|[\r\n]+")
 TOOL_PROGRESS = {
@@ -90,104 +91,63 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._last_result = ""
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(7, 7, 7, 7)
-        split = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        self.split = split
-        split.setObjectName("agentWorkspaceSplit")
-        split.setHandleWidth(8)
-        split.setChildrenCollapsible(False)
-        split.addWidget(agent_panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(agent_panel)
         agent_panel.show()
         self.idea = agent_panel.input
         self.idea.setPlaceholderText("Задача для агента")
-        sidebar = QtWidgets.QWidget()
-        sidebar.setObjectName("agentWorkspaceSidebar")
-        sidebar_layout = QtWidgets.QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(0, 0, 0, 0)
-        details = QtWidgets.QFrame()
-        details.setObjectName("agentWorkspacePanel")
-        right = QtWidgets.QVBoxLayout(details)
-        right.setContentsMargins(14, 12, 14, 12)
-        right.setSpacing(10)
 
-        controls = QtWidgets.QHBoxLayout()
-        title = QtWidgets.QLabel("Ход работы")
-        title.setObjectName("agentWorkspaceTitle")
-        controls.addWidget(title)
-        controls.addStretch()
-        self.journal_button = QtWidgets.QPushButton("Журнал")
+        # The progress used to live in a column beside the chat. The widgets
+        # stay so journals, queued tasks and proposed edits keep working, but
+        # the column itself is gone: the live line is drawn inside the chat
+        # and the edits open from the agent's "…" menu.
+        self.journal_button = QtWidgets.QPushButton("Журнал", self)
         self.journal_button.setObjectName("agentJournalButton")
         self.journal_button.setEnabled(False)
         self.journal_button.clicked.connect(self._show_current_journal)
-        controls.addWidget(self.journal_button)
-        self.stop_button = QtWidgets.QPushButton("Стоп")
+        self.journal_button.hide()
+        self.stop_button = QtWidgets.QPushButton("Стоп", self)
         self.stop_button.setObjectName("agentStopButton")
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self.stop)
-        controls.addWidget(self.stop_button)
-        right.addLayout(controls)
-        progress = QtWidgets.QHBoxLayout()
-        progress.setContentsMargins(3, 4, 3, 4)
-        progress.setSpacing(8)
-        dot = QtWidgets.QFrame()
-        dot.setObjectName("agentProgressDot")
-        dot.setFixedSize(6, 6)
-        progress.addWidget(dot)
+        self.stop_button.hide()
         self.activity = _ProgressLine()
+        self.activity.setParent(self)
         self.activity.setObjectName("agentWorkspaceActivity")
         self.activity.set_progress("Готов к задаче")
-        progress.addWidget(self.activity, 1)
-        right.addLayout(progress)
+        self.activity.hide()
         self._reasoning_timer = QtCore.QTimer(self)
         self._reasoning_timer.setSingleShot(True)
         self._reasoning_timer.setInterval(80)
         self._reasoning_timer.timeout.connect(self._refresh_reasoning)
-        self.pending_list = QtWidgets.QListWidget()
+        self.pending_list = QtWidgets.QListWidget(self)
         self.pending_list.setObjectName("agentTaskQueue")
-        self.pending_list.setMaximumHeight(90)
         self.pending_list.setToolTip("Двойной клик удаляет задачу из очереди")
         self.pending_list.itemDoubleClicked.connect(self._remove_pending)
         self.pending_list.hide()
-        self.stats = QtWidgets.QLabel()
+        self.stats = QtWidgets.QLabel(self)
         self.stats.setObjectName("agentWorkspaceStats")
         self.stats.setWordWrap(True)
-        right.addWidget(self.stats)
-        self.changes_button = QtWidgets.QPushButton()
+        self.stats.hide()
+        self.changes_button = QtWidgets.QPushButton(self)
         self.changes_button.setObjectName("agentChangesButton")
         self.changes_button.clicked.connect(self._show_changes)
         self.changes_button.hide()
-        right.addWidget(self.changes_button)
-        self.applied_button = QtWidgets.QPushButton()
+        self.applied_button = QtWidgets.QPushButton(self)
         self.applied_button.setObjectName("agentChangesButton")
         self.applied_button.clicked.connect(self.show_snapshots)
         self.applied_button.hide()
-        right.addWidget(self.applied_button)
-        right.addWidget(self.pending_list)
         self.planner = AgentPlanner(self)
-        right.addWidget(self.planner)
-        sidebar_layout.addWidget(details)
-        sidebar_layout.addStretch()
-        split.addWidget(sidebar)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 1)
-        split.setSizes([730, 310])
-        layout.addWidget(split)
+        self.planner.hide()
+        self.chats = ChatSessionsWidget(agent_panel, self)
+        self.chats.hide()
         self.agent_updated.connect(self._update_agent, QtCore.Qt.ConnectionType.QueuedConnection)
         self.report_updated.connect(self._update_report, QtCore.Qt.ConnectionType.QueuedConnection)
         self.action_logged.connect(self._log, QtCore.Qt.ConnectionType.QueuedConnection)
         self.reasoning_received.connect(self._receive_reasoning, QtCore.Qt.ConnectionType.QueuedConnection)
         self.usage_received.connect(self._update_live_usage, QtCore.Qt.ConnectionType.QueuedConnection)
         self.relationship_updated.connect(self._relationship, QtCore.Qt.ConnectionType.QueuedConnection)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if hasattr(self, "split"):
-            direction = (QtCore.Qt.Orientation.Vertical if self.width() < 720
-                         else QtCore.Qt.Orientation.Horizontal)
-            if self.split.orientation() != direction:
-                self.split.setOrientation(direction)
-                sizes = [730, 310] if direction == QtCore.Qt.Orientation.Horizontal else [500, 180]
-                self.split.setSizes(sizes)
 
     @QtCore.pyqtSlot(int, int, object)
     def _relationship(self, number, parent, dependencies):
@@ -215,6 +175,19 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._reasoning_buffer = ""
         self._reasoning_agent = None
         self.activity.set_progress(text)
+        self._show_progress_in_chat(text)
+
+    def _show_progress_in_chat(self, text):
+        """Put the live work line into the transcript instead of a side column."""
+        panel = self._agent_panel
+        show = getattr(panel, "_show_activity", None)
+        clear = getattr(panel, "_clear_activity", None)
+        if text in ("Готов к задаче", "Задача завершена", "Остановлено"):
+            if callable(clear):
+                clear()
+            return
+        if callable(show):
+            show(text)
 
     def enqueue(self, text, *, attachment_paths=()):
         root = self._agent_panel._project_root()
@@ -229,14 +202,12 @@ class AgentTeamTab(QtWidgets.QWidget):
         item = QtWidgets.QListWidgetItem(text.splitlines()[0])
         item.setToolTip(text)
         self.pending_list.addItem(item)
-        self.pending_list.show()
         return True
 
     def _remove_pending(self, item):
         index = self.pending_list.row(item)
         self._pending.pop(index)
         self.pending_list.takeItem(index)
-        self.pending_list.setVisible(bool(self._pending))
 
     def _next_pending(self):
         if self.busy or self._question or self._edits or not self._pending:
@@ -250,7 +221,6 @@ class AgentTeamTab(QtWidgets.QWidget):
         if self.submit(text, **options):
             self._pending.pop(0)
             self.pending_list.takeItem(0)
-            self.pending_list.setVisible(bool(self._pending))
 
     @QtCore.pyqtSlot(int, str)
     def _update_report(self, number, text):
@@ -306,6 +276,7 @@ class AgentTeamTab(QtWidgets.QWidget):
             if len(parts) > 1 and len(current) < 12 and current[-1] not in ".!?。！？":
                 current = parts[-2]
             self.activity.set_progress(current, latest=True)
+            self._show_progress_in_chat(current)
 
     @QtCore.pyqtSlot(object)
     def _update_live_usage(self, usage):
@@ -520,8 +491,8 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._logs.clear()
         self._journal_lines.clear()
         self._journal_view = None
-        self._update_agent(0, "ИИ-агент", self._goal, "Запуск")
         self._agent_panel._record_team_message("user", text)
+        self._update_agent(0, "ИИ-агент", self._goal, "Запуск")
         options = {"attachment_paths": attachment_paths} if attachment_paths else {}
         if not attachment_paths:
             collect_file_context = getattr(self._agent_panel, "_team_file_context", None)
@@ -534,8 +505,10 @@ class AgentTeamTab(QtWidgets.QWidget):
         if self._last_result:
             options["previous_result"] = self._last_result
         server_configs = getattr(self._agent_panel, "_mcp_server_configs", None)
-        if access_mode == "full" and server_configs is not None:
-            configs = server_configs()
+        mcp_enabled = getattr(self._agent_panel, "_mcp_enabled", None)
+        if access_mode == "full" and callable(mcp_enabled) and mcp_enabled():
+            options["include_builtin"] = True
+            configs = server_configs() if callable(server_configs) else []
             if configs:
                 options["mcp_servers"] = configs
         preview_lock = Lock()
@@ -564,6 +537,9 @@ class AgentTeamTab(QtWidgets.QWidget):
             self.reasoning_received.emit(flush)
 
         show_reasoning_enabled = getattr(self._agent_panel, "_show_reasoning", lambda: True)()
+        show_stop = getattr(self._agent_panel, "_set_stop_available", None)
+        if callable(show_stop):
+            show_stop(True)
         run_async(partial(run_team, service, toolbox, self._goal, show_phase, cancel.is_set,
                           report=self.report_updated.emit, trace=self.action_logged.emit,
                           reasoning=show_reasoning if show_reasoning_enabled else None,
@@ -576,8 +552,9 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._pending.clear()
         self.pending_list.clear()
         self.pending_list.hide()
-        if self.planner.active and getattr(self._agent_panel, "_worker", None) is not None:
-            self._agent_panel.stop_request()
+        worker = getattr(self._agent_panel, "_worker", None)
+        if self.planner.active and worker is not None:
+            worker.stop()
         self.planner.finished(False)
         if self._cancel is not None:
             self._cancel.set()
@@ -591,7 +568,7 @@ class AgentTeamTab(QtWidgets.QWidget):
     def _set_edits(self, edits):
         self._edits = edits
         self.changes_button.setText(f"Изменения · {len(edits)}")
-        self.changes_button.setVisible(bool(edits))
+        self.changes_button.hide()
 
     def show_snapshots(self):
         project = self._agent_panel._project_root()
@@ -746,9 +723,12 @@ class AgentTeamTab(QtWidgets.QWidget):
             save()
 
     def _finish(self, result):
-        cancelled = self._cancel.is_set()
+        cancelled = self._cancel.is_set() if self._cancel is not None else False
         self._cancel = None
         self.stop_button.setEnabled(False)
+        hide_stop = getattr(self._agent_panel, "_set_stop_available", None)
+        if callable(hide_stop):
+            hide_stop(False)
         # Account for the run's tokens before the assistant message is stored:
         # _record_team_message saves the chat session together with the counter.
         usage = {} if isinstance(result, str) else dict(getattr(result, "usage", None) or {})
@@ -776,7 +756,7 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._set_edits(result.edits)
         self.applied_button.setText(f"Применено файлов · {len(result.changed_files)}")
         self.applied_button.setToolTip("\n".join(result.changed_files))
-        self.applied_button.setVisible(bool(result.changed_files))
+        self.applied_button.hide()
         answer = result.question or result.answer
         self._log(0, answer)
         for edit in result.edits:

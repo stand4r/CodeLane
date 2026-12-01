@@ -169,9 +169,11 @@ def parse_servers(text: str) -> List[MCPServerConfig]:
 class MCPClient:
     """A single MCP server connection (stdio process or HTTP endpoint)."""
 
-    def __init__(self, config: MCPServerConfig, timeout: float = 25.0):
+    def __init__(self, config: MCPServerConfig, timeout: float = 25.0, roots=None):
         self.config = config
         self.timeout = timeout
+        # A filesystem or git server asks which folder the IDE has open.
+        self._roots = roots
         self._proc: Optional[subprocess.Popen] = None
         self._lock = threading.Lock()
         self._stdio_request_lock = threading.Lock()
@@ -189,9 +191,7 @@ class MCPClient:
         self._session_id: Optional[str] = None
         self._protocol_version = PROTOCOL_VERSION
 
-    # ------------------------------------------------------------------
     # Transport: stdio
-    # ------------------------------------------------------------------
     def _start_stdio(self):
         if self._proc is not None:
             return
@@ -248,23 +248,43 @@ class MCPClient:
         # We do not advertise sampling or elicitation capabilities. Explicitly
         # reject unsupported server requests instead of returning a fake result.
         elif "method" in message and "id" in message:
-            if message["method"] == "ping":
+            method = message["method"]
+            if method == "ping":
                 self._reply(message["id"], {})
+            elif method == "roots/list":
+                self._reply(message["id"], {"roots": self._root_list()})
             else:
                 self._reply_error(message["id"], -32601, "Method not supported")
         elif message.get("method") == "notifications/tools/list_changed":
             self._tools_changed.set()
 
-    def _reply(self, message_id, result):
+    def _root_list(self):
+        source = self._roots
         try:
-            self._write({"jsonrpc": "2.0", "id": message_id, "result": result})
+            value = source() if callable(source) else (source or [])
         except Exception:
-            pass
+            return []
+        if not isinstance(value, list):
+            return []
+        roots = []
+        for item in value[:20]:
+            if isinstance(item, dict) and isinstance(item.get("uri"), str) and item["uri"]:
+                roots.append({"uri": item["uri"], "name": str(item.get("name") or "")[:200]})
+        return roots
+
+    def _reply(self, message_id, result):
+        self._send_back({"jsonrpc": "2.0", "id": message_id, "result": result})
 
     def _reply_error(self, message_id, code, message):
-        try:
-            self._write({"jsonrpc": "2.0", "id": message_id,
+        self._send_back({"jsonrpc": "2.0", "id": message_id,
                          "error": {"code": code, "message": message}})
+
+    def _send_back(self, payload):
+        try:
+            if self.config.transport == "http":
+                self._post_http(payload)
+            else:
+                self._write(payload)
         except Exception:
             pass
 
@@ -274,9 +294,7 @@ class MCPClient:
         self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
         self._proc.stdin.flush()
 
-    # ------------------------------------------------------------------
     # Transport: HTTP (streamable)
-    # ------------------------------------------------------------------
     def _post_http(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         import urllib.error
         import urllib.request
@@ -315,7 +333,8 @@ class MCPClient:
         except Exception as exc:  # noqa: BLE001
             raise MCPError(f"MCP «{self.config.label}»: нет соединения — {exc}") from None
         if not raw.strip():
-            if payload.get("id") is None:
+            # A notification and a reply to the server's own request need no body.
+            if "method" not in payload or payload.get("id") is None:
                 return {}
             raise MCPError(f"MCP «{self.config.label}»: сервер вернул пустой ответ на запрос.")
         try:
@@ -338,15 +357,12 @@ class MCPClient:
                     message = None
                 data.clear()
                 if isinstance(message, dict):
-                    if message.get("id") == message_id:
+                    if message.get("id") == message_id and ("result" in message or "error" in message):
                         return message
-                    if "id" not in message and "method" in message:
-                        self._dispatch(message)
+                    self._dispatch(message)
         raise MCPError(f"MCP «{self.config.label}»: в SSE-ответе нет ответа для запроса.")
 
-    # ------------------------------------------------------------------
     # JSON-RPC core
-    # ------------------------------------------------------------------
     def request(self, method: str, params: Optional[Dict[str, Any]] = None,
                 timeout: Optional[float] = None) -> Dict[str, Any]:
         limit = timeout or self.timeout
@@ -390,14 +406,13 @@ class MCPClient:
             raise MCPError(f"MCP «{self.config.label}»: {error.get('message', error)}")
         return reply.get("result") or {}
 
-    # ------------------------------------------------------------------
     # Lifecycle
-    # ------------------------------------------------------------------
     def connect(self) -> List[MCPTool]:
         """Handshake with the server and return its tools."""
+        capabilities = {"roots": {"listChanged": False}} if self._roots else {}
         result = self.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
+            "capabilities": capabilities,
             "clientInfo": CLIENT_INFO,
         })
         self.server_info = result.get("serverInfo") or {}
@@ -464,6 +479,44 @@ class MCPClient:
                 truncated = True
                 break
         return {"contents": items, "truncated": truncated}
+
+    def list_prompts(self, cursor=""):
+        result = self.request("prompts/list", {"cursor": cursor} if cursor else {})
+        prompts = []
+        for item in result.get("prompts") or []:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            arguments = [str(arg.get("name")) for arg in item.get("arguments") or []
+                         if isinstance(arg, dict) and arg.get("name")]
+            prompts.append({"name": str(item["name"])[:200],
+                            "description": str(item.get("description") or "")[:500],
+                            "arguments": arguments[:20]})
+            if len(prompts) == 50:
+                break
+        return {"prompts": prompts, "nextCursor": result.get("nextCursor")}
+
+    def get_prompt(self, name, arguments=None):
+        params = {"name": name}
+        if arguments:
+            params["arguments"] = arguments
+        result = self.request("prompts/get", params)
+        messages = []
+        for item in result.get("messages") or []:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
+            texts = []
+            parts = content if isinstance(content, list) else [content]
+            for part in parts:
+                if isinstance(part, str):
+                    texts.append(part)
+                elif isinstance(part, dict) and part.get("type") == "text":
+                    texts.append(str(part.get("text") or ""))
+            if texts:
+                messages.append({"role": str(item.get("role") or "user"), "text": "\n".join(texts)[:8000]})
+            if len(messages) == 20:
+                break
+        return {"description": str(result.get("description") or "")[:500], "messages": messages}
 
     def list_tools(self) -> List[MCPTool]:
         result = self.request("tools/list", {})
@@ -563,9 +616,7 @@ class MCPClient:
                          daemon=True).start()
 
 
-# ----------------------------------------------------------------------
 # Helpers used by the agent loop
-# ----------------------------------------------------------------------
 def resource_tools(servers):
     names = [name for name, client in servers.items() if "resources" in getattr(client, "capabilities", {})]
     if not names:
@@ -587,6 +638,51 @@ def resource_tools(servers):
     ]
 
 
+def prompt_tools(servers):
+    names = [name for name, client in servers.items() if "prompts" in getattr(client, "capabilities", {})]
+    if not names:
+        return []
+    server = {"type": "string", "enum": names}
+    return [
+        {"type": "function", "function": {
+            "name": "mcp_list_prompts",
+            "description": "Список шаблонов запросов MCP-сервера. Продолжай с nextCursor, если он задан.",
+            "parameters": {"type": "object", "required": ["server"], "properties": {
+                "server": server, "cursor": {"type": "string"}}},
+        }},
+        {"type": "function", "function": {
+            "name": "mcp_get_prompt",
+            "description": "Получить текст шаблона MCP. arguments — значения его параметров.",
+            "parameters": {"type": "object", "required": ["server", "name"], "properties": {
+                "server": server, "name": {"type": "string"},
+                "arguments": {"type": "object"}}},
+        }},
+    ]
+
+
+def run_prompt_tool(servers, name, payload):
+    key = payload.get("server")
+    client = servers.get(key) if isinstance(key, str) else None
+    if client is None or "prompts" not in getattr(client, "capabilities", {}):
+        raise MCPError("Сервер не подключён или не объявил шаблоны.")
+    if name == "mcp_list_prompts":
+        cursor = payload.get("cursor", "")
+        if not isinstance(cursor, str):
+            raise MCPError("cursor шаблонов должен быть строкой.")
+        value = client.list_prompts(cursor)
+    elif name == "mcp_get_prompt":
+        prompt_name = payload.get("name")
+        arguments = payload.get("arguments") or {}
+        if not isinstance(prompt_name, str) or not prompt_name.strip() or len(prompt_name) > 200:
+            raise MCPError("Укажи имя шаблона строкой до 200 символов.")
+        if not isinstance(arguments, dict):
+            raise MCPError("arguments шаблона должен быть объектом.")
+        value = client.get_prompt(prompt_name, {str(k): str(v) for k, v in arguments.items()})
+    else:
+        raise MCPError("Неизвестный инструмент шаблонов. Доступны mcp_list_prompts и mcp_get_prompt.")
+    return json.dumps(value, ensure_ascii=False)
+
+
 def run_resource_tool(servers, name, payload):
     key = payload.get("server")
     client = servers.get(key) if isinstance(key, str) else None
@@ -597,13 +693,21 @@ def run_resource_tool(servers, name, payload):
         templates = payload.get("templates", False)
         offset = payload.get("offset", 0)
         if not isinstance(cursor, str) or not isinstance(templates, bool) or type(offset) is not int or offset < 0:
-            raise MCPError("Некорректные параметры списка ресурсов.")
+            raise MCPError(
+                "Некорректные параметры списка ресурсов: cursor — строка, "
+                "templates — true/false, offset — целое ≥ 0."
+            )
         value = client.list_resources(cursor, templates=templates, offset=offset)
-    else:
+    elif name == "mcp_read_resource":
         uri = payload.get("uri")
         if not isinstance(uri, str) or not uri.strip() or len(uri) > 4000:
-            raise MCPError("Укажи URI ресурса.")
+            raise MCPError("Укажи URI ресурса строкой длиной до 4000 символов.")
         value = client.read_resource(uri)
+    else:
+        raise MCPError(
+            f"Неизвестный инструмент ресурсов: {name}. "
+            "Доступны mcp_list_resources и mcp_read_resource."
+        )
     return json.dumps(value, ensure_ascii=False)
 
 
@@ -613,5 +717,13 @@ def run_tool(servers: Dict[str, MCPClient], tool_name: str,
     for client in servers.values():
         for tool in client.tools:
             if tool.full_name == tool_name:
-                return client.call_tool(tool.name, arguments)
-    return f"Ошибка: MCP-инструмент {tool_name} не объявлен сервером."
+                try:
+                    return client.call_tool(tool.name, arguments)
+                except MCPError as exc:
+                    return f"Ошибка MCP-инструмента {tool_name}: {exc}"
+                except Exception as exc:  # pragma: no cover - defensive
+                    return f"Ошибка MCP-инструмента {tool_name}: {type(exc).__name__}: {exc}"
+    return (
+        f"Ошибка: MCP-инструмент {tool_name} не объявлен сервером. "
+        "Проверь имя сервера и список его инструментов."
+    )

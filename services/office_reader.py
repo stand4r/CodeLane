@@ -15,17 +15,87 @@ def _text(value):
     return escape(value).replace("\n", "<br>").replace("\t", "&nbsp;" * 4)
 
 
-def _table(rows, break_before=False):
+def _pt(length):
+    if length is None:
+        return None
+    return float(length.pt if hasattr(length, "pt") else length)
+
+
+def _docx_rgb(color):
+    if color is None:
+        return None
+    rgb = getattr(color, "rgb", None)
+    if rgb is None:
+        return None
+    return f"#{rgb}"
+
+
+_HIGHLIGHT_CSS = {
+    "YELLOW": "#ffff00",
+    "BRIGHT_GREEN": "#00ff00",
+    "TURQUOISE": "#00ffff",
+    "PINK": "#ff00ff",
+    "BLUE": "#0000ff",
+    "RED": "#ff0000",
+    "DARK_BLUE": "#000080",
+    "TEAL": "#008080",
+    "GREEN": "#008000",
+    "VIOLET": "#800080",
+    "DARK_RED": "#800000",
+    "DARK_YELLOW": "#808000",
+    "GRAY_50": "#808080",
+    "GRAY_25": "#c0c0c0",
+    "BLACK": "#000000",
+}
+
+
+def _docx_highlight(color):
+    if color is None:
+        return None
+    name = getattr(color, "name", None) if not isinstance(color, str) else color
+    return _HIGHLIGHT_CSS.get(name)
+
+
+def _split_page_break(text, page_break):
+    return text.split(page_break) if page_break in text else [text]
+
+
+def _map_page_break(text, page_break, transform):
+    return page_break.join(transform(piece) if piece else "" for piece in _split_page_break(text, page_break))
+
+
+def _roman(number):
+    pairs = (
+        (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"),
+        (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
+        (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
+    )
+    remaining = max(0, int(number))
+    parts = []
+    for value, letters in pairs:
+        while remaining >= value:
+            parts.append(letters)
+            remaining -= value
+    return "".join(parts) or "0"
+
+
+def _table(rows, break_before=False, grid=True):
     html = []
     for index, row in enumerate(rows):
         cells = []
-        for content, span in row:
-            tag = "th" if index == 0 else "td"
-            shade = "tableHeader" if index == 0 else "tableStripe" if index % 2 else "tableCell"
-            cells.append(f'<{tag} class="{shade}" colspan="{span}">{content}</{tag}>')
+        for cell in row:
+            if len(cell) == 2:
+                content, span = cell
+                is_header, extra = index == 0, ""
+            else:
+                content, span, is_header, extra = cell
+            tag = "th" if is_header or index == 0 else "td"
+            shade = "tableHeader" if tag == "th" else "tableStripe" if index % 2 else "tableCell"
+            style = f' style="{extra}"' if extra else ""
+            cells.append(f'<{tag} class="{shade}" colspan="{span}"{style}>{content}</{tag}>')
         html.append("<tr>" + "".join(cells) + "</tr>")
-    style = ' style="page-break-before:always"' if break_before else ""
-    return f'<table{style} cellspacing="0" cellpadding="10" width="100%">' + "".join(html) + "</table>"
+    page = ' style="page-break-before:always"' if break_before else ""
+    return f'<table{page} cellspacing="0" cellpadding="8" width="100%">' + "".join(html) + "</table>"
 
 
 class OfficeReader:
@@ -33,6 +103,9 @@ class OfficeReader:
         self.file_path = path
         self.sheet = QtCore.QSizeF(794, 1123)
         self.margins = QtCore.QMarginsF(88, 88, 88, 88)
+        self.default_font_name = "Calibri"
+        self.default_font_size_pt = 11.0
+        self.default_line_height = 1.15
         self.images = []
         self.content = self._docx_html() if Path(path).suffix.lower() == ".docx" else self._odt_html()
 
@@ -70,6 +143,7 @@ class OfficeReader:
         from docx.text.paragraph import Paragraph
         from docx.text.run import Run
         from docx.enum.section import WD_SECTION_START
+        from docx.enum.text import WD_LINE_SPACING
 
         page_break = "<!--page-break-->"
         alternate = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
@@ -132,6 +206,111 @@ class OfficeReader:
                         parts.append(image)
             return "".join(parts)
 
+        def inherited_format(paragraph, name):
+            value = getattr(paragraph.paragraph_format, name)
+            style = paragraph.style
+            visited = set()
+            while value is None and style is not None and style.style_id not in visited:
+                visited.add(style.style_id)
+                value = getattr(style.paragraph_format, name)
+                style = style.base_style
+            return value
+
+        def load_num_maps(document):
+            maps = {}
+            try:
+                root = document.part.numbering_part._element
+            except AttributeError:
+                return maps
+            abstract = {}
+            for node in root.findall(qn("w:abstractNum")):
+                aid = node.get(qn("w:abstractNumId"))
+                levels = {}
+                for lvl in node.findall(qn("w:lvl")):
+                    ilvl = int(lvl.get(qn("w:ilvl"), 0))
+                    fmt = lvl.find(qn("w:numFmt"))
+                    levels[ilvl] = fmt.get(qn("w:val")) if fmt is not None else "decimal"
+                abstract[aid] = levels
+            for node in root.findall(qn("w:num")):
+                num_id = int(node.get(qn("w:numId")))
+                aid_node = node.find(qn("w:abstractNumId"))
+                if aid_node is None:
+                    continue
+                maps[num_id] = abstract.get(aid_node.get(qn("w:val")), {})
+            return maps
+
+        def list_marker(paragraph, list_state, num_maps):
+            p_pr = paragraph._p.pPr
+            num_pr = p_pr.find(qn("w:numPr")) if p_pr is not None else None
+            if num_pr is not None:
+                num_node = num_pr.find(qn("w:numId"))
+                if num_node is None:
+                    return ""
+                num_id = int(num_node.get(qn("w:val")))
+                ilvl_node = num_pr.find(qn("w:ilvl"))
+                ilvl = int(ilvl_node.get(qn("w:val"))) if ilvl_node is not None else 0
+                counters = list_state.setdefault(num_id, {})
+                for level in [key for key in list(counters) if key > ilvl]:
+                    del counters[level]
+                counters[ilvl] = counters.get(ilvl, 0) + 1
+                fmt = num_maps.get(num_id, {}).get(ilvl, "decimal")
+                value = counters[ilvl]
+                if fmt == "bullet":
+                    return "•&nbsp;"
+                if fmt == "lowerLetter" and 1 <= value <= 26:
+                    return f"{chr(96 + value)}.&nbsp;"
+                if fmt == "upperLetter" and 1 <= value <= 26:
+                    return f"{chr(64 + value)}.&nbsp;"
+                if fmt == "lowerRoman":
+                    return f"{_roman(value)}.&nbsp;"
+                if fmt == "upperRoman":
+                    return f"{_roman(value).upper()}.&nbsp;"
+                return f"{value}.&nbsp;"
+            style_name = paragraph.style.name if paragraph.style else ""
+            if style_name.startswith("List Bullet"):
+                return "•&nbsp;"
+            if style_name.startswith("List Number"):
+                key = ("style", style_name)
+                list_state[key] = list_state.get(key, 0) + 1
+                return f"{list_state[key]}.&nbsp;"
+            return ""
+
+        def paragraph_css(paragraph):
+            css = []
+            alignment = paragraph.alignment
+            style = paragraph.style
+            visited = set()
+            while alignment is None and style is not None and style.style_id not in visited:
+                visited.add(style.style_id)
+                alignment = style.paragraph_format.alignment
+                style = style.base_style
+            if alignment is not None:
+                label = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(int(alignment))
+                if label:
+                    css.append(f"text-align:{label}")
+            for prop, name in (
+                ("space_before", "margin-top"),
+                ("space_after", "margin-bottom"),
+                ("left_indent", "margin-left"),
+                ("right_indent", "margin-right"),
+                ("first_line_indent", "text-indent"),
+            ):
+                points = _pt(inherited_format(paragraph, prop))
+                if points is None or abs(points) < 0.5:
+                    continue
+                # Qt's HTML engine stacks huge Word spacing into overlapping lines.
+                points = max(-48, min(36, points))
+                css.append(f"{name}:{points:g}pt")
+            style = paragraph.style
+            if style is not None and style.name and style.name not in {"Normal", "List Paragraph"}:
+                if style.font.size:
+                    css.append(f"font-size:{max(8, min(28, style.font.size.pt)):g}pt")
+                if style.font.bold:
+                    css.append("font-weight:bold")
+                if style.font.italic:
+                    css.append("font-style:italic")
+            return css
+
         def run_html(run):
             def render_element(element):
                 if element.tag == qn("w:t"):
@@ -152,14 +331,35 @@ class OfficeReader:
                 return ""
 
             part = "".join(render_element(element) for element in run._r)
-            for enabled, tag in ((run.bold, "b"), (run.italic, "i"), (run.underline, "u")):
+            for enabled, tag in ((run.bold is True, "b"), (run.italic is True, "i")):
                 if enabled:
-                    part = page_break.join(f"<{tag}>{piece}</{tag}>" if piece else ""
-                                           for piece in part.split(page_break))
+                    part = _map_page_break(
+                        part, page_break, lambda piece: f"<{tag}>{piece}</{tag}>" if piece else ""
+                    )
+            if run.underline:
+                part = _map_page_break(part, page_break, lambda piece: f"<u>{piece}</u>" if piece else "")
+            if run.font.strike:
+                part = _map_page_break(part, page_break, lambda piece: f"<s>{piece}</s>" if piece else "")
+            if run.font.subscript:
+                part = _map_page_break(part, page_break, lambda piece: f"<sub>{piece}</sub>" if piece else "")
+            if run.font.superscript:
+                part = _map_page_break(part, page_break, lambda piece: f"<sup>{piece}</sup>" if piece else "")
+            span_styles = []
+            rgb = _docx_rgb(run.font.color)
+            if rgb:
+                span_styles.append(f"color:{rgb}")
+            highlight = _docx_highlight(run.font.highlight_color)
+            if highlight:
+                span_styles.append(f"background-color:{highlight}")
             if run.font.size:
-                size = max(4, min(100, run.font.size.pt))
-                part = page_break.join(f'<span style="font-size:{size:g}pt">{piece}</span>' if piece else ""
-                                       for piece in part.split(page_break))
+                span_styles.append(f"font-size:{max(4, min(100, run.font.size.pt)):g}pt")
+            if run.font.small_caps:
+                span_styles.append("font-variant:small-caps")
+            if span_styles:
+                style = ";".join(span_styles)
+                part = _map_page_break(
+                    part, page_break, lambda piece: f'<span style="{style}">{piece}</span>' if piece else ""
+                )
             return part
 
         def link(body, target):
@@ -215,15 +415,13 @@ class OfficeReader:
                         parts.append(f'<a name="{escape(name, quote=True)}">&#8203;</a>')
             return "".join(parts)
 
-        def paragraph_html(paragraph, pending_break):
+        def paragraph_html(paragraph, pending_break, list_state, num_maps):
             style = paragraph.style
             name = style.name if style else ""
             level = re.fullmatch(r"Heading ([1-6])", name)
             tag = f"h{level[1]}" if level else "h1" if name == "Title" else "p"
-            text = paragraph_parts(paragraph)
-            if name.startswith("List Bullet"):
-                text = "• &nbsp;" + text
-            alignment = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(paragraph.alignment)
+            marker = list_marker(paragraph, list_state, num_maps)
+            text = f"{marker}{paragraph_parts(paragraph)}" if marker else paragraph_parts(paragraph)
             before = paragraph.paragraph_format.page_break_before
             visited = set()
             while before is None and style is not None and style.style_id not in visited:
@@ -231,6 +429,7 @@ class OfficeReader:
                 before = style.paragraph_format.page_break_before
                 style = style.base_style
             pending_break = pending_break or bool(before)
+            base_css = paragraph_css(paragraph)
             html = []
             pieces = text.split(page_break)
             for index, piece in enumerate(pieces):
@@ -240,35 +439,64 @@ class OfficeReader:
                     pending_break = True
                 if not piece and len(pieces) > 1:
                     continue
-                css = [f"text-align:{alignment}"] if alignment else []
+                css = list(base_css)
                 if pending_break:
                     css.append("page-break-before:always")
-                html.append(f'<{tag} style="{";".join(css)}">{piece or "&nbsp;"}</{tag}>')
+                style_attr = f' style="{";".join(css)}"' if css else ""
+                html.append(f"<{tag}{style_attr}>{piece or '&nbsp;'}</{tag}>")
                 pending_break = False
             return "".join(html), pending_break
 
-        def table_html(table, pending_break):
+        def row_header(row):
+            tr_pr = row._tr.find(qn("w:trPr"))
+            return tr_pr is not None and tr_pr.find(qn("w:tblHeader")) is not None
+
+        def cell_style(cell):
+            css = []
+            tc_pr = cell._tc.tcPr
+            if tc_pr is None:
+                return ""
+            shading = tc_pr.find(qn("w:shd"))
+            if shading is not None:
+                fill = shading.get(qn("w:fill"))
+                if fill and fill.lower() not in {"auto", "ffffff"}:
+                    css.append(f"background-color:#{fill}")
+            valign = tc_pr.find(qn("w:vAlign"))
+            if valign is not None:
+                mapping = {"center": "middle", "bottom": "bottom", "top": "top"}
+                value = mapping.get(valign.get(qn("w:val")))
+                if value:
+                    css.append(f"vertical-align:{value}")
+            return ";".join(css)
+
+        def table_html(table, pending_break, list_state, num_maps):
             rows = []
             for row in table.rows:
                 cells = []
                 previous = None
+                header = row_header(row)
                 for cell in row.cells:
                     if cell._tc is previous:
-                        content, count = cells[-1]
-                        cells[-1] = (content, count + 1)
+                        content, span, is_header, extra = cells[-1]
+                        cells[-1] = (content, span + 1, is_header, extra)
                     else:
-                        cells.append((blocks(cell._tc, cell), 1))
+                        cells.append((blocks(cell._tc, cell, list_state=list_state, num_maps=num_maps), 1,
+                                      header, cell_style(cell)))
                     previous = cell._tc
                 rows.append(cells)
             return _table(rows, pending_break)
 
-        def blocks(container, parent, sections=()):
+        def blocks(container, parent, sections=(), list_state=None, num_maps=None):
+            if list_state is None:
+                list_state = {}
             parts = []
             pending_break = False
             section_index = 0
             for element in inline_items(container):
                 if isinstance(element, CT_P):
-                    content, pending_break = paragraph_html(Paragraph(element, parent), pending_break)
+                    content, pending_break = paragraph_html(
+                        Paragraph(element, parent), pending_break, list_state, num_maps or {}
+                    )
                     parts.append(content)
                     if sections and element.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None:
                         section_index += 1
@@ -277,13 +505,32 @@ class OfficeReader:
                             if kind in {WD_SECTION_START.NEW_PAGE, WD_SECTION_START.EVEN_PAGE, WD_SECTION_START.ODD_PAGE}:
                                 pending_break = True
                 elif isinstance(element, CT_Tbl):
-                    parts.append(table_html(Table(element, parent), pending_break))
+                    parts.append(table_html(Table(element, parent), pending_break, list_state, num_maps or {}))
                     pending_break = False
             if pending_break:
                 parts.append('<p style="page-break-before:always">&nbsp;</p>')
             return "".join(parts)
 
         doc = Document(self.file_path)
+        list_state = {}
+        num_maps = load_num_maps(doc)
+        try:
+            normal = doc.styles["Normal"]
+        except KeyError:
+            normal = None
+        if normal is not None:
+            if normal.font.name:
+                self.default_font_name = normal.font.name
+            if normal.font.size:
+                self.default_font_size_pt = float(normal.font.size.pt)
+            rule = normal.paragraph_format.line_spacing_rule
+            spacing = normal.paragraph_format.line_spacing
+            if rule is not None and spacing is not None:
+                try:
+                    if int(rule) == WD_LINE_SPACING.MULTIPLE:
+                        self.default_line_height = float(spacing)
+                except (TypeError, ValueError):
+                    pass
         section = doc.sections[0]
         width = section.page_width
         height = section.page_height
@@ -301,7 +548,7 @@ class OfficeReader:
             if margins[first] + margins[second] >= limit - 48:
                 margins[first] = margins[second] = limit * 0.12
         self.margins = QtCore.QMarginsF(*margins)
-        return blocks(doc.element.body, doc, doc.sections)
+        return blocks(doc.element.body, doc, doc.sections, list_state, num_maps)
 
     def _odt_html(self):
         ns = {

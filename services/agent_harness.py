@@ -216,7 +216,10 @@ class AgentHarness:
                       "run_terminal_command", "terminal_execute", "terminal_output", "terminal_control", "run_project_tests",
                       "assign_team", "ask_user",
                       "delegate_task", "accept_proposal", "optimize_team", "read_local_evidence",
-                      "finish_stage", "discover_tools", "read_previous_result"}
+                      "finish_stage", "discover_tools", "read_previous_result",
+                      "web__fetch_page", "memory__memory_search", "memory__memory_write",
+                      "memory__memory_read", "memory__memory_delete",
+                      "mcp_list_resources", "mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"}
             self._deferred = {t["function"]["name"]: t for t in self.tools
                               if t.get("function", {}).get("name") and t["function"]["name"] not in common}
             self.tools = [t for t in self.tools if t.get("function", {}).get("name") not in self._deferred]
@@ -245,7 +248,6 @@ class AgentHarness:
         if not any(t.get("function", {}).get("name") == "read_local_evidence" for t in self.tools):
             self.tools.append(READ_EVIDENCE_TOOL)
 
-    # ------------------------------------------------------------------
     def run(self, messages: List[Dict[str, Any]]) -> AgentResult:
         messages = list(messages)
         self._observations.clear()
@@ -473,9 +475,7 @@ class AgentHarness:
             return first
         return first + " " + second
 
-    # ------------------------------------------------------------------
     # One request + transient-error retries
-    # ------------------------------------------------------------------
     def _one_round(self, messages: List[Dict[str, Any]],
                    usage: AgentUsage) -> tuple[str, List[ToolCall]]:
         for attempt in range(RETRY_ATTEMPTS):
@@ -499,8 +499,10 @@ class AgentHarness:
                 else:
                     text, calls = self.service._openai_tool_round(
                         messages, self.tools, self._text_callback, self._reasoning_callback)
+                succeeded = True
                 return text, calls
             except (AIError, ConnectionError, IncompleteRead, TimeoutError) as exc:
+                succeeded = False
                 error = exc if isinstance(exc, AIError) else AIError(
                     f"Соединение с API прервано: {exc}", retryable=True)
                 logger.warning("AI request failed: attempt=%d error=%s", attempt + 1, error)
@@ -511,8 +513,12 @@ class AgentHarness:
             finally:
                 value = self.service.last_usage
                 usage.add(value)
-                logger.info("AI request: attempt=%d seconds=%.2f input_tokens=%s",
-                            attempt + 1, time.monotonic() - started, input_tokens(value))
+                if succeeded:
+                    logger.info("AI request: attempt=%d seconds=%.2f input_tokens=%s",
+                                attempt + 1, time.monotonic() - started, input_tokens(value))
+                else:
+                    logger.debug("AI request attempt ended with an error: attempt=%d seconds=%.2f",
+                                 attempt + 1, time.monotonic() - started)
                 if self.on_usage and value:
                     self.on_usage(dict(value))
             self._sleep(RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)])
@@ -552,9 +558,7 @@ class AgentHarness:
                 return
             time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
 
-    # ------------------------------------------------------------------
     # Message bookkeeping
-    # ------------------------------------------------------------------
     def _append_assistant_turn(self, messages: List[Dict[str, Any]],
                                text: str, calls: List[ToolCall]) -> List[Dict[str, Any]]:
         messages = list(messages)
@@ -747,7 +751,6 @@ class AgentHarness:
             "Используй уже полученные данные и продолжай работу."
         )
 
-    # ------------------------------------------------------------------
     def _extend_truncated(self, messages: List[Dict[str, Any]], partial: str,
                           usage: AgentUsage) -> str:
         """Continue a text answer that hit the provider's output ceiling."""

@@ -47,76 +47,35 @@ def test_worker_delegates_read_only_project_subtask(tmp_path):
     assert usage == [{"total_tokens": 20}]
 
 
-def test_agent_search_returns_sources_and_keeps_workspace_active():
-    from types import SimpleNamespace
-    from PyQt6.QtTest import QTest
-    from app.agent_workbench import PENDING, run_workbench
+def test_agent_search_opens_the_default_browser(monkeypatch):
+    from app.agent_workbench import run_workbench
 
-    sources = [{"title": "Documentation", "url": "https://example.test/docs"}]
-
-    class View(QtCore.QObject):
-        loadFinished = QtCore.pyqtSignal(bool)
-
-        def page(self):
-            return SimpleNamespace(runJavaScript=lambda script, callback: callback(sources))
-
-    view = View()
-    tab = SimpleNamespace(view=view)
-    visited = []
-    browser = SimpleNamespace(
-        stack=SimpleNamespace(currentWidget=lambda: tab),
-        new_tab=lambda: None,
-        navigate=lambda url, _: (visited.append(url), QtCore.QTimer.singleShot(0, lambda: view.loadFinished.emit(True))),
+    opened = []
+    monkeypatch.setattr(
+        "services.system_browser.open_default_browser",
+        lambda url="": opened.append(url) or url,
     )
-    group = QtWidgets.QTabWidget()
-    workspace = QtWidgets.QWidget()
-    group.addTab(workspace, "ИИ-агент")
-    window = SimpleNamespace(active_tab_widget=group,
-                             _find_special_tab=lambda _: (SimpleNamespace(widget=lambda _: browser), 0),
-                             _set_active_group=lambda _: None)
-    results = []
-    value = run_workbench(window, "browser_search", {"query": "Python documentation"},
-                          lambda data=None, **kwargs: results.append((data, kwargs)))
-    assert value is PENDING
-    QTest.qWait(10)
-    assert visited[0].scheme() == "https"
-    assert results[0][0]["sources"] == sources
-    assert group.currentWidget() is workspace
+    value = run_workbench(None, "browser_search", {"query": "Python documentation"}, lambda *_args, **_kwargs: None)
+    assert value["status"] == "opened"
+    assert opened == ["https://duckduckgo.com/?q=Python+documentation"]
+    assert value["search_url"] == opened[0]
 
 
-def test_agent_browser_navigation_and_async_page_text():
+def test_agent_browser_navigation_uses_the_default_browser(monkeypatch):
     from types import SimpleNamespace
-    from PyQt6.QtTest import QTest
     from widgets.AIAgentPanel import AIAgentPanel
 
-    url = QtCore.QUrl("https://example.test/")
-    calls = []
-
-    def read_page(script, callback):
-        assert "document.body" in script
-        QtCore.QTimer.singleShot(0, lambda: callback("Example page"))
-
-    page = SimpleNamespace(isLoading=lambda: False, runJavaScript=read_page)
-    view = SimpleNamespace(page=lambda: page, url=lambda: url)
-    tab = SimpleNamespace(view=view, showing_web=lambda: True)
-    browser = SimpleNamespace(
-        navigate=lambda target: calls.append(target),
-        stack=SimpleNamespace(currentWidget=lambda: tab),
+    opened = []
+    monkeypatch.setattr(
+        "services.system_browser.open_default_browser",
+        lambda url="": opened.append(url) or url,
     )
-    group = SimpleNamespace(widget=lambda _: browser)
-    window = SimpleNamespace(
-        action_open_browser=lambda: None,
-        _find_special_tab=lambda _: (group, 0),
-    )
-    panel = SimpleNamespace(main_window=window)
-    done, result = threading.Event(), {}
-    AIAgentPanel._on_ui_tool_requested(panel, "browser_navigate", {"url": url.toString()}, done, result)
-    assert done.is_set() and calls == [url]
+    panel = SimpleNamespace(main_window=SimpleNamespace())
+    text = AIAgentPanel._navigate_browser(panel, None, "https://example.test/")
+    assert opened == ["https://example.test/"] and "Windows" in text
     done, result = threading.Event(), {}
     AIAgentPanel._on_ui_tool_requested(panel, "browser_read", {}, done, result)
-    assert not done.is_set()
-    QTest.qWait(10)
-    assert done.is_set() and json.loads(result["value"])["text"] == "Example page"
+    assert done.is_set() and "системного браузера" in result["error"]
 
 
 # ----------------------------------------------------------------------
@@ -368,9 +327,17 @@ def test_provider_registry_covers_requested_services():
         assert spec.base_url, f"{key} needs a base url"
         assert spec.models, f"{key} needs models"
         assert spec.key_url, f"{key} needs a key page"
-    # Claude speaks its own protocol, everything else is OpenAI-compatible.
+    # Claude speaks its own protocol, Gemini stays on the OpenAI shape.
     assert get_provider("anthropic").kind == "anthropic"
     assert get_provider("gemini").kind == "openai"
+    # Cursor Premium: Grok 4.7 on the Grok API, Composer 2.5 on the Cursor API.
+    grok = get_provider("grok")
+    cursor = get_provider("cursor")
+    assert grok.kind == "openai"
+    assert grok.base_url == "https://api.x.ai/v1"
+    assert grok.default_model == "grok-4.7"
+    assert cursor.kind == "cursor"
+    assert cursor.default_model == "composer-2.5"
 
 
 def test_free_models_are_offered():
@@ -608,6 +575,8 @@ def test_ai_service_normalizes_legacy_model_labels():
     from services.ai_service import AIService
 
     assert AIService(config={"ai_provider": "deepseek", "ai_model": "DeepSeek Flash"}).model == "deepseek-flash"
+    assert AIService(config={"ai_provider": "deepseek", "ai_model": "deepseek-chat"}).model == "deepseek-flash"
+    assert AIService(config={"ai_provider": "deepseek", "ai_model": "deepseek-v4-flash-vision-exp"}).model == "deepseek-flash"
     # The Anthropic-format endpoint is declared for Claude-compatible clients.
     assert get_provider("deepseek").anthropic_base_url \
         == "https://api.deepseek.com/anthropic"
@@ -704,6 +673,31 @@ def test_thinking_by_default_providers_need_reasoning_echo():
     tokenator = AIService(config={"ai_provider": "tokenator", "ai_api_key": "sk-tkn-test",
                                   "ai_base_url": "https://api.tokenator.top/v1"})
     assert tokenator.reasoning_required is False
+    off = AIService(config={"ai_provider": "deepseek", "ai_api_key": "sk-test",
+                            "ai_base_url": "https://api.deepseek.com",
+                            "ai_reasoning_effort": "none"})
+    assert off.reasoning_required is False
+    disabled = off._payload([{"role": "user", "content": "hi"}], stream=False)
+    assert disabled["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in disabled
+    high = AIService(config={"ai_provider": "deepseek", "ai_api_key": "sk-test",
+                             "ai_reasoning_effort": "high"})
+    assert high._payload([{"role": "user", "content": "hi"}], stream=False)["reasoning_effort"] == "high"
+    ceiling = AIService(config={"ai_provider": "deepseek", "ai_api_key": "sk-test",
+                                "ai_reasoning_effort": "max"})
+    assert ceiling._payload([{"role": "user", "content": "hi"}], stream=False)["reasoning_effort"] == "max"
+    automatic = AIService(config={"ai_provider": "deepseek", "ai_api_key": "sk-test"})
+    plain = automatic._payload([{"role": "user", "content": "hi"}], stream=False)
+    assert "thinking" not in plain and "reasoning_effort" not in plain
+    picture = {
+        "role": "user",
+        "content": [{"type": "text", "text": "смотри"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,aa"}}],
+    }
+    pro = AIService(config={"ai_provider": "deepseek", "ai_api_key": "sk-test",
+                            "ai_model": "deepseek-v4-pro"})
+    sent = pro._payload([picture], stream=False)["messages"][0]["content"]
+    assert sent[1]["type"] == "text" and "deepseek-flash" in sent[1]["text"]
 
 
 def test_reasoning_content_error_repairs_the_payload_instead_of_disabling_thinking():
@@ -769,6 +763,27 @@ def test_endpoint_building_matches_each_provider_style():
         "https://api.anthropic.com/v1/messages"
     assert url("https://api.deepseek.com/anthropic", "anthropic", "/messages") == \
         "https://api.deepseek.com/anthropic/messages"
+    # Tokenator: the dashboard base already contains /v1, and the Anthropic
+    # root receives exactly one /v1 before /messages.
+    assert url("https://api.tokenator.top/v1", "tokenator", "/chat/completions") == \
+        "https://api.tokenator.top/v1/chat/completions"
+    assert url("https://api.tokenator.top/v1/v1", "tokenator", "/chat/completions") == \
+        "https://api.tokenator.top/v1/chat/completions"
+    assert url("https://api.tokenator.top/anthropic", "tokenator-claude", "/messages") == \
+        "https://api.tokenator.top/anthropic/v1/messages"
+
+
+def test_tokenator_balance_uses_the_documented_path():
+    from services.tokenator_api import balance_url, format_balance
+    assert balance_url("https://api.tokenator.top/v1") == "https://api.tokenator.top/v1/tokens"
+    assert balance_url("https://api.tokenator.top/anthropic") == \
+        "https://api.tokenator.top/anthropic/v1/tokens"
+    text = format_balance({
+        "limit": 1000000, "used": 240000, "remaining": 760000,
+        "free_models": [{"model": "free-grok-4.6", "tokens_remaining": 418000,
+                         "resets_at": "2026-08-19T00:00:00Z"}],
+    })
+    assert "760000" in text and "free-grok-4.6" in text
 
 
 def test_chat_messages_are_telegram_bubbles():
@@ -1502,14 +1517,18 @@ def test_panel_reasoning_chip_reflects_setting():
         sm.settings["ai_reasoning_effort"] = previous
 
 
-def test_chat_sessions_are_persisted_and_new_chat_keeps_previous_history():
+def test_chat_sessions_are_persisted_and_new_chat_keeps_previous_history(monkeypatch):
     """Starting a new chat keeps older project sessions available."""
     import tempfile
     from pathlib import Path as _Path
+    from core.ai_store import chat_file
     from services.ai_service import AIMessage
     from widgets.AIAgentPanel import AIAgentPanel
 
     project = _Path(tempfile.mkdtemp(prefix="pyscribe_session_"))
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: project / "install")
+    from utils.settings_manager import init_settings_manager
+    init_settings_manager(str(project / "settings.json"))
 
     class _Project:
         root_path = str(project)
@@ -1523,8 +1542,10 @@ def test_chat_sessions_are_persisted_and_new_chat_keeps_previous_history():
         panel._history = [AIMessage("user", "привет"), AIMessage("assistant", "ответ")]
         panel._record_session_stats({"input_tokens": 30, "output_tokens": 12})
         panel.save_chat_session()
-        saved = project / ".codelane" / "ai_chat.json"
+        saved = chat_file(str(project))
         assert saved.is_file(), "session file must be written"
+        assert "install" in saved.parts and saved.parent.name == "ai_chats"
+        assert not (project / ".codelane" / "ai_chat.json").exists()
         panel._history = []
         assert panel.load_chat_session() == 2
         assert [m.role for m in panel._history] == ["user", "assistant"]
@@ -1571,6 +1592,110 @@ def test_agent_stats_footer_updates_and_resets():
         panel.deleteLater()
 
 
+def test_stop_button_stops_a_running_team_request(monkeypatch, tmp_path):
+    """The composer Stop control is the way to cancel the request in the chat."""
+    from utils.settings_manager import init_settings_manager
+    from widgets.AIAgentPanel import AIAgentPanel
+
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: tmp_path / "install")
+    init_settings_manager(str(tmp_path / "settings.json"))
+    panel = AIAgentPanel(None)
+    panel.resize(420, 640)
+    panel.show()
+    try:
+        assert not panel.stop_btn.isVisible()
+        assert panel.send_btn.isVisible()
+        panel._set_stop_available(True)
+        assert panel.stop_btn.isVisible()
+        assert not panel.send_btn.isVisible()
+
+        class _Cancel:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def set(self):
+                self.stopped = True
+
+        class _Team:
+            def __init__(self):
+                self.busy = True
+                self._cancel = _Cancel()
+                self._applying = None
+                self.stopped = False
+
+            def stop(self):
+                self.stopped = True
+                self._cancel.set()
+
+        team = _Team()
+        monkeypatch.setattr(panel, "_agent_team_tab", lambda: team)
+        panel.stop_request()
+        assert team.stopped
+        panel._set_stop_available(False)
+        assert not panel.stop_btn.isVisible()
+        assert panel.send_btn.isVisible()
+    finally:
+        panel.deleteLater()
+
+
+def test_activity_line_stays_under_the_current_request(monkeypatch, tmp_path):
+    """Reasoning and progress follow the request they belong to."""
+    from utils.settings_manager import init_settings_manager
+    from widgets.AIAgentPanel import AIAgentPanel
+
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: tmp_path / "install")
+    init_settings_manager(str(tmp_path / "settings.json"))
+    panel = AIAgentPanel(None)
+    try:
+        panel._clear_welcome()
+        panel._show_activity("Запускаю задачу…")
+        panel._append_user("исправь вход")
+        panel._show_activity("Проверяю изменения")
+
+        def widgets():
+            found = []
+            for index in range(panel.messages.count()):
+                item = panel.messages.itemAt(index)
+                widget = item.widget() if item is not None else None
+                if widget is not None:
+                    found.append(widget)
+            return found
+
+        rows = widgets()
+        user_index = next(index for index, widget in enumerate(rows)
+                          if getattr(widget, "_side", None) == "out")
+        activity_index = rows.index(panel._activity_label)
+        assert activity_index == user_index + 1
+        assert "Проверяю изменения" in panel.transcript_text()
+    finally:
+        panel.deleteLater()
+
+
+def test_request_indicator_shows_until_the_answer_lands(monkeypatch, tmp_path):
+    """The chat shows a live line for the whole request, then drops it."""
+    from utils.settings_manager import init_settings_manager
+    from widgets.AIAgentPanel import AIAgentPanel
+
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: tmp_path / "install")
+    init_settings_manager(str(tmp_path / "settings.json"))
+    panel = AIAgentPanel(None)
+    try:
+        panel._clear_welcome()
+        panel._show_activity("Запрос выполняется")
+        assert "Запрос выполняется" in panel.transcript_text()
+        assert panel._activity_timer.isActive()
+        panel._on_finished("вопрос", "Готово.")
+        text = panel.transcript_text()
+        assert "Запрос выполняется" not in text
+        assert "Готово." in text
+        assert not panel._activity_timer.isActive()
+    finally:
+        panel.deleteLater()
+
+
 def test_tool_activity_line_is_transient():
     """Tool calls appear while running and vanish when the answer lands."""
     from widgets.AIAgentPanel import AIAgentPanel
@@ -1595,10 +1720,12 @@ def test_tool_activity_line_is_transient():
         panel.deleteLater()
 
 
-def test_ai_panel_uses_one_row_header_and_readable_composer():
+def test_ai_panel_uses_one_row_header_and_readable_composer(tmp_path):
     """Header chips share the title row; the input fits a wrapped placeholder."""
+    from utils.settings_manager import init_settings_manager
     from widgets.AIAgentPanel import AIAgentPanel
 
+    init_settings_manager(str(tmp_path / "settings.json"))
     panel = AIAgentPanel(None)
     try:
         header = panel.findChild(QtWidgets.QFrame, "aiHeader")
@@ -1606,8 +1733,9 @@ def test_ai_panel_uses_one_row_header_and_readable_composer():
         assert header.height() <= 60, header.height()
         for widget in (panel.reasoning_btn, panel.access_button, panel.more_btn):
             assert widget.parent() is header, "chips must live on the title row"
-        assert panel.input._min_height >= 56, panel.input._min_height
-        assert panel.input._max_height >= 200
+        assert panel.input._min_height == 39, panel.input._min_height
+        assert panel.input._max_height == 147
+        assert panel.input.height() == 39, panel.input.height()
     finally:
         panel.deleteLater()
 
@@ -1621,14 +1749,20 @@ def test_ai_panel_typography_scale_matches_chat(monkeypatch):
     from widgets.ChatMessage import chat_body_font, chat_code_font_px, chat_editor_font, chat_font_px
     import widgets.TerminalWidget as terminal_module
 
-    settings = {"editor_font": "Consolas", "editor_font_size": 15,
-                "terminal_font_size": 9, "ui_font_size": 14}
+    settings = {
+        "editor_font": "Consolas",
+        "editor_font_size": 15,
+        "ui_font": "Segoe UI",
+        "ui_font_size": 14,
+    }
     monkeypatch.setattr(settings_manager, "get_settings_manager", lambda: SimpleNamespace(get_setting=settings.get))
     monkeypatch.setattr(terminal_module, "get_settings_manager", settings_manager.get_settings_manager)
     terminal = terminal_module.InteractiveTerminalEdit(None)
     terminal.apply_terminal_settings()
-    assert terminal.document().defaultFont().family() == chat_editor_font().family() == "Consolas"
-    assert terminal.document().defaultFont().pointSize() == chat_editor_font().pointSize() == scale_px(15)
+    assert terminal.document().defaultFont().family() == "Segoe UI"
+    assert chat_editor_font().family() == "Consolas"
+    assert terminal.document().defaultFont().pointSize() == scale_px(14)
+    assert chat_editor_font().pointSize() == scale_px(15)
     assert chat_body_font().family() == QtWidgets.QApplication.font().family()
     assert chat_font_px() == scale_px(15)
     assert chat_code_font_px() == max(11, chat_font_px() - 1)

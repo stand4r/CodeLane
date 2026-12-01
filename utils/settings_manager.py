@@ -1,12 +1,8 @@
-"""PyScribe utils/settings_manager.py: application module and reusable component."""
-# utils/programs/settings_manager.py
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict
 
 BUILTIN_EXTENSIONS = {
-    "browser": ("Браузер", "Веб-вкладки, профили и поиск."),
     "todo": ("To Do", "Список задач проекта и личные задачи."),
     "ai": ("ИИ-агент", "Чат с моделью и действия в редакторе."),
     "git": ("Git", "Управление версиями и репозиториями."),
@@ -16,23 +12,21 @@ BUILTIN_EXTENSIONS = {
 
 DEFAULT_SETTINGS = {
     **{f"extension_{key}": True for key in BUILTIN_EXTENSIONS},
-    "browser_search_engine": "duckduckgo",
-    "browser_default_profile": "standard",
     "theme": "midnight",
     "accent_color": "#5EA6FF",
     "app_background": "#0F141A",
-    "editor_background": "#121923",
+    "editor_background": "#181F28",
     "sidebar_background": "#0F141A",
-    "panel_background": "#0D1218",
+    "panel_background": "#121923",
     "input_background": "#1A2430",
-    "hover_background": "#202C39",
-    "active_background": "#263447",
-    "selection_background": "#234B78",
-    "border_color": "#25303C",
+    "hover_background": "#212C3A",
+    "active_background": "#293748",
+    "selection_background": "#243B5C",
+    "border_color": "#2A3542",
     "text_primary": "#E3ECF7",
     "text_secondary": "#9DAEC1",
-    "editor_font": "Cascadia Code",
-    "editor_font_size": 13,
+    "editor_font": "Segoe UI",
+    "editor_font_size": 14,
     # Empty = auto: the best installed interface face is picked at startup
     # (see app/styling.py: resolve_ui_font).
     "ui_font": "",
@@ -46,6 +40,7 @@ DEFAULT_SETTINGS = {
     "ai_model": "deepseek-flash",
     "ai_api_key": "",
     "ai_profiles": [],
+    "ai_custom_providers": [],
     "ai_active_profile": "",
     # Verify HTTPS certificates. Turning this off is unsafe; a corporate
     # proxy/antivirus certificate is better pointed at with ai_tls_ca_bundle.
@@ -77,7 +72,6 @@ DEFAULT_SETTINGS = {
     # JSON list of MCP servers (see services/mcp_client.py).
     "ai_mcp_servers": "",
     "ai_mcp_enabled": True,
-    "ai_voice_reply": False,
     # Updates from GitHub releases (services/updater.py).
     "update_auto_check": True,
     "update_last_check": "",
@@ -118,8 +112,9 @@ DEFAULT_SETTINGS = {
 
 
 class SettingsManager:
-    def __init__(self, config_path: str):
+    def __init__(self, config_path: str, agent_path: str | None = None):
         self.config_path = Path(config_path)
+        self.agent_path = Path(agent_path) if agent_path else None
         self.settings = {}
         self.load_settings()
     
@@ -136,12 +131,24 @@ class SettingsManager:
                 self.settings = dict(DEFAULT_SETTINGS)
         else:
             self.settings = dict(DEFAULT_SETTINGS)
+        # Agent keys and providers live next to the program. That file wins
+        # over a copy left in the user profile from an older install.
+        if self.agent_path is not None:
+            from core.ai_store import read_agent_file, write_agent_file
+            stored = read_agent_file(self.agent_path)
+            if stored:
+                self.settings.update(stored)
+            else:
+                write_agent_file(self.settings, self.agent_path)
         # The JSON file is the source of truth at startup. Missing keys are
         # filled in memory; persistence happens only when settings are changed.
     
     def save_settings(self):
         """Сохранить настройки в файл"""
         try:
+            if self.agent_path is not None:
+                from core.ai_store import write_agent_file
+                write_agent_file(self.settings, self.agent_path)
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.config_path, 'w', encoding='utf-8') as f:
                 json.dump(self.settings, f, indent=4, ensure_ascii=False)
@@ -210,9 +217,9 @@ class SettingsManager:
 # Глобальный экземпляр менеджера настроек
 _settings_manager = None
 
-def init_settings_manager(config_path: str):
+def init_settings_manager(config_path: str, agent_path: str | None = None):
     global _settings_manager
-    _settings_manager = SettingsManager(config_path)
+    _settings_manager = SettingsManager(config_path, agent_path=agent_path)
 
 def get_settings_manager() -> SettingsManager:
     global _settings_manager

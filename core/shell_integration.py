@@ -1,4 +1,7 @@
-"""Windows Explorer integration: "Открыть с помощью" and a context menu entry.
+"""File-manager integration: "Открыть с помощью" and a context menu entry.
+
+On Windows the entries live in HKCU. On Linux ``register`` writes the XDG
+desktop file, icon, KDE service menu and Nautilus script instead.
 
 Everything is registered under ``HKCU\\Software\\Classes`` — per-user, no
 administrator rights, easy to remove:
@@ -18,7 +21,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 from core.app_version import app_root
 
@@ -152,8 +155,73 @@ def _winreg():
     return winreg
 
 
+def ui_copy() -> dict:
+    """Strings for the integration dialog and the settings page."""
+    if os.name != "nt":
+        return {
+            "dialog_title": "Интеграция с рабочим столом",
+            "dialog_heading": "Открывать файлы и папки в CodeLane",
+            "dialog_description": (
+                "CodeLane появится в меню приложений, в списке «Открыть с помощью» "
+                "и в контекстном меню файлового менеджера (Nautilus и KDE). "
+                "Записи создаются только для текущего пользователя и не требуют прав администратора."
+            ),
+            "dialog_checkbox": "Добавить CodeLane в меню приложений и файлового менеджера",
+            "dialog_hint": (
+                "Файлы открываются в редакторе, папки — как проект.\n"
+                "Если CodeLane уже запущен, новый файл откроется в текущем окне."
+            ),
+            "status_on": "Интеграция включена.",
+            "status_off": "Интеграция выключена.",
+            "added": "Готово: CodeLane добавлен в меню рабочего стола.",
+            "removed": "Записи удалены.",
+            "add_failed": "Не удалось добавить записи:",
+            "remove_failed": "Не удалось удалить записи:",
+            "settings_title": "Файловый менеджер",
+            "settings_checkbox": "Пункт «Открыть в CodeLane» в файловом менеджере",
+            "settings_hint": (
+                "CodeLane также появится в списке приложений и в окне «Открыть с помощью». "
+                "Файлы открываются в редакторе, папки — как проект. Записи создаются "
+                "только для текущего пользователя и не требуют прав администратора."
+            ),
+            "settings_added": "Готово: CodeLane добавлен в меню файлов.",
+        }
+    return {
+        "dialog_title": "Интеграция с проводником Windows",
+        "dialog_heading": "Открывать файлы и папки в CodeLane",
+        "dialog_description": (
+            "CodeLane добавит в меню проводника пункт «Открыть в CodeLane» для "
+            "файлов и папок, а также появится в системном окне «Открыть с "
+            "помощью». Записи создаются только для текущего пользователя "
+            "(HKEY_CURRENT_USER) и не требуют прав администратора."
+        ),
+        "dialog_checkbox": "Добавить CodeLane в контекстное меню и «Открыть с помощью»",
+        "dialog_hint": (
+            "Файлы открываются в редакторе, папки — как проект.\n"
+            "Если CodeLane уже запущен, новый файл откроется в текущем окне."
+        ),
+        "status_on": "Интеграция включена.",
+        "status_off": "Интеграция выключена.",
+        "added": "Готово: CodeLane добавлен в меню проводника.",
+        "removed": "Записи удалены.",
+        "add_failed": "Не удалось добавить записи:",
+        "remove_failed": "Не удалось удалить записи:",
+        "settings_title": "Проводник Windows",
+        "settings_checkbox": "Пункт «Открыть в CodeLane» в проводнике",
+        "settings_hint": (
+            "CodeLane также появится в системном окне «Открыть с помощью». "
+            "Файлы открываются в редакторе, папки — как проект. Записи создаются "
+            "только для текущего пользователя и не требуют прав администратора."
+        ),
+        "settings_added": "Готово: CodeLane добавлен в меню проводника.",
+    }
+
+
 def is_registered() -> bool:
-    """True when the Explorer integration is present for the current user."""
+    """True when the file-manager integration is present for the current user."""
+    if os.name != "nt":
+        from core.linux_desktop import is_registered as linux_registered
+        return linux_registered()
     winreg = _winreg()
     if winreg is None:
         return False
@@ -168,7 +236,10 @@ def is_registered() -> bool:
 
 
 def register() -> Tuple[bool, List[str]]:
-    """Create all per-user registry entries. Returns ``(ok, errors)``."""
+    """Create the per-user file-manager entries. Returns ``(ok, errors)``."""
+    if os.name != "nt":
+        from core.linux_desktop import register as linux_register
+        return linux_register()
     winreg = _winreg()
     if winreg is None:
         return False, ["Интеграция с проводником доступна только в Windows."]
@@ -219,6 +290,9 @@ def _delete_tree(winreg, root, subkey: str) -> None:
 
 def unregister() -> Tuple[bool, List[str]]:
     """Remove every entry created by :func:`register`."""
+    if os.name != "nt":
+        from core.linux_desktop import unregister as linux_unregister
+        return linux_unregister()
     winreg = _winreg()
     if winreg is None:
         return False, ["Интеграция с проводником доступна только в Windows."]

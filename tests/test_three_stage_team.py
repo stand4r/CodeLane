@@ -301,7 +301,7 @@ def test_three_stages_continue_beyond_legacy_budget(tmp_path, monkeypatch):
                "usage": {"prompt_tokens": 20000, "completion_tokens": 400, "total_tokens": 20400}}
 
     monkeypatch.setattr(AIService, "_stream_json_once", stream)
-    service = AIService({"ai_provider": "ollama", "ai_team_strategy": "three_stage",
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local", "ai_team_strategy": "three_stage",
                          "ai_team_token_budget": 4_000})
     result = run_team(service, LocalToolbox(str(tmp_path)), "task", lambda *_: None, lambda: False)
     assert result.complete, result.answer
@@ -321,7 +321,7 @@ def test_truncated_commands_are_not_executed_or_retried(tmp_path, monkeypatch):
         yield {"choices": [{"delta": {"tool_calls": [call]}, "finish_reason": reason}]}
 
     monkeypatch.setattr(AIService, "_stream_json_once", stream)
-    service = AIService({"ai_provider": "ollama", "ai_team_strategy": "three_stage"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local", "ai_team_strategy": "three_stage"})
     result = run_team(service, LocalToolbox(str(tmp_path)), "task", lambda *_: None, lambda: False)
     assert not result.complete and not (tmp_path / "partial.txt").exists()
     assert result.optimization["stage_count"] == 2
@@ -363,7 +363,7 @@ def test_large_read_reaches_model_as_preview_with_lossless_cross_stage_lookup(tm
                "usage": {"total_tokens": 500}}
 
     monkeypatch.setattr(AIService, "_stream_json_once", stream)
-    service = AIService({"ai_provider": "ollama", "ai_team_strategy": "three_stage"})
+    service = AIService({"ai_provider": "custom", "ai_base_url": "http://127.0.0.1:9/v1", "ai_model": "local", "ai_team_strategy": "three_stage"})
     result = run_team(service, LocalToolbox(str(tmp_path)), "task", lambda *_: None, lambda: False)
     assert result.complete, result.answer
     assert len(calls) == 6

@@ -1,4 +1,3 @@
-"""PyScribe extensions/api.py: application module and reusable component."""
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Any

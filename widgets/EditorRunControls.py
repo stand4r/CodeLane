@@ -3,7 +3,7 @@ from pathlib import Path
 from PyQt6 import QtWidgets
 
 from core.assembly import EXTENSIONS as ASSEMBLY_EXTENSIONS
-from design.icons import set_line_icon
+from widgets.editor_tab_chrome import refresh_editor_group_chrome
 
 
 RUNNABLE_SUFFIXES = ASSEMBLY_EXTENSIONS | {
@@ -46,16 +46,10 @@ class EditorRunControls(QtWidgets.QWidget):
         self.analyze_action = menu.addAction("Запуск и анализ", self._run_and_analyze)
         menu.aboutToShow.connect(self.refresh)
         self.dropdown.setMenu(menu)
-        self.on_ui_scale_changed()
         self.refresh()
 
     def on_ui_scale_changed(self, scale=None):
-        from app.ui_scale import scale_px
-
-        self.play.setFixedSize(scale_px(29), scale_px(29))
-        self.dropdown.setFixedSize(scale_px(20), scale_px(29))
-        set_line_icon(self.play, "play", scale_px(18))
-        set_line_icon(self.dropdown, "chevron-down", scale_px(13))
+        refresh_editor_group_chrome(self.group, scale)
 
     def _file_path(self):
         tab = self.group.currentWidget()

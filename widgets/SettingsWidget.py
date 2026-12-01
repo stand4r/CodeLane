@@ -1,6 +1,6 @@
-"""CodeLane widgets/SettingsWidget.py: application module and reusable component."""
 from core.activity_log import record_action
 from design.icons import set_line_icon
+import os
 from PyQt6 import QtWidgets, QtCore, QtGui
 from utils.settings_manager import get_settings_manager
 
@@ -8,7 +8,7 @@ from utils.settings_manager import get_settings_manager
 from utils.settings_manager import DEFAULT_SETTINGS
 from design.themes import THEMES, THEME_NAMES
 from services.ai_providers import PROVIDERS, get_provider, provider_choices
-from services.ai_service import REASONING_HINTS, REASONING_LABELS, TEACH_STRICTNESS_HINTS
+from services.ai_service import REASONING_EFFORTS, REASONING_HINTS, REASONING_LABELS, TEACH_STRICTNESS_HINTS
 from services.background import run_async
 
 DEFAULTS = DEFAULT_SETTINGS
@@ -61,6 +61,9 @@ class SettingsWidget(QtWidgets.QWidget):
     """
     def __init__(self, settings=None, pathSettings=None, parent=None):
         super().__init__(parent)
+        # A plain QWidget ignores a stylesheet background unless this is set,
+        # so the title and the margins showed the window colour instead of the tab.
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         self.path_settings = pathSettings
         self.settings_manager = get_settings_manager()
         self.main_window = parent
@@ -95,7 +98,7 @@ class SettingsWidget(QtWidgets.QWidget):
         self._navigation = QtWidgets.QListWidget()
         self._navigation.setObjectName("settingsNavigation")
         self._navigation.setAccessibleName("Разделы настроек")
-        self._navigation.setFixedWidth(188)
+        self._navigation.setFixedWidth(204)
         self._navigation.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body.addWidget(self._navigation)
         self._pages = QtWidgets.QStackedWidget()
@@ -114,11 +117,13 @@ class SettingsWidget(QtWidgets.QWidget):
             )),
             ("Инструменты", (
                 ("ИИ-агент", "Подключение модели, ответы и разрешения.", self._ai_page),
-                ("Браузер", "Поисковик, профили и User-Agent.", self._browser_page),
                 ("Расширения", "Дополнительные инструменты CodeLane.", self._extensions_page),
             )),
             ("Приложение", (
-                ("Система", "Версия, обновления и интеграция с Windows.", self._system_page),
+                ("Система",
+                 "Версия, обновления и интеграция с проводником." if os.name == "nt"
+                 else "Версия, обновления и интеграция с рабочим столом.",
+                 self._system_page),
             )),
         )
         self._nav_items = []
@@ -164,6 +169,7 @@ class SettingsWidget(QtWidgets.QWidget):
         scroll.setObjectName("settingsPageScroll")
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
+        scroll.viewport().setObjectName("settingsSurface")
         content = QtWidgets.QWidget()
         content.setObjectName("settingsPageContent")
         layout = QtWidgets.QVBoxLayout(content)
@@ -212,6 +218,7 @@ class SettingsWidget(QtWidgets.QWidget):
 
     def _page(self):
         page = QtWidgets.QWidget()
+        page.setObjectName("settingsSurface")
         layout = QtWidgets.QFormLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(9)
@@ -240,7 +247,9 @@ class SettingsWidget(QtWidgets.QWidget):
         return w
 
     def _color(self, key):
-        row = QtWidgets.QWidget(); lay = QtWidgets.QHBoxLayout(row); lay.setContentsMargins(0,0,0,0)
+        row = QtWidgets.QWidget()
+        row.setObjectName("settingsSurface")
+        lay = QtWidgets.QHBoxLayout(row); lay.setContentsMargins(0,0,0,0)
         edit = QtWidgets.QLineEdit(str(self._value(key)))
         pick = QtWidgets.QPushButton('Выбрать')
         pick.setFixedWidth(82)
@@ -318,6 +327,7 @@ class SettingsWidget(QtWidgets.QWidget):
         """Edit the pending interface scale."""
         from app.ui_scale import normalize_scale
         row = QtWidgets.QWidget()
+        row.setObjectName("settingsSurface")
         lay = QtWidgets.QVBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
@@ -352,7 +362,21 @@ class SettingsWidget(QtWidgets.QWidget):
 
     def _editor_page(self):
         page, l = self._page()
-        l.addRow('Шрифт редактора', self._combo('editor_font', ['Cascadia Code','Consolas','JetBrains Mono','Courier New']))
+        from app.styling import editor_font_families
+        families = editor_font_families()
+        current = str(self._value('editor_font') or '')
+        if current and current not in families:
+            families.insert(0, current)
+        font_combo = QtWidgets.QComboBox()
+        for name in families:
+            label = f"{name}  ·  как в VS Code" if name == "Segoe UI" else name
+            font_combo.addItem(label, name)
+        font_combo.setCurrentIndex(max(0, font_combo.findData(current)))
+        font_combo.setToolTip(
+            'Шрифты, установленные в системе. Segoe UI — обычный шрифт, как в VS Code.')
+        self.controls['editor_font'] = font_combo
+        font_combo.currentTextChanged.connect(self._live_apply)
+        l.addRow('Шрифт редактора', font_combo)
         l.addRow('Размер редактора', self._spin('editor_font_size', 9, 24))
         l.addRow('', self._check('show_line_numbers','Показывать номера строк'))
         l.addRow('', self._check('syntax_highlighting','Подсветка синтаксиса'))
@@ -516,6 +540,7 @@ class SettingsWidget(QtWidgets.QWidget):
         from services.updater import GITHUB_REPO
 
         page = QtWidgets.QWidget()
+        page.setObjectName("settingsSurface")
         layout = QtWidgets.QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
@@ -545,23 +570,20 @@ class SettingsWidget(QtWidgets.QWidget):
         line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
         layout.addWidget(line)
 
-        explorer_title = QtWidgets.QLabel('Проводник Windows')
+        copy = shell_integration.ui_copy()
+        self._shell_copy = copy
+        explorer_title = QtWidgets.QLabel(copy['settings_title'])
         explorer_title.setObjectName('settingsSectionTitle')
         layout.addWidget(explorer_title)
-        self._shell_box = QtWidgets.QCheckBox(
-            'Пункт «Открыть в CodeLane» в проводнике')
+        self._shell_box = QtWidgets.QCheckBox(copy['settings_checkbox'])
         self._shell_box.setChecked(shell_integration.is_registered())
         self._shell_box.toggled.connect(self._toggle_shell_integration)
         layout.addWidget(self._shell_box)
         self._shell_status = QtWidgets.QLabel(
-            'Интеграция включена.' if shell_integration.is_registered()
-            else 'Интеграция выключена.')
+            copy['status_on'] if shell_integration.is_registered() else copy['status_off'])
         self._shell_status.setObjectName('settingsHint')
         layout.addWidget(self._shell_status)
-        explorer_hint = QtWidgets.QLabel(
-            'CodeLane также появится в системном окне «Открыть с помощью». '
-            'Файлы открываются в редакторе, папки — как проект. Записи создаются '
-            'только для текущего пользователя и не требуют прав администратора.')
+        explorer_hint = QtWidgets.QLabel(copy['settings_hint'])
         explorer_hint.setWordWrap(True)
         explorer_hint.setObjectName('settingsHint')
         layout.addWidget(explorer_hint)
@@ -573,13 +595,13 @@ class SettingsWidget(QtWidgets.QWidget):
         if checked:
             ok, errors = shell_integration.register()
             self._shell_status.setText(
-                'Готово: CodeLane добавлен в меню проводника.' if ok
-                else 'Не удалось добавить записи: ' + '; '.join(errors[:2]))
+                self._shell_copy['settings_added'] if ok
+                else self._shell_copy['add_failed'] + ' ' + '; '.join(errors[:2]))
         else:
             ok, errors = shell_integration.unregister()
             self._shell_status.setText(
-                'Записи удалены.' if ok
-                else 'Не удалось удалить записи: ' + '; '.join(errors[:2]))
+                self._shell_copy['removed'] if ok
+                else self._shell_copy['remove_failed'] + ' ' + '; '.join(errors[:2]))
         if not ok:
             self._shell_box.blockSignals(True)
             self._shell_box.setChecked(not checked)
@@ -591,179 +613,19 @@ class SettingsWidget(QtWidgets.QWidget):
         # cascade of unrelated persistence changes.
         return
 
-    def _browser_page(self):
-        from services.browser_settings import BUILTIN_PROFILE_IDS, SEARCH_ENGINES, default_profile, profiles
-
-        page, form = self._page()
-        engine = QtWidgets.QComboBox()
-        for key, (label, _, _) in SEARCH_ENGINES.items():
-            engine.addItem(label, key)
-        engine.setCurrentIndex(max(0, engine.findData(self._value("browser_search_engine"))))
-        self.controls["browser_search_engine"] = engine
-        self._section(form, "Поиск")
-        form.addRow("Основной поиск", engine)
-
-        default = QtWidgets.QComboBox()
-        self.controls["browser_default_profile"] = default
-        self._section(form, "Профили")
-        form.addRow("Профиль по умолчанию", default)
-        hint = QtWidgets.QLabel(
-            "Приватные профили хранят данные сайтов только в памяти. Постоянные профили "
-            "сохраняют cookies и данные сайтов отдельно друг от друга. "
-            "Выбор поиска и профиля по умолчанию вступит в силу после «Применить»."
-        )
-        hint.setObjectName("settingsHint")
-        hint.setWordWrap(True)
-        form.addRow(hint)
-
-        profile_list = QtWidgets.QListWidget()
-        profile_list.setMinimumHeight(120)
-        form.addRow(profile_list)
-        actions = QtWidgets.QHBoxLayout()
-        add = QtWidgets.QPushButton("Добавить")
-        edit = QtWidgets.QPushButton("Изменить")
-        remove = QtWidgets.QPushButton("Убрать из списка")
-        remove.setToolTip("Убрать профиль из меню, сохранив его локальные данные")
-        for button in (add, edit, remove):
-            actions.addWidget(button)
-        actions.addStretch(1)
-        form.addRow(actions)
-
-        def refresh():
-            with QtCore.QSignalBlocker(default):
-                default.clear()
-                profile_list.clear()
-                for profile in profiles():
-                    default.addItem(profile["name"], profile["id"])
-                    if profile["id"] not in BUILTIN_PROFILE_IDS:
-                        mode = "постоянный" if profile["persistent"] else "приватный"
-                        item = QtWidgets.QListWidgetItem(f'{profile["name"]} · {mode}')
-                        item.setData(QtCore.Qt.ItemDataRole.UserRole, profile["id"])
-                        profile_list.addItem(item)
-                default.setCurrentIndex(default.findData(default_profile()["id"]))
-            edit.setEnabled(False)
-            remove.setEnabled(False)
-
-        def selected():
-            item = profile_list.currentItem()
-            key = item.data(QtCore.Qt.ItemDataRole.UserRole) if item else None
-            return next((profile for profile in profiles() if profile["id"] == key), None)
-
-        def change(profile=None):
-            updated = self._edit_browser_profile(profile)
-            if updated is None:
-                return
-            entries = [entry for entry in profiles()
-                       if entry["id"] not in BUILTIN_PROFILE_IDS and entry["id"] != updated["id"]]
-            if len(entries) >= 40:
-                QtWidgets.QMessageBox.information(self, "Браузер", "Доступно до 40 профилей.")
-                return
-            entries.append(updated)
-            self._save_browser_profiles(entries)
-            refresh()
-
-        def delete():
-            profile = selected()
-            if profile is not None:
-                self._save_browser_profiles([entry for entry in profiles()
-                                             if entry["id"] not in BUILTIN_PROFILE_IDS and entry["id"] != profile["id"]])
-                refresh()
-
-        profile_list.currentItemChanged.connect(
-            lambda item, _previous: (edit.setEnabled(item is not None), remove.setEnabled(item is not None))
-        )
-        add.clicked.connect(lambda: change())
-        edit.clicked.connect(lambda: change(selected()) if selected() else None)
-        remove.clicked.connect(delete)
-        refresh()
-        engine.currentIndexChanged.connect(self._live_apply)
-        default.currentIndexChanged.connect(self._live_apply)
-        return page
-
-    def _save_browser_profiles(self, entries):
-        from services.browser_settings import BUILTIN_PROFILE_IDS
-
-        manager = self.settings_manager
-        previous = manager.get_setting("browser_profiles", [])
-        previous_default = manager.get_setting("browser_default_profile", "standard")
-        manager.settings["browser_profiles"] = entries
-        if previous_default not in BUILTIN_PROFILE_IDS and not any(entry["id"] == previous_default for entry in entries):
-            manager.settings["browser_default_profile"] = "standard"
-        if not manager.save_settings():
-            manager.settings["browser_profiles"] = previous
-            manager.settings["browser_default_profile"] = previous_default
-            QtWidgets.QMessageBox.warning(self, "Браузер", "Не удалось сохранить профили.")
-
-    def _edit_browser_profile(self, profile):
-        from uuid import uuid4
-        from services.browser_settings import UA_MODES, valid_agent
-
-        profile = profile or {}
-        dialog = QtWidgets.QDialog(self)
-        dialog.setWindowTitle("Профиль браузера")
-        form = QtWidgets.QFormLayout(dialog)
-        name = QtWidgets.QLineEdit(profile.get("name", ""))
-        name.setMaxLength(48)
-        form.addRow("Название", name)
-        persistent = QtWidgets.QCheckBox("Хранить данные сайтов и сеансы на диске")
-        persistent.setChecked(profile.get("persistent", False))
-        form.addRow("Режим профиля", persistent)
-        mode = QtWidgets.QComboBox()
-        for key, label in UA_MODES.items():
-            mode.addItem(label, key)
-        mode.setCurrentIndex(mode.findData(profile.get("ua_mode", "native")))
-        form.addRow("User-Agent", mode)
-        agent = QtWidgets.QLineEdit(profile.get("ua", ""))
-        agent.setMaxLength(512)
-        agent.setEnabled(mode.currentData() == "custom")
-        mode.currentIndexChanged.connect(lambda _: agent.setEnabled(mode.currentData() == "custom"))
-        form.addRow("Свой User-Agent", agent)
-        hint = QtWidgets.QLabel("User-Agent меняет строку, которую браузер сообщает сайтам.")
-        hint.setWordWrap(True)
-        hint.setObjectName("settingsHint")
-        form.addRow(hint)
-        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save).setText("Сохранить")
-        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("Отмена")
-        form.addRow(buttons)
-
-        def accept():
-            if not name.text().strip():
-                hint.setText("Укажите название профиля.")
-            elif mode.currentData() == "custom" and (not agent.text().strip() or not valid_agent(agent.text())):
-                hint.setText("Укажите User-Agent из печатных символов ASCII.")
-            else:
-                dialog.accept()
-
-        buttons.accepted.connect(accept)
-        buttons.rejected.connect(dialog.reject)
-        dialog.resize(480, 0)
-        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            dialog.deleteLater()
-            return None
-        result = {
-            "id": profile.get("id") or uuid4().hex,
-            "name": name.text().strip(),
-            "persistent": persistent.isChecked(),
-            "ua_mode": mode.currentData(),
-            "ua": agent.text().strip() if mode.currentData() == "custom" else "",
-        }
-        dialog.deleteLater()
-        return result
-
     def _ai_page(self):
         """AI assistant configuration (OpenAI-compatible chat completions API)."""
         page = QtWidgets.QWidget()
+        page.setObjectName("settingsSurface")
         layout = QtWidgets.QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
         intro = QtWidgets.QLabel(
-            'ИИ-агент CodeLane работает через API чат-моделей (OpenAI-совместимый '
-            'формат). Поддерживаются DeepSeek, OpenAI, OpenRouter, Tokenator '
-            '(партнёрский агрегатор: один ключ на ~80 моделей, из России без VPN), '
-            'локальные серверы (LM Studio, Ollama) и любые другие совместимые '
-            'провайдеры.'
+            'ИИ-агент CodeLane работает через API чат-моделей. Поддерживаются '
+            'DeepSeek, OpenAI, OpenRouter, Tokenator (один ключ на каталог моделей, '
+            'из России без VPN), Grok API (Grok 4.7, текст и фото), Cursor API '
+            '(Composer 2.5, текст и до пяти фото) и свой OpenAI-совместимый сервер.'
         )
         intro.setWordWrap(True)
         intro.setObjectName('settingsHint')
@@ -779,17 +641,28 @@ class SettingsWidget(QtWidgets.QWidget):
         self.controls['ai_enabled'] = enabled
         form.addRow('', enabled)
 
+        stored_custom = self.settings_manager.get_setting("ai_custom_providers", [])
+        self._ai_custom_providers = [
+            item for item in stored_custom if isinstance(item, dict) and item.get("id")
+        ] if isinstance(stored_custom, list) else []
+
         provider = QtWidgets.QComboBox()
-        # Provider list comes from the shared registry (deepseek, openai,
-        # anthropic, gemini, opencode, tokenator…, openrouter, groq, ollama,
-        # lmstudio, custom).
-        for spec in provider_choices():
-            label = spec.label
-            if any(m.free for m in spec.models) and not spec.local:
-                label += " · есть бесплатные"
-            provider.addItem(label, spec.key)
-        idx = provider.findData(str(self._value('ai_provider')))
-        provider.setCurrentIndex(max(0, idx))
+        # Built-in registry plus providers the user added (name, URL, models, key).
+        def _fill_provider_combo(selected=None):
+            if selected is None:
+                selected = provider.currentData() or str(self._value('ai_provider'))
+            provider.blockSignals(True)
+            provider.clear()
+            for spec in provider_choices(self._ai_custom_providers):
+                label = spec.label
+                if any(m.free for m in spec.models) and not spec.local and not spec.key.startswith("custom:"):
+                    label += " · есть бесплатные"
+                provider.addItem(label, spec.key)
+            index = provider.findData(selected)
+            provider.setCurrentIndex(index if index >= 0 else 0)
+            provider.blockSignals(False)
+
+        _fill_provider_combo(str(self._value('ai_provider')))
         self.controls['ai_provider'] = provider
         form.addRow('Провайдер', provider)
 
@@ -823,6 +696,7 @@ class SettingsWidget(QtWidgets.QWidget):
             'certificate» и при перехвате HTTPS корпоративным прокси.')
         self.controls['ai_tls_ca_bundle'] = ca_bundle
         ca_row = QtWidgets.QWidget()
+        ca_row.setObjectName("settingsSurface")
         ca_lay = QtWidgets.QHBoxLayout(ca_row)
         ca_lay.setContentsMargins(0, 0, 0, 0)
         browse_ca = QtWidgets.QPushButton('Обзор…')
@@ -860,6 +734,7 @@ class SettingsWidget(QtWidgets.QWidget):
         key_edit.setPlaceholderText('sk-...')
         self.controls['ai_api_key'] = key_edit
         key_row = QtWidgets.QWidget()
+        key_row.setObjectName("settingsSurface")
         key_lay = QtWidgets.QHBoxLayout(key_row)
         key_lay.setContentsMargins(0, 0, 0, 0)
         show_btn = QtWidgets.QToolButton()
@@ -886,6 +761,48 @@ class SettingsWidget(QtWidgets.QWidget):
         key_lay.addWidget(get_key_btn)
         form.addRow('API-ключ', key_row)
 
+        balance_box = QtWidgets.QWidget()
+        balance_box.setObjectName("settingsSurface")
+        balance_lay = QtWidgets.QHBoxLayout(balance_box)
+        balance_lay.setContentsMargins(0, 0, 0, 0)
+        balance_btn = QtWidgets.QPushButton('Баланс ключа')
+        balance_btn.setToolTip(
+            'GET /v1/tokens: остаток, лимит и бесплатные модели этого ключа Tokenator')
+        balance_label = QtWidgets.QLabel('')
+        balance_label.setWordWrap(True)
+        balance_label.setObjectName('settingsHint')
+        balance_lay.addWidget(balance_btn)
+        balance_lay.addWidget(balance_label, 1)
+        form.addRow('', balance_box)
+
+        def _sync_tokenator_balance():
+            current = str(provider.currentData() or "")
+            balance_box.setVisible(current.startswith("tokenator"))
+
+        def _load_tokenator_balance():
+            from services.tokenator_api import fetch_balance
+            secret = key_edit.text().strip()
+            base = base_url.text().strip()
+            verify = tls_verify.isChecked()
+            bundle = ca_bundle.text().strip()
+            balance_label.setText('Запрос остатка…')
+            balance_btn.setEnabled(False)
+
+            def work():
+                return fetch_balance(base, secret, verify=verify, ca_bundle=bundle)
+
+            def done(message):
+                balance_label.setText(str(message))
+                balance_btn.setEnabled(True)
+
+            def failed(message):
+                balance_label.setText('✗ ' + str(message))
+                balance_btn.setEnabled(True)
+
+            run_async(work, on_done=done, on_error=failed)
+
+        balance_btn.clicked.connect(_load_tokenator_balance)
+
         temp = QtWidgets.QDoubleSpinBox()
         temp.setRange(0.0, 2.0)
         temp.setSingleStep(0.1)
@@ -896,7 +813,7 @@ class SettingsWidget(QtWidgets.QWidget):
         form.addRow('Температура', temp)
 
         tokens = QtWidgets.QSpinBox()
-        tokens.setRange(0, 200_000)
+        tokens.setRange(0, 393216)
         tokens.setSingleStep(1024)
         tokens.setSuffix(' токенов')
         tokens.setSpecialValueText('по умолчанию')
@@ -909,7 +826,7 @@ class SettingsWidget(QtWidgets.QWidget):
         form.addRow('Лимит токенов ответа', tokens)
 
         reasoning = QtWidgets.QComboBox()
-        for key in ("auto", "none", "low", "medium", "high"):
+        for key in REASONING_EFFORTS:
             reasoning.addItem(f"{REASONING_LABELS[key]} — {REASONING_HINTS[key]}", key)
         idx = reasoning.findData(str(self._value('ai_reasoning_effort') or 'auto'))
         reasoning.setCurrentIndex(max(0, idx))
@@ -943,12 +860,6 @@ class SettingsWidget(QtWidgets.QWidget):
         self.controls['ai_show_reasoning'] = show_reasoning
         form.addRow('', show_reasoning)
 
-        voice_reply = QtWidgets.QCheckBox('Озвучивать ответы агента')
-        voice_reply.setChecked(bool(self._value('ai_voice_reply')))
-        voice_reply.setToolTip('Читать вслух текст ответа; фрагменты кода пропускаются')
-        self.controls['ai_voice_reply'] = voice_reply
-        form.addRow('', voice_reply)
-
         # Agent behaviour: full answers vs. Socratic tutoring.
         mode = QtWidgets.QComboBox()
         for key, label in (("solve", "Решение — агент даёт готовые ответы"),
@@ -981,6 +892,87 @@ class SettingsWidget(QtWidgets.QWidget):
         _sync_strictness_state()
 
         layout.addLayout(form)
+
+        custom_box = QtWidgets.QGroupBox("Свои провайдеры")
+        custom_layout = QtWidgets.QVBoxLayout(custom_box)
+        custom_hint = QtWidgets.QLabel(
+            "Свой адрес API, название, список моделей и отдельный ключ. "
+            "Провайдер появится в списке выше и в меню моделей агента.")
+        custom_hint.setWordWrap(True)
+        custom_hint.setObjectName('settingsHint')
+        custom_layout.addWidget(custom_hint)
+        custom_list = QtWidgets.QListWidget()
+        custom_list.setMinimumHeight(88)
+
+        def _refresh_custom_list(selected_id=None):
+            custom_list.clear()
+            for entry in self._ai_custom_providers:
+                name = str(entry.get("name") or "Провайдер")
+                models = entry.get("models") or []
+                count = len(models) if isinstance(models, list) else 0
+                item = QtWidgets.QListWidgetItem(f"{name}  ·  {count} мод.")
+                item.setData(QtCore.Qt.ItemDataRole.UserRole, str(entry.get("id") or ""))
+                custom_list.addItem(item)
+                if selected_id and str(entry.get("id")) == str(selected_id):
+                    custom_list.setCurrentItem(item)
+
+        def _selected_custom():
+            item = custom_list.currentItem()
+            key = item.data(QtCore.Qt.ItemDataRole.UserRole) if item else None
+            return next((entry for entry in self._ai_custom_providers
+                         if str(entry.get("id")) == str(key)), None)
+
+        def _use_custom(entry):
+            provider_key = f"custom:{entry['id']}"
+            secret = str(entry.get("api_key") or "").strip()
+            if secret:
+                self.controls['ai_provider_keys'][provider_key] = secret
+            _fill_provider_combo(provider_key)
+            _provider_changed(provider.currentIndex())
+
+        def _add_or_edit_custom(entry=None):
+            result = self._edit_custom_provider(entry)
+            if result is None:
+                return
+            entries = [item for item in self._ai_custom_providers if item.get("id") != result["id"]]
+            if len(entries) >= 20:
+                QtWidgets.QMessageBox.information(self, "Свой провайдер", "Доступно до 20 своих провайдеров.")
+                return
+            self._ai_custom_providers = [*entries, result]
+            _refresh_custom_list(result["id"])
+            _use_custom(result)
+
+        def _remove_custom():
+            entry = _selected_custom()
+            if entry is None:
+                return
+            provider_key = f"custom:{entry['id']}"
+            self._ai_custom_providers = [
+                item for item in self._ai_custom_providers if item.get("id") != entry["id"]]
+            self.controls['ai_provider_keys'].pop(provider_key, None)
+            _refresh_custom_list()
+            if provider.currentData() == provider_key:
+                _fill_provider_combo("deepseek")
+                _provider_changed(provider.currentIndex())
+            else:
+                _fill_provider_combo(provider.currentData())
+
+        _refresh_custom_list()
+        custom_layout.addWidget(custom_list)
+        custom_buttons = QtWidgets.QHBoxLayout()
+        add_custom = QtWidgets.QPushButton("Добавить")
+        edit_custom = QtWidgets.QPushButton("Изменить")
+        remove_custom = QtWidgets.QPushButton("Удалить")
+        add_custom.clicked.connect(lambda: _add_or_edit_custom())
+        edit_custom.clicked.connect(lambda: _add_or_edit_custom(_selected_custom()) if _selected_custom() else None)
+        remove_custom.clicked.connect(_remove_custom)
+        custom_list.itemDoubleClicked.connect(lambda _item: _add_or_edit_custom(_selected_custom()))
+        custom_buttons.addWidget(add_custom)
+        custom_buttons.addWidget(edit_custom)
+        custom_buttons.addWidget(remove_custom)
+        custom_buttons.addStretch(1)
+        custom_layout.addLayout(custom_buttons)
+        layout.addWidget(custom_box)
 
         profiles_box = QtWidgets.QGroupBox("Пользовательские профили агента")
         profiles_layout = QtWidgets.QVBoxLayout(profiles_box)
@@ -1056,9 +1048,13 @@ class SettingsWidget(QtWidgets.QWidget):
         for key, label in ACCESS_MODES.items():
             access.addItem(label, key)
         access.setCurrentIndex(access.findData(normalize_access_mode(self._value('ai_access_mode'))))
-        access.setToolTip('Только чтение: просмотр и поиск в проекте. Только запись: создание файлов проекта с подтверждением. '
-                          'Полный доступ: файлы всего компьютера, CMD, PowerShell и приложения без подтверждений CodeLane. '
-                          'Повышение прав всё ещё требует согласия Windows UAC. Применяется со следующего запроса.')
+        access.setToolTip(
+            'Только чтение: просмотр и поиск в проекте. Только запись: создание файлов проекта с подтверждением. '
+            + ('Полный доступ: файлы всего компьютера, CMD, PowerShell и приложения без подтверждений CodeLane. '
+               'Повышение прав всё ещё требует согласия Windows UAC. Применяется со следующего запроса.'
+               if os.name == 'nt' else
+               'Полный доступ: файлы всего компьютера, bash и приложения без подтверждений CodeLane. '
+               'Применяется со следующего запроса.'))
         self.controls['ai_access_mode'] = access
         tools_layout.addWidget(QtWidgets.QLabel('Разрешения агента'))
         tools_layout.addWidget(access)
@@ -1074,9 +1070,7 @@ class SettingsWidget(QtWidgets.QWidget):
         tools_layout.addWidget(allow_cmds)
         layout.addWidget(tools_box)
 
-        # ---------------------------------------------------------------
         # MCP servers
-        # ---------------------------------------------------------------
         mcp_box = QtWidgets.QGroupBox('MCP-серверы (Model Context Protocol)')
         mcp_layout = QtWidgets.QVBoxLayout(mcp_box)
         mcp_layout.setSpacing(6)
@@ -1084,6 +1078,15 @@ class SettingsWidget(QtWidgets.QWidget):
         mcp_enabled.setChecked(bool(self._value('ai_mcp_enabled')))
         self.controls['ai_mcp_enabled'] = mcp_enabled
         mcp_layout.addWidget(mcp_enabled)
+        builtin = QtWidgets.QLabel(
+            'Уже встроены: web читает текст страницы по адресу http или https, '
+            'memory хранит заметки проекта между запросами. '
+            'Поле ниже — дополнительные серверы. Им передаётся папка открытого проекта, '
+            'а их шаблоны агент читает сам.'
+        )
+        builtin.setWordWrap(True)
+        builtin.setObjectName('settingsHint')
+        mcp_layout.addWidget(builtin)
 
         self.mcp_edit = QtWidgets.QPlainTextEdit()
         self.mcp_edit.setPlaceholderText(MCP_EXAMPLE)
@@ -1155,7 +1158,7 @@ class SettingsWidget(QtWidgets.QWidget):
             current = state['provider']
             # Routes that share one account (Tokenator OpenAI/Claude, RF/VPN)
             # keep a single key, so it does not have to be typed again.
-            group = get_provider(current).credential_key
+            group = get_provider(current, self._ai_custom_providers).credential_key
             if value:
                 keys[group] = value
             else:
@@ -1171,16 +1174,16 @@ class SettingsWidget(QtWidgets.QWidget):
             # Persist the key of the provider we are leaving *before* switching.
             _remember_current_key()
             state['provider'] = key
-            for spec in provider_choices():
+            for spec in provider_choices(self._ai_custom_providers):
                 if spec.key == key:
-                    if spec.base_url:
+                    if spec.base_url or str(key).startswith("custom:"):
                         base_url.setText(spec.base_url)
                     if spec.key_url:
                         get_key_btn.setToolTip(f'Открыть {spec.key_url}')
                         get_key_btn.setEnabled(True)
                     else:
                         get_key_btn.setToolTip(
-                            'Ключ для этого провайдера выдаёт партнёр — вставьте его в поле ниже')
+                            'Вставьте API-ключ этого провайдера в поле ниже')
                         get_key_btn.setEnabled(False)
                     saved = self.controls['ai_provider_keys'].get(
                         spec.credential_key, '')
@@ -1188,15 +1191,17 @@ class SettingsWidget(QtWidgets.QWidget):
                     key_edit.setPlaceholderText(
                         'Ключ сохранён для этого провайдера' if saved
                         else f"Ключ {spec.label}")
+                    _sync_tokenator_balance()
                     break
 
         provider.currentIndexChanged.connect(_provider_changed)
         # Restore the key stored for the active provider's account (it may have
         # been entered through another route of the same account).
         _active_key = self.controls['ai_provider_keys'].get(
-            get_provider(state['provider']).credential_key)
+            get_provider(state['provider'], self._ai_custom_providers).credential_key)
         if _active_key:
             key_edit.setText(_active_key)
+        _sync_tokenator_balance()
         layout.addStretch()
         return page
 
@@ -1256,6 +1261,64 @@ class SettingsWidget(QtWidgets.QWidget):
                               'вставьте полученную строку в поле «API-ключ».')
             return
         QDesktopServices.openUrl(QUrl(url))
+
+    def _edit_custom_provider(self, entry=None):
+        """Ask for a provider name, base URL, model list and API key."""
+        from uuid import uuid4
+        entry = dict(entry or {})
+        dialog = QtWidgets.QDialog(self)
+        dialog.setWindowTitle("Свой провайдер")
+        dialog.setMinimumWidth(520)
+        form = QtWidgets.QFormLayout(dialog)
+        name = QtWidgets.QLineEdit(str(entry.get("name") or ""))
+        name.setPlaceholderText("Как показывать в списке, например My API")
+        url = QtWidgets.QLineEdit(str(entry.get("base_url") or ""))
+        url.setPlaceholderText("https://api.example.com/v1")
+        key = QtWidgets.QLineEdit(str(entry.get("api_key") or ""))
+        key.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
+        key.setPlaceholderText("Ключ этого провайдера")
+        models = QtWidgets.QPlainTextEdit()
+        stored_models = entry.get("models") or []
+        if isinstance(stored_models, str):
+            stored_models = stored_models.splitlines()
+        lines = []
+        for item in stored_models:
+            if isinstance(item, str) and item.strip():
+                lines.append(item.strip())
+            elif isinstance(item, dict) and str(item.get("id") or "").strip():
+                lines.append(str(item["id"]).strip())
+        models.setPlainText("\n".join(lines))
+        models.setPlaceholderText("Один ID модели на строку")
+        models.setFixedHeight(120)
+        for label, widget in (
+            ("Название", name), ("Base URL", url), ("API-ключ", key), ("Модели", models),
+        ):
+            form.addRow(label, widget)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Save |
+            QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        while dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+            model_ids = [line.strip() for line in models.toPlainText().splitlines() if line.strip()]
+            if not name.text().strip() or not url.text().strip() or not model_ids:
+                QtWidgets.QMessageBox.information(
+                    self, "Свой провайдер", "Заполните название, адрес и хотя бы одну модель.")
+                continue
+            if not url.text().strip().startswith(("https://", "http://")):
+                QtWidgets.QMessageBox.information(
+                    self, "Свой провайдер", "Адрес должен начинаться с https:// или http://.")
+                continue
+            return {
+                "id": str(entry.get("id") or uuid4().hex),
+                "name": name.text().strip(),
+                "base_url": url.text().strip().rstrip("/"),
+                "api_key": key.text().strip(),
+                "models": model_ids,
+                "kind": "openai",
+            }
+        return None
 
     def _edit_ai_profile(self, profile=None):
         """Create an API profile with user-supplied endpoint, key and model ID."""
@@ -1337,16 +1400,27 @@ class SettingsWidget(QtWidgets.QWidget):
         current_provider = self.controls['ai_provider'].currentData() or 'custom'
         typed_key = text('ai_api_key')
         # Providers that share one account (Tokenator routes) also share a key.
-        group = get_provider(current_provider).credential_key
+        group = get_provider(current_provider, self._ai_custom_providers).credential_key
         if typed_key:
             keys[group] = typed_key
+        providers = []
+        for entry in self._ai_custom_providers:
+            item = dict(entry)
+            if f"custom:{item.get('id')}" == current_provider:
+                item["api_key"] = typed_key
+                typed_url = text('ai_base_url')
+                if typed_url:
+                    item["base_url"] = typed_url
+            providers.append(item)
+        self._ai_custom_providers = providers
         saved_provider = str(self.settings_manager.get_setting('ai_provider') or '')
         model_control = self.controls.get('ai_model')
         if isinstance(model_control, QtWidgets.QComboBox):
             model_id = str(model_control.currentData() or model_control.currentText() or '')
         else:
             model_id = (str(self.settings_manager.get_setting('ai_model') or '')
-                        if current_provider == saved_provider else get_provider(current_provider).default_model)
+                        if current_provider == saved_provider else get_provider(
+                            current_provider, self._ai_custom_providers).default_model)
         return {
             'ai_enabled': bool(self.controls['ai_enabled'].isChecked()),
             'ai_provider': current_provider,
@@ -1357,7 +1431,6 @@ class SettingsWidget(QtWidgets.QWidget):
             'ai_tls_verify': bool(self.controls['ai_tls_verify'].isChecked()),
             'ai_tls_ca_bundle': text('ai_tls_ca_bundle'),
             'ai_show_reasoning': bool(self.controls['ai_show_reasoning'].isChecked()),
-            'ai_voice_reply': bool(self.controls['ai_voice_reply'].isChecked()),
             'ai_mode': self.controls['ai_mode'].currentData() or 'solve',
             'ai_access_mode': self.controls['ai_access_mode'].currentData(),
             'ai_teach_strictness': (self.controls['ai_teach_strictness'].currentData()
@@ -1365,6 +1438,7 @@ class SettingsWidget(QtWidgets.QWidget):
             'ai_temperature': temperature,
             'ai_max_tokens': int(self.controls['ai_max_tokens'].value()),
             'ai_profiles': list(getattr(self, '_ai_profiles', [])),
+            'ai_custom_providers': list(self._ai_custom_providers),
             'ai_active_profile': str(self.controls['ai_active_profile'].currentData() or ''),
             'ai_reasoning_effort': str(self.controls['ai_reasoning_effort'].currentData()
                                        or 'auto'),
@@ -1374,9 +1448,6 @@ class SettingsWidget(QtWidgets.QWidget):
     def _persist_ai_settings(self) -> dict:
         values = self._collect_ai_settings()
         self.settings_manager.settings.update(values)
-        panel = getattr(self.main_window, 'ai_panel', None)
-        if panel is not None and hasattr(panel, '_sync_voice_reply'):
-            panel._sync_voice_reply()
         return values
 
     def _test_ai_connection(self):

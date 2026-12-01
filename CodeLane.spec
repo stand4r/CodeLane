@@ -31,7 +31,6 @@ if not certifi_bundle.is_file():
 datas.append((str(certifi_bundle), "certifi"))
 datas += copy_metadata("bandit")
 datas, database_binaries = collect_delvewheel_libs_directory("psycopg_binary", datas=datas)
-voice_binaries = collect_dynamic_libs("vosk") + collect_dynamic_libs("_sounddevice_data")
 
 hiddenimports = [
     # PyQt6 Core and GUI
@@ -39,9 +38,9 @@ hiddenimports = [
     "PyQt6.QtGui",
     "PyQt6.QtWidgets",
     "PyQt6.QtPrintSupport",
-    "PyQt6.QtWebEngineCore",
-    "PyQt6.QtWebEngineWidgets",
-    "PyQt6.QtTextToSpeech",
+    "PyQt6.QtSvg",
+    "PyQt6.QtSvgWidgets",
+    "PyQt6.QtNetwork",
     "PyQt6.sip",
     # System and Process inspection
     "psutil",
@@ -113,17 +112,57 @@ hiddenimports = [
     "utils.programs",
     "utils.settings_manager",
     "utils.toolchain_detector",
+    # Imported inside functions, so a static scan of main.py misses them.
+    "pymupdf",
+    "openpyxl",
+    "docx",
+    "defusedxml",
+    "tree_sitter",
+    "tree_sitter_language_pack",
+    "lief",
+    "capstone",
+    "radon",
+    "radon.visitors",
+    "radon.metrics",
+    "radon.raw",
+    "networkx",
+    "dotenv",
+    "pyodbc",
+]
+def _local_modules() -> list[str]:
+    """Module names from the application tree, without importing them.
+
+    Importing every package while PyInstaller loads this spec crashes on this
+    machine. The file list is enough for the frozen build to keep each module.
+    """
+    names = []
+    for package in ("app", "core", "design", "extensions", "services", "ui", "utils", "widgets"):
+        for path in (ROOT / package).rglob("*.py"):
+            if any(part == "__pycache__" for part in path.parts):
+                continue
+            relative = path.relative_to(ROOT)
+            if path.name == "__init__.py":
+                relative = relative.parent
+            else:
+                relative = relative.with_suffix("")
+            names.append(".".join(relative.parts))
+    return names
+
+
+hiddenimports += _local_modules()
+hiddenimports += [
+    module
+    for package in ("bandit.plugins", "bandit.blacklists", "bandit.formatters")
+    for module in collect_submodules(package)
 ]
 
 
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=database_binaries + voice_binaries,
+    binaries=database_binaries,
     datas=datas,
-    hiddenimports=hiddenimports + [module
-        for package in ("bandit.plugins", "bandit.blacklists", "bandit.formatters")
-        for module in collect_submodules(package)],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

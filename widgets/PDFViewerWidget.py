@@ -152,9 +152,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         self._build()
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
 
-    # ------------------------------------------------------------------
     # UI
-    # ------------------------------------------------------------------
     def _build(self):
         self.setStyleSheet("""
             QWidget#pdfViewer {
@@ -236,7 +234,10 @@ class PDFViewerWidget(QtWidgets.QWidget):
         outline_layout.setContentsMargins(4, 4, 4, 4)
         outline_layout.setSpacing(4)
         outline_title = QtWidgets.QLabel("Оглавление")
-        outline_title.setStyleSheet("font-weight: bold; color: #00F2FE; padding: 4px;")
+        from design.colors import workbench_accent
+        outline_title.setStyleSheet(
+            f"font-weight: bold; color: {workbench_accent()}; padding: 4px;"
+        )
         outline_layout.addWidget(outline_title)
         self.outline_tree = QtWidgets.QTreeWidget()
         self.outline_tree.setObjectName("pdfOutlineTree")
@@ -429,9 +430,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         line.setFixedWidth(9)
         return line
 
-    # ------------------------------------------------------------------
     # Loading
-    # ------------------------------------------------------------------
     def open_pdf(self, file_path: str = None):
         """Open a PDF (or show the file picker) and render its first page."""
         if not file_path:
@@ -551,9 +550,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         self._cache.clear()
         self._request_render()
 
-    # ------------------------------------------------------------------
     # Page navigation
-    # ------------------------------------------------------------------
     def goto_page(self, page: int):
         if self.total_pages <= 0:
             return
@@ -604,9 +601,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         for button in (self.first_btn, self.prev_btn, self.next_btn, self.last_btn):
             button.setEnabled(has_pages)
 
-    # ------------------------------------------------------------------
     # Zoom / fit / rotation
-    # ------------------------------------------------------------------
     def _page_css_size(self, zoom: Optional[float] = None) -> Tuple[float, float]:
         zoom = self.zoom if zoom is None else zoom
         factor = (BASE_DPI / 72.0) * (zoom / 100.0)
@@ -709,9 +704,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
             self._sync_zoom_combo()
         self._request_render()
 
-    # ------------------------------------------------------------------
     # Rendering
-    # ------------------------------------------------------------------
     def _display_size(self, zoom: Optional[float] = None) -> Tuple[int, int]:
         width, height = self._page_css_size(zoom)
         return max(1, int(round(width))), max(1, int(round(height)))
@@ -831,9 +824,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
             text += f"  ·  совпадений на странице: {hits}"
         self.status.setText(text)
 
-    # ------------------------------------------------------------------
     # Search
-    # ------------------------------------------------------------------
     def _on_search_text(self, text: str):
         if not text.strip() and self._search_term:
             self._clear_search()
@@ -914,9 +905,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         if render:
             self._request_render()
 
-    # ------------------------------------------------------------------
     # Text Extraction and Image Export
-    # ------------------------------------------------------------------
     def show_page_text_dialog(self):
         if not self.current_file_path or self.total_pages <= 0:
             return
@@ -1001,9 +990,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         act_fit_p.triggered.connect(lambda: self.set_fit("page"))
         menu.exec(self.canvas.mapToGlobal(pos))
 
-    # ------------------------------------------------------------------
     # Interaction
-    # ------------------------------------------------------------------
     def eventFilter(self, obj, event):
         if obj in (self.scroll.viewport(), self.canvas, self.pdf_label):
             kind = event.type()

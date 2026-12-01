@@ -15,29 +15,54 @@ from utils.settings_manager import get_settings_manager
 
 logger = get_logger("styling")
 
-# Interface typography. Segoe UI reads as an office application; Bahnschrift
-# turned out to be a _condensed_ variable font (≈86 % of Segoe UI's width), so
-# the whole interface looked horizontally squeezed. The list is ordered by
-# preference and the first installed family wins; a Settings choice overrides it.
+# Typography aligned with Cursor: Inter (UI) + JetBrains Mono (code), with sane fallbacks.
+DEFAULT_EDITOR_FONT = "Segoe UI"
+DEFAULT_EDITOR_FONT_SIZE = 14
+DEFAULT_UI_FONT_SIZE = 13
+
 UI_FONT_CANDIDATES = (
-    "Segoe UI Variable Text",
     "Inter",
+    "Segoe UI Variable Text",
+    "Segoe UI Variable Display",
     "Segoe UI",
+    "SF Pro Text",
     "Corbel",
     "Arial",
 )
-# Kept selectable, but last: its condensed default needs an explicit warning.
-UI_FONT_DEPRECATED = ("Bahnschrift",)
 MONO_FONT_CANDIDATES = (
-    "Cascadia Code",
     "JetBrains Mono",
+    "Cascadia Code",
     "Consolas",
+    "Fira Code",
+    "Courier New",
+)
+LINUX_UI_FONT_CANDIDATES = (
+    "Ubuntu",
+    "Noto Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+) + UI_FONT_CANDIDATES
+LINUX_MONO_FONT_CANDIDATES = (
+    "JetBrains Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Noto Sans Mono",
+    "Ubuntu Mono",
+    "Fira Code",
     "Courier New",
 )
 
 
+def _ui_candidates() -> tuple:
+    return UI_FONT_CANDIDATES if os.name == "nt" else LINUX_UI_FONT_CANDIDATES
+
+
+def _mono_candidates() -> tuple:
+    return MONO_FONT_CANDIDATES if os.name == "nt" else LINUX_MONO_FONT_CANDIDATES
+
+
 def is_font_available(family: str) -> bool:
-    """True when Windows actually has this family installed."""
+    """True when the desktop actually has this family installed."""
     if not family:
         return False
     try:
@@ -54,18 +79,51 @@ def resolve_ui_font() -> str:
         preferred = ""
     if preferred and is_font_available(preferred):
         return preferred
-    for candidate in UI_FONT_CANDIDATES:
+    for candidate in _ui_candidates():
         if is_font_available(candidate):
             return candidate
-    return "Segoe UI"
+    return "Segoe UI" if os.name == "nt" else "sans-serif"
 
 
 def resolve_mono_font() -> str:
     """Pick the monospace font used by the editor and terminal."""
-    for candidate in MONO_FONT_CANDIDATES:
+    try:
+        preferred = str(get_settings_manager().get_setting("editor_font", "") or "").strip()
+    except Exception:
+        preferred = ""
+    if preferred and is_font_available(preferred):
+        return preferred
+    for candidate in _mono_candidates():
         if is_font_available(candidate):
             return candidate
-    return "Consolas"
+    return "Consolas" if os.name == "nt" else "monospace"
+
+
+def editor_font_families() -> list[str]:
+    """Faces the editor can switch to. Proportional UI faces come first.
+
+    Segoe UI is the stock VS Code interface font on Windows. Monospace faces
+    stay available after it.
+    """
+    database = QtGui.QFontDatabase
+    installed = list(database.families())
+    proportional_names = (
+        "Segoe UI Variable",
+        "Segoe UI",
+        "Ubuntu",
+        "Noto Sans",
+        "DejaVu Sans",
+    )
+    proportional = [name for name in proportional_names if name in installed]
+    preferred = [name for name in _mono_candidates() if name in installed and name not in proportional]
+    fixed = sorted(
+        name for name in installed
+        if name not in proportional and name not in preferred and database.isFixedPitch(name)
+    )
+    families = proportional + preferred + fixed
+    if families:
+        return families
+    return ["Segoe UI"] if os.name == "nt" else ["sans-serif"]
 
 
 _ui_font_cache: dict = {"key": None, "value": None}
@@ -131,15 +189,21 @@ def _load_design_qss(base_path: Path) -> str:
         theme = str(settings.get("theme", "dark"))
         preset = THEMES.get(theme, THEMES["dark"])
         colors = {key: settings.get(key, value) for key, value in preset.items()}
+        accent = colors.get("accent_color", "#5EA6FF")
+        selection = colors.get("selection_background", "#243B5C")
         token_map = {
             "#181818": colors.get("app_background", "#181818"),
             "#1E1E1E": colors.get("editor_background", "#1E1E1E"),
             "#242424": colors.get("input_background", "#242424"),
             "#2A2D2E": colors.get("hover_background", "#2A2D2E"),
             "#37373D": colors.get("active_background", "#37373D"),
-            "#264F78": colors.get("selection_background", "#264F78"),
+            "#264F78": selection,
+            "#04395E": selection,
             "#2B2B2B": colors.get("border_color", "#2B2B2B"),
-            "#0078D4": colors.get("accent_color", "#0078D4"),
+            "#0078D4": accent,
+            "#007FD4": accent,
+            "#00F2FE": accent,
+            "#1A8BE0": QColor(accent).lighter(112).name(),
             "#D4D4D4": colors.get("text_primary", "#D4D4D4"),
             "#A8A8A8": colors.get("text_secondary", "#A8A8A8"),
         }
@@ -187,13 +251,16 @@ def _load_design_qss(base_path: Path) -> str:
             "@chat_warning@": "#825100" if surface.lightness() >= 128 else "#E2B86B",
             "@markdown_paper@": tint(0.075),
             "@markdown_text@": tint(0.83),
-            "@glass_focus@": colors.get("accent_color", "#0078D4"),
+            "@glass_focus@": accent,
             "@soft_border@": tint(0.25 if light else 0.10),
             "@splitter_border@": tint(0.32) if light else colors["border_color"],
             "@muted_text@": colors.get("text_secondary", "#9DAEC1"),
             "@interaction_text@": foreground.name() if light else "#FFFFFF",
             "@tab_indicator@": colors["accent_color"] if light else colors["editor_background"],
             "@ai_panel_background@": colors["panel_background"] if light else colors["app_background"],
+            "@omni_pill_bg@": colors.get("input_background", "#1A2430"),
+            "@omni_pill_border@": colors.get("border_color", "#2A3542"),
+            "@omni_pill_border_hover@": QColor(colors.get("border_color", "#2A3542")).lighter(112).name(),
         }
         for token, value in glass_tokens.items():
             qss = qss.replace(token, value)
@@ -204,7 +271,7 @@ def _load_design_qss(base_path: Path) -> str:
         qss = qss.replace("@ui_font@", resolve_ui_font())
         qss = qss.replace("@mono_font@", resolve_mono_font())
         return qss
-    except OSError as exc:
+    except OSError:
         logger.exception("CodeLane operation failed")
         return ""
 
@@ -223,11 +290,12 @@ def user_appearance_qss(settings: dict, ui_font_size: int) -> str:
     text_primary = settings.get('text_primary', '#CCCCCC')
     editor_background = settings.get('editor_background', '#1E1E1E')
     input_background = settings.get('input_background', '#313131')
-    editor_font = settings.get('editor_font', 'Cascadia Code')
-    editor_font_size = int(settings.get('editor_font_size', 13) or 13)
+    ui_family = resolve_ui_font()
+    editor_font = settings.get("editor_font", DEFAULT_EDITOR_FONT)
+    editor_font_size = int(settings.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE) or DEFAULT_EDITOR_FONT_SIZE)
     tab_height = int(settings.get('tab_height', 35) or 35)
     chip_px = max(12, ui_font_size)
-    return f"""QWidget {{ font-size: {ui_font_size}px; color: {text_primary}; }}
+    return f"""QWidget {{ font-family: '{ui_family}'; font-size: {ui_font_size}px; color: {text_primary}; }}
 QMainWindow, QDialog {{ background: {app_background}; }}
 QFrame#workbenchTopBar, QFrame#activityBar, QFrame#sidePanel, QFrame#explorerHeader {{ background: {app_background}; }}
 QLabel#aiUserBubbleText, QLabel#aiAssistantBubbleText, QPlainTextEdit#aiInput {{
@@ -243,7 +311,7 @@ QPlainTextEdit, QTextEdit#codeEditor {{
     font-family: '{editor_font}';
     font-size: {editor_font_size}pt;
 }}
-QTextEdit#terminalScreen {{ font-family: '{editor_font}'; font-size: {editor_font_size}pt; }}
+QTextEdit#terminalScreen {{ font-family: '{ui_family}'; font-size: {ui_font_size}pt; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {input_background}; color: {text_primary}; }}
 QTabWidget#editorGroupPrimary QTabBar::tab, QTabWidget#editorGroupSecondary QTabBar::tab {{
     min-height: {tab_height}px;

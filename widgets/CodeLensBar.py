@@ -19,11 +19,10 @@ from typing import List, Tuple, Optional, Dict, Any
 
 from design.icons import set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QPoint
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QToolButton,
-    QApplication, QPlainTextEdit, QMessageBox, QDialog, QVBoxLayout,
-    QTextEdit
+    QApplication, QMessageBox, QDialog, QVBoxLayout
 )
 
 
