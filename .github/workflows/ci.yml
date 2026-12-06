@@ -1,4 +1,4 @@
-name: CodeLane CI
+name: Kvelyra CI
 on:
   push:
   pull_request:
@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libopengl0 libxkbcommon0
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip check
       - run: python -m compileall -q main.py app core design services utils widgets extensions
       - run: pytest
@@ -32,8 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15.2"
-      - run: python -m pip install -r requirements.txt pyinstaller==6.22.3
-      - run: python -m PyInstaller --noconfirm CodeLane.spec
+      - run: python -m pip install -r requirements-optional.txt pyinstaller==6.22.3
+      - run: python -m PyInstaller --noconfirm Kvelyra.spec
       - name: Test the packaged Windows application
         shell: pwsh
         env:
@@ -48,8 +48,8 @@ jobs:
           '@ | Set-Content -LiteralPath (Join-Path $tests 'test_smoke.py') -Encoding utf8
           $python = (Get-Command python).Source
           $arguments = '--smoke-test "{0}" "{1}"' -f $project, $python
-          $process = Start-Process -FilePath 'dist/CodeLane/CodeLane.exe' -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "CodeLane smoke test failed with exit code $($process.ExitCode)" }
-          $bundle = Join-Path (Get-Location) 'dist/CodeLane/_internal/certifi/cacert.pem'
+          $process = Start-Process -FilePath 'dist/Kvelyra/Kvelyra.exe' -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Kvelyra smoke test failed with exit code $($process.ExitCode)" }
+          $bundle = Join-Path (Get-Location) 'dist/Kvelyra/_internal/certifi/cacert.pem'
           if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Packaged certifi CA bundle is missing: $bundle" }
           if ((Get-Item -LiteralPath $bundle).Length -lt 100000) { throw 'Packaged certifi CA bundle is unexpectedly small.' }
