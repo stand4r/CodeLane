@@ -295,7 +295,11 @@ class DatabaseManager(QtCore.QObject):
         root = self.root or (source.parent if source else None)
         if root is None or (source and not source.is_relative_to(root)):
             return None
-        candidates = [root / ".codelane" / "database.dbconn", root / "database.dbconn"]
+        from core.project_state import LEGACY_PROJECT_FOLDERS, PROJECT_FOLDER
+
+        candidates = [root / PROJECT_FOLDER / "database.dbconn"]
+        candidates.extend(root / folder / "database.dbconn" for folder in LEGACY_PROJECT_FOLDERS)
+        candidates.append(root / "database.dbconn")
         if source:
             candidates.insert(0, source.with_suffix(CONNECTION_SUFFIX))
         for candidate in candidates:

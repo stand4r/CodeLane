@@ -1,4 +1,4 @@
-"""Agent navigation uses live CodeLane actions and respects access settings."""
+"""Agent navigation uses live Kvelyra actions and respects access settings."""
 import json
 from types import SimpleNamespace
 
@@ -66,10 +66,10 @@ def test_desktop_state_lists_windows_without_input(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop_control, "IS_WINDOWS", True)
     monkeypatch.setattr(desktop_control, "screen_rect", lambda: {"x": 0, "y": 0, "width": 100, "height": 80})
     monkeypatch.setattr(desktop_control, "cursor_position", lambda: (12, 18))
-    monkeypatch.setattr(desktop_control, "foreground_window", lambda: {"title": "CodeLane"})
-    monkeypatch.setattr(desktop_control, "list_windows", lambda limit: [{"title": "CodeLane"}])
+    monkeypatch.setattr(desktop_control, "foreground_window", lambda: {"title": "Kvelyra"})
+    monkeypatch.setattr(desktop_control, "list_windows", lambda limit: [{"title": "Kvelyra"}])
     state = json.loads(LocalToolbox(str(tmp_path)).run("desktop_state", "{}"))
-    assert state["foreground"]["title"] == "CodeLane"
-    assert state["windows"] == [{"title": "CodeLane"}]
+    assert state["foreground"]["title"] == "Kvelyra"
+    assert state["windows"] == [{"title": "Kvelyra"}]
     with pytest.raises(ToolError, match="запрещён"):
         LocalToolbox(str(tmp_path), access_mode="read_only").run("desktop_state", "{}")

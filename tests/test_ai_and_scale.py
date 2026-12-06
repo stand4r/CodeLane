@@ -1545,7 +1545,7 @@ def test_chat_sessions_are_persisted_and_new_chat_keeps_previous_history(monkeyp
         saved = chat_file(str(project))
         assert saved.is_file(), "session file must be written"
         assert "install" in saved.parts and saved.parent.name == "ai_chats"
-        assert not (project / ".codelane" / "ai_chat.json").exists()
+        assert not (project / ".kvelyra" / "ai_chat.json").exists()
         panel._history = []
         assert panel.load_chat_session() == 2
         assert [m.role for m in panel._history] == ["user", "assistant"]

@@ -570,7 +570,7 @@ class SettingsWidget(QtWidgets.QWidget):
             lambda: self.main_window.action_check_updates() if self.main_window else None)
         layout.addWidget(check_now, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         updates_hint = QtWidgets.QLabel(
-            'Обновления берутся из GitHub-релизов stand4r/CodeLane. '
+            'Обновления берутся из GitHub-релизов stand4r/Kvelyra. '
             'Для установленной версии скачивается установщик, для запуска из '
             'исходников — git pull, после чего Kvelyra перезапускается.')
         updates_hint.setWordWrap(True)

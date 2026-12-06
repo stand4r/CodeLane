@@ -21,6 +21,7 @@ SKIP_DIRS = {
     ".mypy_cache",
     ".ruff_cache",
     "htmlcov",
+    ".kvelyra",
     ".codelane",
     ".idea",
     ".vscode",

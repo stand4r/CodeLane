@@ -118,14 +118,14 @@ class AboutDialog(QtWidgets.QDialog):
         github_btn = QtWidgets.QPushButton("GitHub Репозиторий")
         github_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         github_btn.clicked.connect(
-            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/CodeLane"))
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/Kvelyra"))
         )
         btn_row.addWidget(github_btn)
 
         issues_btn = QtWidgets.QPushButton("Сообщить об ошибке")
         issues_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         issues_btn.clicked.connect(
-            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/CodeLane/issues"))
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/Kvelyra/issues"))
         )
         btn_row.addWidget(issues_btn)
 

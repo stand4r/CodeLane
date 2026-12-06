@@ -3,7 +3,7 @@
 ; there — the About dialog, updater and this installer all read that number.
 #define MyAppVersion Trim(FileRead(FileOpen("..\VERSION")))
 #define MyAppPublisher "Kvelyra Development Team"
-#define MyAppURL "https://github.com/stand4r/CodeLane"
+#define MyAppURL "https://github.com/stand4r/Kvelyra"
 #define MyAppExeName "Kvelyra.exe"
 
 #ifndef ReleaseBundle

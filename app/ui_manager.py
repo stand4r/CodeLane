@@ -88,6 +88,9 @@ class UIManager:
                 "todo", count, "#D04A4A" if urgent else "#0078D4"
             )
         )
+        self.main_window.todo_panel.task_count_changed.connect(
+            lambda *_args: self.main_window._refresh_project_center_if_open()
+        )
         side_layout.addWidget(self.main_window.todo_panel)
 
         self.main_window.intelligence_panel = ProjectIntelligenceDashboard(self.main_window)

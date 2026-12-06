@@ -52,7 +52,7 @@ def test_project_config_write_error_propagates(tmp_path):
     from core.project_state import sync_project_config
     from widgets.ProjectManager import ProjectConfig
 
-    (tmp_path / ".codelane").write_text("blocked", encoding="utf-8")
+    (tmp_path / ".kvelyra").write_text("blocked", encoding="utf-8")
     config = ProjectConfig("Test", str(tmp_path))
     with pytest.raises(OSError):
         sync_project_config(config, str(tmp_path), save=True)

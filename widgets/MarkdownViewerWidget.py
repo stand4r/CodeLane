@@ -198,6 +198,41 @@ class MarkdownViewerWidget(QtWidgets.QWidget):
                 cursor.setPosition(position + length, QtGui.QTextCursor.MoveMode.KeepAnchor)
                 cursor.mergeCharFormat(style)
 
+    @staticmethod
+    def _block_paper(block, default_paper: QtGui.QColor) -> QtGui.QColor:
+        bg = block.blockFormat().background()
+        if bg.style() != QtCore.Qt.BrushStyle.NoBrush and bg.color().alpha() > 0:
+            return bg.color()
+        return default_paper
+
+    def _style_strong(self, block, paper: QtGui.QColor, text: QtGui.QColor) -> None:
+        """Qt Markdown may paint **bold** with a highlight background; match the reading surface."""
+        cursor = QtGui.QTextCursor(block)
+        iterator = block.begin()
+        demi_bold = int(QtGui.QFont.Weight.DemiBold)
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if not fragment.isValid():
+                iterator += 1
+                continue
+            fmt = fragment.charFormat()
+            if fmt.anchorHref():
+                iterator += 1
+                continue
+            if int(fmt.fontWeight()) < demi_bold:
+                iterator += 1
+                continue
+            patch = QtGui.QTextCharFormat()
+            patch.setForeground(text)
+            patch.setBackground(paper)
+            cursor.setPosition(fragment.position())
+            cursor.setPosition(
+                fragment.position() + fragment.length(),
+                QtGui.QTextCursor.MoveMode.KeepAnchor,
+            )
+            cursor.mergeCharFormat(patch)
+            iterator += 1
+
     def set_markdown(self, markdown_text):
         bar = self.browser.verticalScrollBar()
         fraction = bar.value() / max(1, bar.maximum())
@@ -223,6 +258,10 @@ class MarkdownViewerWidget(QtWidgets.QWidget):
         palette = self.browser.palette()
         paper = palette.base().color()
         text = palette.text().color()
+        if not paper.alpha():
+            paper = palette.color(QtGui.QPalette.ColorRole.Base)
+        if not text.alpha():
+            text = palette.color(QtGui.QPalette.ColorRole.Text)
         cool = QtGui.QColor("#83a8bb" if paper.lightness() < 128 else "#426478")
         link = self._mix(text, cool, 0.55)
         self._style_tables(doc.rootFrame(), paper, text)
@@ -243,6 +282,8 @@ class MarkdownViewerWidget(QtWidgets.QWidget):
                 fmt.setBackground(palette.alternateBase())
             cursor = QtGui.QTextCursor(block)
             cursor.setBlockFormat(fmt)
+            block_paper = self._block_paper(block, paper)
+            self._style_strong(block, block_paper, text)
             self._style_links(block, link)
             if level:
                 title = block.text()

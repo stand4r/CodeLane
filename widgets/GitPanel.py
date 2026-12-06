@@ -10,7 +10,6 @@ from PyQt6.QtGui import QDesktopServices
 
 from services.github_service import GitHubService
 from core.subprocess_utils import run_hidden
-from core.git_diff import parse_shortstat
 from design.icons import codicon_icon
 from widgets.LoadingSpinner import LoadingOverlay
 from services.background import run_async
@@ -533,8 +532,6 @@ class GitPanel(QtWidgets.QFrame):
         self._needs_refresh = False
         # State read by _collect_state() on the worker thread.
         self._state_busy = False
-        # (path, mtime) -> analyzer finding count for changed files.
-        self._warning_cache = {}
         self._state_pending = False
         self._action_busy = False
         self._branches: list = []
@@ -581,6 +578,11 @@ class GitPanel(QtWidgets.QFrame):
         outer.addWidget(footer)
         self._update_auth_ui()
 
+    def _refresh_branch_button_chrome(self) -> None:
+        """Branch picker chrome: git icon + pill from theme.qss."""
+        self.branch_btn.setIcon(codicon_icon("source-control", 14, "#58A6FF"))
+        self.branch_btn.setIconSize(QtCore.QSize(14, 14))
+
     def _build_header(self) -> QtWidgets.QHBoxLayout:
         """VS Code-style section header: title on the left, 24px icon actions right."""
         header = QtWidgets.QHBoxLayout()
@@ -591,11 +593,12 @@ class GitPanel(QtWidgets.QFrame):
         self.branch_btn.setText("Нет репозитория")
         self.branch_btn.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.branch_btn.setObjectName("gitBranchButton")
-        self.branch_btn.setStyleSheet(
-            "QToolButton { border: none; background: transparent; color: #CCCCCC;"
-            " padding: 0 4px; font-size: 12px; } QToolButton:hover { background: #2A2D2E; border-radius: 2px; }"
+        self.branch_btn.setToolButtonStyle(
+            QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         )
+        self.branch_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.branch_btn.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
+        self._refresh_branch_button_chrome()
         header.addWidget(self.branch_btn, 1)
         header.addStretch()
 
@@ -748,12 +751,6 @@ class GitPanel(QtWidgets.QFrame):
         commit = self._button("Зафиксировать", self.commit_all, object_name="gitCommitButton")
         commit.setToolTip("Зафиксировать все изменения (Commit)")
         layout.addWidget(commit)
-
-        self.diff_summary = QtWidgets.QLabel("")
-        self.diff_summary.setObjectName("gitDiffSummary")
-        self.diff_summary.setWordWrap(True)
-        self.diff_summary.setToolTip("Изменения в рабочем дереве и в индексе")
-        layout.addWidget(self.diff_summary)
 
         actions = QtWidgets.QHBoxLayout()
         actions.setSpacing(4)
@@ -1179,32 +1176,16 @@ class GitPanel(QtWidgets.QFrame):
         # These read-only queries are independent. Keep the executor local to
         # this background refresh so it cannot accumulate work across refreshes.
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=5, thread_name_prefix="git-state") as pool:
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="git-state") as pool:
             status_job = pool.submit(self._run, ["status", "--porcelain"])
             remote_job = pool.submit(self._run, ["remote", "get-url", "origin"])
             branches_job = pool.submit(self._run, ["branch", "--list"])
-            total_job = pool.submit(self._run, ["diff", "HEAD", "--shortstat"])
-            staged_job = pool.submit(self._run, ["diff", "--cached", "--shortstat"])
-            worktree_job = pool.submit(self._run, ["diff", "--shortstat"])
             ok_status, status = status_job.result()
             ok_remote, remote = remote_job.result()
             ok_branches, branches = branches_job.result()
-            ok_total, total = total_job.result()
-            ok_staged, staged = staged_job.result()
-            ok_worktree, worktree = worktree_job.result()
         state["status_ok"] = ok_status
         state["status"] = status
         state["remote"] = remote if ok_remote else ""
-        if ok_total:
-            state["diffstat"] = parse_shortstat(total)
-        elif ok_worktree:
-            # No commits yet: report uncommitted worktree changes instead.
-            state["diffstat"] = parse_shortstat(worktree)
-        else:
-            state["diffstat"] = (0, 0, 0)
-        state["warnings"] = count_analyzer_warnings(
-            root, status if ok_status else "", self._warning_cache)
-        state["staged_diffstat"] = parse_shortstat(staged) if ok_staged else (0, 0, 0)
         state["branches"] = [
             line.strip().lstrip("* ").strip()
             for line in (branches if ok_branches else "").splitlines()
@@ -1255,39 +1236,9 @@ class GitPanel(QtWidgets.QFrame):
             self._state_pending = False
             QtCore.QTimer.singleShot(0, self.refresh)
 
-    @staticmethod
-    def _files_word(count: int) -> str:
-        if count % 10 == 1 and count % 100 != 11:
-            return "файл"
-        if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
-            return "файла"
-        return "файлов"
-
-    def _apply_diff_summary(self, state):
-        """Show the commit summary: worktree diffstat and what is already staged."""
-        label = getattr(self, "diff_summary", None)
-        if label is None:
-            return
-        files, added, removed = state.get("diffstat") or (0, 0, 0)
-        if not files:
-            label.setText("Изменений нет")
-            return
-        text = f"Изменения: {files} {self._files_word(files)} · +{added} −{removed}"
-        staged_files, staged_added, staged_removed = state.get("staged_diffstat") or (0, 0, 0)
-        if staged_files:
-            text += (f"  ·  в индексе: {staged_files} {self._files_word(staged_files)}"
-                     f" (+{staged_added} −{staged_removed})")
-        warnings = state.get("warnings") or 0
-        if warnings:
-            text += f"  ·  предупреждений анализатора: {warnings}"
-        label.setToolTip("Правки, ожидающие коммита: diffstat и замечания анализатора "
-                         "в изменённых файлах.")
-        label.setText(text)
-
     def _apply_state(self, state):
         """Paint the state collected by :meth:`_collect_state` (GUI thread)."""
         self.files.clear()
-        self._apply_diff_summary(state)
         if not state.get("is_dir"):
             self.not_repo_frame.hide()
             self.github_card.hide()
@@ -1339,7 +1290,7 @@ class GitPanel(QtWidgets.QFrame):
                 self.files.addItem(item)
         finally:
             self.files.setUpdatesEnabled(True)
-        self.status.setText(f"Файлов с изменениями: {self.files.count()} · ветка {self.current_branch}")
+        self.status.setText("")
 
     def _file_context_menu(self, pos):
         item = self.files.itemAt(pos)

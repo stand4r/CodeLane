@@ -1,4 +1,4 @@
-"""Профили запуска и отладки проекта: хранилище ``.codelane/run.json``.
+"""Профили запуска и отладки проекта: хранилище ``.kvelyra/run.json``.
 
 Формат файла::
 
@@ -29,7 +29,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-RUN_DIR_NAME = ".codelane"
+from core.project_state import PROJECT_FOLDER, find_project_file
+
+RUN_DIR_NAME = PROJECT_FOLDER
 RUN_FILE_NAME = "run.json"
 RUN_FILE_VERSION = 1
 
@@ -237,7 +239,7 @@ def expand(value: str, root, *, current_file: str = "") -> str:
 
 def load_profiles(root) -> RunProfiles:
     """Прочитать профили проекта; при отсутствии файла вернуть пустой набор."""
-    path = run_file_path(root)
+    path = find_project_file(root, RUN_FILE_NAME) or run_file_path(root)
     try:
         raw = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -299,10 +301,12 @@ def default_profiles(root) -> RunProfiles:
 
 
 def ensure_run_file(root, *, entry_point: str = "") -> Path:
-    """Создать ``.codelane/run.json`` с шаблоном, если файла ещё нет."""
+    """Создать ``.kvelyra/run.json`` с шаблоном, если файла ещё нет."""
     path = run_file_path(root)
-    if path.exists():
+    if path.is_file():
         return path
+    if find_project_file(root, RUN_FILE_NAME) is not None:
+        return save_profiles(root, load_profiles(root))
     profiles = default_profiles(root)
     if entry_point:
         profiles = RunProfiles(

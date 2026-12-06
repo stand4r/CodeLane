@@ -1,4 +1,4 @@
-"""F5 запускает профиль из .codelane/run.json: выбор, env, pre-launch, отладка."""
+"""F5 запускает профиль из .kvelyra/run.json: выбор, env, pre-launch, отладка."""
 import json
 import sys
 from pathlib import Path
@@ -31,7 +31,7 @@ def silent_dialogs(monkeypatch):
 
 def _make_project(tmp_path, profiles, last=""):
     root = tmp_path / "ws"
-    (root / ".codelane").mkdir(parents=True)
+    (root / ".kvelyra").mkdir(parents=True)
     (root / "main.py").write_text("print('hi')\n", encoding="utf-8")
     run_file_path(root).write_text(
         json.dumps({"version": 1, "last": last, "profiles": profiles}, ensure_ascii=False),
@@ -198,17 +198,31 @@ def test_shift_f5_debug_profile_and_fallback(tmp_path):
     assert fallback.calls.get("debug_file") is True
 
 
-def test_edit_action_creates_run_json_and_opens_it(tmp_path):
+def test_edit_action_creates_run_json_and_opens_editor_tab(tmp_path):
     root = tmp_path / "plain"
     root.mkdir()
     (root / "main.py").write_text("print(1)\n", encoding="utf-8")
     opened = []
+    tabs = []
+    tab_group = SimpleNamespace(
+        addTab=lambda widget, title: (tabs.append((widget, title)), len(tabs) - 1)[1],
+        setCurrentIndex=lambda index: None,
+        widget=lambda index: tabs[index][0] if 0 <= index < len(tabs) else None,
+        count=lambda: len(tabs),
+    )
     owner = _owner(root)
     owner.file_manager = SimpleNamespace(open_file=lambda path: opened.append(path))
+    owner.active_tab_widget = tab_group
+    owner._find_special_tab = lambda kind: None
+    owner._set_active_group = lambda group: None
+    owner._sync_special_activity = lambda: None
+    owner.editor_groups = lambda: [tab_group]
+    owner.current_project = SimpleNamespace(root_path=str(root), name="plain")
 
     path = ModernMainWindow.action_edit_run_profiles(owner)
 
     assert path is not None and path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))
     assert any(item["name"].startswith("Запуск") for item in data["profiles"])
-    assert opened and opened[0].endswith("run.json")
+    assert tabs and tabs[0][0].property("pyscribeSpecial") == "projectRunProfiles"
+    assert not opened

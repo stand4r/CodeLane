@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import queue
 import time
 from datetime import datetime
 from typing import Optional
@@ -771,6 +772,10 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self._analysis_generation = 0
         self._refresh_pending = False
         self._last_progress_at = 0.0
+        self._analysis_progress_queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._analysis_progress_timer = QtCore.QTimer(self)
+        self._analysis_progress_timer.setInterval(80)
+        self._analysis_progress_timer.timeout.connect(self._pump_analysis_progress)
         self.enabled_analyzers = {'structure', 'dependencies', 'health'}
         self.student_tips = []
         self._build()
@@ -1321,7 +1326,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             CustomDialog("Диспетчер задач недоступен. Откройте проект и повторите.").exec()
             return
         if store.root is None:
-            CustomDialog("Сначала откройте проект: задачи сохраняются в .codelane/tasks.json.").exec()
+            CustomDialog("Сначала откройте проект: задачи сохраняются в .kvelyra/tasks.json.").exec()
             return
 
         created, skipped = store.add_many(self._task_from_tip(tip) for tip in tips)
@@ -1722,9 +1727,15 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             self.set_project(str(Path(folder).resolve()))
 
     def set_project(self, root: Optional[str], analyzers=None):
-        if str(root) != str(getattr(self.engine, 'root', None)):
+        new_analyzers = set({'structure', 'dependencies', 'health'} if analyzers is None else analyzers)
+        root_path = str(Path(root).resolve()) if root else None
+        current_root = getattr(self.engine, 'root', None)
+        current_path = str(Path(current_root).resolve()) if current_root else None
+        if root_path == current_path and new_analyzers == self.enabled_analyzers:
+            return
+        if root_path != current_path:
             self.editor_path_hint = None
-        self.enabled_analyzers = set({'structure', 'dependencies', 'health'} if analyzers is None else analyzers)
+        self.enabled_analyzers = new_analyzers
         # Invalidate any analysis still running for the previous project: its
         # result must never be painted for the newly opened one.
         self._analysis_generation += 1
@@ -1816,27 +1827,71 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.progress.show()
         self.refresh_button.setEnabled(False)
 
-        worker = AnalysisWorker(
-            self._worker_engine,
-            should_stop=lambda gen=generation: self._is_stale(gen))
-        self._worker = worker
+        self._worker = None
+        last_progress_at = [0.0]
+        while True:
+            try:
+                self._analysis_progress_queue.get_nowait()
+            except queue.Empty:
+                break
+        self._analysis_progress_timer.start()
 
-        worker.progress.connect(
-            lambda current, total, name, gen=generation:
-            self._on_progress(current, total, name, gen))
-        worker.finished.connect(
-            lambda result, gen=generation: self._on_finished(result, gen))
-        worker.failed.connect(
-            lambda message, gen=generation: self._on_failed(message, gen))
-        self._thread = run_async(
-            worker.run,
-            parent=self,
-            on_done=lambda _result, gen=generation: self._analysis_job_finished(gen),
-            on_error=lambda _message, gen=generation: self._analysis_job_finished(gen))
+        def job():
+            if self._is_stale(generation):
+                raise InterruptedError("Project analysis cancelled")
+            engine = self._worker_engine
+
+            def progress(current, total, name):
+                if self._is_stale(generation):
+                    raise InterruptedError("Project analysis cancelled")
+                now = time.monotonic()
+                if current < total and (now - last_progress_at[0]) < 0.12:
+                    return
+                last_progress_at[0] = now
+                self._analysis_progress_queue.put((current, total, name, generation))
+
+            return engine.analyze(progress)
+
+        def on_done(result):
+            try:
+                if not self._is_stale(generation):
+                    self._on_finished(result, generation)
+            finally:
+                self._analysis_job_finished(generation)
+
+        def on_error(message):
+            try:
+                if not self._is_stale(generation):
+                    self._on_failed(message, generation)
+            finally:
+                self._analysis_job_finished(generation)
+
+        self._thread = run_async(job, parent=self, on_done=on_done, on_error=on_error)
 
     def _is_stale(self, generation) -> bool:
         """True for results that belong to a project the user already left."""
         return generation is not None and generation != self._analysis_generation
+
+    def _drain_analysis_progress_queue(self):
+        while True:
+            try:
+                current, total, name, generation = self._analysis_progress_queue.get_nowait()
+            except queue.Empty:
+                break
+            if not self._is_stale(generation):
+                self._on_progress(current, total, name, generation)
+
+    def _pump_analysis_progress(self):
+        self._drain_analysis_progress_queue()
+
+    def _stop_analysis_progress_pump(self):
+        self._analysis_progress_timer.stop()
+        self._drain_analysis_progress_queue()
+
+    def _release_analysis_overlay(self):
+        self.loading_overlay.stop()
+        self.progress.hide()
+        self.refresh_button.setEnabled(True)
 
     def _on_progress(self, current, total, name, generation=None):
         if self._is_stale(generation):
@@ -1853,12 +1908,19 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.status.setText(f'Анализ: {name}…')
 
     def _analysis_job_finished(self, generation=None):
-        if self._is_stale(generation):
-            return
+        stale = self._is_stale(generation)
         self._thread = None
         self._worker = None
+        self._stop_analysis_progress_pump()
+        if stale:
+            if getattr(self, "_refresh_pending", False) and self.engine:
+                self._refresh_pending = False
+                pending = self._analysis_generation
+                QtCore.QTimer.singleShot(0, lambda: None if self._is_stale(pending) else self.refresh())
+            else:
+                self._release_analysis_overlay()
+            return
         if getattr(self, "_refresh_pending", False) and self.engine:
-            # A newer project was requested while this analysis was running.
             self._refresh_pending = False
             pending = self._analysis_generation
             QtCore.QTimer.singleShot(0, lambda: None if self._is_stale(pending) else self.refresh())
@@ -1875,6 +1937,8 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self._analysis_generation += 1
         self._thread = None
         self._worker = None
+        self._stop_analysis_progress_pump()
+        self._release_analysis_overlay()
         self._adversary_thread = None
         self._adversary_worker = None
 

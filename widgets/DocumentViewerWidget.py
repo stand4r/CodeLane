@@ -324,6 +324,14 @@ class DocumentViewerWidget(QtWidgets.QWidget):
     def _show_page_number(self, page, total):
         self.status.setText(f"Страница {page} из {total} · Режим чтения")
 
+    def go_to_page(self, page: int) -> None:
+        """Scroll the reading canvas to a 1-based page number."""
+        if not hasattr(self, "canvas") or self.canvas.page_count < 1:
+            return
+        page = max(1, min(int(page or 1), self.canvas.page_count))
+        pitch = self.canvas._page_pitch()
+        self.canvas.verticalScrollBar().setValue(round((page - 1) * pitch))
+
     def _render(self, *_args):
         if self._busy:
             return

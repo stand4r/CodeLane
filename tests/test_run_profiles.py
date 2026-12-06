@@ -1,4 +1,4 @@
-"""Профили запуска и отладки: .codelane/run.json, F5 и pre-launch шаги."""
+"""Профили запуска и отладки: .kvelyra/run.json, F5 и pre-launch шаги."""
 import json
 import sys
 from pathlib import Path
@@ -27,7 +27,7 @@ from core.run_profiles import (
 def project(tmp_path):
     root = tmp_path / "demo"
     root.mkdir()
-    (root / ".codelane").mkdir()
+    (root / ".kvelyra").mkdir()
     (root / "main.py").write_text("print('hi')\n", encoding="utf-8")
     return root
 

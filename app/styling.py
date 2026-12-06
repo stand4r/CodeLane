@@ -250,7 +250,7 @@ def _load_design_qss(base_path: Path) -> str:
             "@glass_text@": foreground.name(),
             "@chat_warning@": "#825100" if surface.lightness() >= 128 else "#E2B86B",
             "@markdown_paper@": tint(0.075),
-            "@markdown_text@": tint(0.83),
+            "@markdown_text@": colors["text_primary"],
             "@glass_focus@": accent,
             "@soft_border@": tint(0.25 if light else 0.10),
             "@splitter_border@": tint(0.32) if light else colors["border_color"],

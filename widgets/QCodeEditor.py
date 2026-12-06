@@ -1872,10 +1872,16 @@ class CodeEditor(EnhancedTextEdit):
                 return
         if event.key() == Qt.Key.Key_F5:
             win = self.window()
-            if ctrl and hasattr(win, 'action_run_project'):
+            if ctrl and hasattr(win, "action_run_project"):
                 win.action_run_project()
                 return
-            if hasattr(win, 'action_run_file'):
+            if shift and hasattr(win, "action_debug_from_shortcut"):
+                win.action_debug_from_shortcut()
+                return
+            if hasattr(win, "action_run_from_f5"):
+                win.action_run_from_f5()
+                return
+            if hasattr(win, "action_run_file"):
                 win.action_run_file()
                 return
         if ctrl and event.key() == Qt.Key.Key_G:

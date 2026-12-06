@@ -1,5 +1,5 @@
 # =============================================================================
-# CodeLane IDE - Git Ignore Configuration
+# Kvelyra IDE - Git Ignore Configuration
 # =============================================================================
 
 # --- Byte-compiled / Python artifacts ---
@@ -34,9 +34,10 @@ installer_output/
 session.pkl
 projects.json
 config/github_auth.json
-# Agent chat sessions and other per-project CodeLane state.
-.pyscribe/
+# Agent chat sessions and other per-project Kvelyra state.
+.kvelyra/
 .codelane/
+.pyscribe/
 logs/*.log
 logs/*.log.*
 # Диагностические выгрузки прогонов (stdout/stderr тестов и отладки)

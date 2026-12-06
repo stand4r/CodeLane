@@ -52,10 +52,10 @@ def test_task_card_signals(qapp):
     card = TaskCardWidget(task)
 
     status_events = []
-    card.task_status_changed.connect(lambda tid, done: status_events.append((tid, done)))
+    card.task_status_changed.connect(lambda tid, status: status_events.append((tid, status)))
     card.check_circle.click()
     assert len(status_events) == 1
-    assert status_events[0] == ("t1", True)
+    assert status_events[0] == ("t1", "done")
 
     prio_events = []
     card.task_priority_changed.connect(lambda tid, prio: prio_events.append((tid, prio)))
@@ -146,7 +146,7 @@ def test_todo_panel_lists_every_task(qapp):
 def test_todo_panel_loads_saved_project_tasks(qapp, tmp_path):
     import json
 
-    state_dir = tmp_path / ".codelane"
+    state_dir = tmp_path / ".kvelyra"
     state_dir.mkdir()
     (state_dir / "tasks.json").write_text(json.dumps({
         "version": 1,
@@ -201,14 +201,18 @@ def test_todo_panel_location_jump_signal(qapp):
         panel = TodoPanel()
         panel.set_project(td)
 
-        file_path = os.path.join(td, "src", "main.py")
-        panel.task_store.add("Задача с привязкой", file=file_path, line=77)
+        rel_path = "src/main.py"
+        file_path = os.path.join(td, rel_path)
+        Path(file_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(file_path).write_text("pass\n", encoding="utf-8")
+        panel.task_store.add("Задача с привязкой", file=rel_path, line=77)
         panel._render_tasks()
 
         jumped = []
         panel.open_location_requested.connect(lambda f, l: jumped.append((f, l)))
 
-        panel._jump_to_location(file_path, 77)
+        anchor = panel.task_store.tasks[0].anchor
+        panel._jump_to_task_anchor(anchor)
         assert len(jumped) == 1
         assert jumped[0] == (str(Path(file_path).resolve()), 77)
 

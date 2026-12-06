@@ -272,7 +272,7 @@ class Explorer(QtWidgets.QTreeView):
                 )
 
     def _project_root(self):
-        """Корень открытого проекта (нужен для шаблонов .codelane/templates/)."""
+        """Корень открытого проекта (нужен для шаблонов .kvelyra/templates/)."""
         window = self.window()
         project = getattr(window, "current_project", None)
         root = getattr(project, "root_path", None) if project else None

@@ -53,7 +53,7 @@ def test_default_templates_cover_required_kinds():
 
 def test_ensure_templates_writes_project_files(tmp_path):
     directory = ensure_templates(tmp_path)
-    assert directory == tmp_path / ".codelane" / "templates"
+    assert directory == tmp_path / ".kvelyra" / "templates"
     assert directory.is_dir()
     for template in default_templates():
         target = directory / f"{template.id}.json"
@@ -83,7 +83,7 @@ def test_load_templates_without_project_creates_nothing(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     templates = load_templates(None)
     assert {template.id for template in templates} == set(DEFAULT_TEMPLATE_IDS)
-    assert not (tmp_path / ".codelane").exists()
+    assert not (tmp_path / ".kvelyra").exists()
 
 
 def test_load_templates_reads_custom_template(tmp_path):

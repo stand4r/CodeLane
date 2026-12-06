@@ -54,7 +54,7 @@ __all__ = [
     "restart_application",
 ]
 
-GITHUB_REPO = "stand4r/CodeLane"
+GITHUB_REPO = "stand4r/Kvelyra"
 API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"
 _UA = "Kvelyra-Updater/1.0 (+%s)" % RELEASES_PAGE

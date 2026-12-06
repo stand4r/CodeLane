@@ -1,4 +1,4 @@
-"""Выбор профиля запуска (.codelane/run.json) в верхней панели Kvelyra."""
+"""Выбор профиля запуска (.kvelyra/run.json) в верхней панели Kvelyra."""
 from __future__ import annotations
 
 from PyQt6 import QtCore, QtWidgets
@@ -26,7 +26,7 @@ class RunProfileSelector(QtWidgets.QWidget):
 
         self.combo = QtWidgets.QComboBox(self)
         self.combo.setObjectName("runProfileCombo")
-        self.combo.setToolTip("Профиль запуска из .codelane/run.json")
+        self.combo.setToolTip("Профиль запуска из .kvelyra/run.json")
         self.combo.setMinimumWidth(130)
         self.combo.setMaximumWidth(220)
         self.combo.currentTextChanged.connect(self.profile_changed.emit)
@@ -84,7 +84,7 @@ class RunProfileSelector(QtWidgets.QWidget):
 
     @staticmethod
     def _tooltip(prefix: str, names) -> str:
-        base = prefix or "Профиль запуска из .codelane/run.json"
+        base = prefix or "Профиль запуска из .kvelyra/run.json"
         if not names:
             return base
         return base + "\n" + "\n".join(f"• {name}" for name in names)

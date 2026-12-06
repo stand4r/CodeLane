@@ -1,4 +1,4 @@
-"""Панель задач проекта (`.codelane/tasks.json`)."""
+"""Панель задач проекта — данные в ``.kvelyra/tasks.json``."""
 from __future__ import annotations
 
 import datetime
@@ -10,7 +10,8 @@ from typing import Optional
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, pyqtSignal
 
-from core.project_tasks import STATUSES, Task, TaskStore
+from core.project_state import PROJECT_FOLDER
+from core.project_tasks import ANCHOR_KINDS, STATUSES, Task, TaskAnchor, TaskStore, resolve_anchor_path
 from design.icons import line_icon, set_line_icon
 
 logger = logging.getLogger(__name__)
@@ -125,10 +126,10 @@ class StarButton(QtWidgets.QAbstractButton):
 
 
 class TaskCardWidget(QtWidgets.QFrame):
-    task_status_changed = pyqtSignal(str, bool)
+    task_status_changed = pyqtSignal(str, str)
     task_priority_changed = pyqtSignal(str, str)
     task_delete_requested = pyqtSignal(str)
-    open_location_requested = pyqtSignal(str, int)
+    open_anchor_requested = pyqtSignal(object)
 
     def __init__(self, task: Task, parent=None):
         super().__init__(parent)
@@ -212,6 +213,15 @@ class TaskCardWidget(QtWidgets.QFrame):
 
         meta_layout.addStretch()
         body_layout.addLayout(meta_layout)
+
+        self._anchor_mark = QtWidgets.QLabel(self.task.anchor.mark if self.task.has_anchor else "")
+        self._anchor_mark.setObjectName("taskAnchorMark")
+        self._anchor_mark.setVisible(False)
+        if self.task.has_anchor:
+            kind = ANCHOR_KINDS.get(self.task.anchor.kind, self.task.anchor.kind)
+            self._anchor_mark.setToolTip(f"Привязка: {kind} · {self.task.anchor.path}")
+        body_layout.addWidget(self._anchor_mark)
+
         layout.addLayout(body_layout, 1)
 
         is_starred = self.task.priority in ("urgent", "high")
@@ -222,7 +232,7 @@ class TaskCardWidget(QtWidgets.QFrame):
 
     def _on_check_clicked(self):
         new_state = self.check_circle.isChecked()
-        self.task_status_changed.emit(self.task.id, new_state)
+        self.task_status_changed.emit(self.task.id, "done" if new_state else "todo")
 
     def _on_star_clicked(self):
         new_starred = self.star_btn.isChecked()
@@ -230,12 +240,12 @@ class TaskCardWidget(QtWidgets.QFrame):
         self.task_priority_changed.emit(self.task.id, new_priority)
 
     def _on_location_clicked(self):
-        if self.task.file:
-            self.open_location_requested.emit(self.task.file, max(1, self.task.line))
+        if self.task.has_anchor:
+            self.open_anchor_requested.emit(self.task.anchor)
 
     def mouseDoubleClickEvent(self, event):
-        if self.task.file:
-            self.open_location_requested.emit(self.task.file, max(1, self.task.line))
+        if self.task.has_anchor:
+            self.open_anchor_requested.emit(self.task.anchor)
         super().mouseDoubleClickEvent(event)
 
     def contextMenuEvent(self, event):
@@ -263,7 +273,9 @@ class TaskCardWidget(QtWidgets.QFrame):
             line_icon("back" if self.task.is_done else "check"),
             "Вернуть в активные" if self.task.is_done else "Отметить как выполненную"
         )
-        act_toggle.triggered.connect(lambda: self.task_status_changed.emit(self.task.id, not self.task.is_done))
+        act_toggle.triggered.connect(
+            lambda: self.task_status_changed.emit(self.task.id, "todo" if self.task.is_done else "done")
+        )
 
         is_starred = self.task.priority in ("urgent", "high")
         act_star = menu.addAction(line_icon("star"), "Снять отметку важности" if is_starred else "Отметить как важную")
@@ -276,12 +288,14 @@ class TaskCardWidget(QtWidgets.QFrame):
             act = status_menu.addAction(s_label)
             if self.task.status == s_key:
                 act.setEnabled(False)
-            act.triggered.connect(lambda checked=False, sk=s_key: self.task_status_changed.emit(self.task.id, sk == "done"))
+            act.triggered.connect(
+                lambda checked=False, sk=s_key: self.task_status_changed.emit(self.task.id, sk)
+            )
 
         menu.addSeparator()
 
-        if self.task.file:
-            act_goto = menu.addAction(line_icon("code"), "Перейти к привязанному коду")
+        if self.task.has_anchor:
+            act_goto = menu.addAction(line_icon("code"), "Перейти к привязке в проекте")
             act_goto.triggered.connect(self._on_location_clicked)
 
         act_copy = menu.addAction(line_icon("copy"), "Копировать текст задачи")
@@ -297,6 +311,7 @@ class TaskCardWidget(QtWidgets.QFrame):
 
 class TodoPanel(QtWidgets.QWidget):
     open_location_requested = pyqtSignal(str, int)
+    open_anchor_requested = pyqtSignal(object)
     task_count_changed = pyqtSignal(int, bool)
 
     def __init__(self, main_window=None, parent=None):
@@ -501,19 +516,35 @@ class TodoPanel(QtWidgets.QWidget):
             return
 
         priority = "urgent" if self.add_star_btn.isChecked() else "medium"
+        anchor = None
+        if self.main_window and hasattr(self.main_window, "capture_task_anchor"):
+            try:
+                anchor = self.main_window.capture_task_anchor()
+            except Exception:
+                logger.exception("Не удалось привязать задачу к месту в проекте")
+        if self.root_path is None:
+            self.input_task_title.setToolTip(
+                f"Откройте проект — задачи сохраняются в {PROJECT_FOLDER}/tasks.json"
+            )
+            return
         self.task_store.add(
             title=title,
             priority=priority,
             source="manual",
-            tag="TASK"
+            tag="TASK",
+            anchor=anchor,
         )
 
+        if self.task_store.error:
+            self.input_task_title.setToolTip(self.task_store.error)
+            return
+        self.input_task_title.setToolTip("")
         self.input_task_title.clear()
         self.add_star_btn.setChecked(False)
         self._render_tasks()
 
-    def _on_task_status_changed(self, task_id: str, is_done: bool):
-        self.task_store.set_status(task_id, "done" if is_done else "todo")
+    def _on_task_status_changed(self, task_id: str, status: str):
+        self.task_store.set_status(task_id, status)
         self._render_tasks()
 
     def _on_task_priority_changed(self, task_id: str, priority: str):
@@ -523,6 +554,17 @@ class TodoPanel(QtWidgets.QWidget):
     def _on_task_delete_requested(self, task_id: str):
         self.task_store.remove(task_id)
         self._render_tasks()
+
+    def _jump_to_task_anchor(self, anchor: TaskAnchor):
+        if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
+            return
+        self.open_anchor_requested.emit(anchor)
+        if self.main_window and hasattr(self.main_window, "open_task_anchor"):
+            self.main_window.open_task_anchor(anchor, self.root_path)
+            return
+        if anchor.kind == "code":
+            abs_path = resolve_anchor_path(self.root_path, anchor)
+            self._jump_to_location(abs_path, max(1, anchor.line or 1))
 
     def _jump_to_location(self, file_rel_or_abs: str, line: int):
         if not file_rel_or_abs:
@@ -566,7 +608,7 @@ class TodoPanel(QtWidgets.QWidget):
             card.task_status_changed.connect(self._on_task_status_changed)
             card.task_priority_changed.connect(self._on_task_priority_changed)
             card.task_delete_requested.connect(self._on_task_delete_requested)
-            card.open_location_requested.connect(self._jump_to_location)
+            card.open_anchor_requested.connect(self._jump_to_task_anchor)
             self.cards_layout.addWidget(card)
 
         if done_tasks:
@@ -597,7 +639,7 @@ class TodoPanel(QtWidgets.QWidget):
                     card.task_status_changed.connect(self._on_task_status_changed)
                     card.task_priority_changed.connect(self._on_task_priority_changed)
                     card.task_delete_requested.connect(self._on_task_delete_requested)
-                    card.open_location_requested.connect(self._jump_to_location)
+                    card.open_anchor_requested.connect(self._jump_to_task_anchor)
                     self.cards_layout.addWidget(card)
 
         if not active_tasks and not done_tasks:

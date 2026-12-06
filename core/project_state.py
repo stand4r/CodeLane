@@ -6,8 +6,28 @@ from tempfile import NamedTemporaryFile
 
 from core.logging_config import get_logger
 
-PROJECT_FOLDER = ".codelane"
+PROJECT_FOLDER = ".kvelyra"
+LEGACY_PROJECT_FOLDERS = (".codelane", ".pyscribe")
 logger = get_logger("project_state")
+
+
+def legacy_project_folders() -> tuple[str, ...]:
+    return LEGACY_PROJECT_FOLDERS
+
+
+def project_data_dir(root) -> Path:
+    """Primary directory for project-local Kvelyra state."""
+    return Path(root) / PROJECT_FOLDER
+
+
+def find_project_file(root, name: str) -> Path | None:
+    """First existing file named ``name`` under .kvelyra or legacy project folders."""
+    root = Path(root)
+    for folder in (PROJECT_FOLDER, *LEGACY_PROJECT_FOLDERS):
+        path = root / folder / name
+        if path.is_file():
+            return path
+    return None
 
 
 def write_json(target: Path, payload) -> None:
@@ -24,12 +44,19 @@ def write_json(target: Path, payload) -> None:
 
 
 def project_state_file(root, name: str, *, legacy=None, default=None) -> Path:
-    """Use project-local state, seeding it once from the previous location."""
+    """Use project-local state, seeding it once from a legacy location."""
     root = Path(root)
     target = root / PROJECT_FOLDER / name
-    previous = Path(legacy) if legacy is not None else root / ".pyscribe" / name
     if target.exists():
         return target
+    candidates: list[Path] = []
+    if legacy is not None:
+        candidates.append(Path(legacy))
+    for folder in LEGACY_PROJECT_FOLDERS:
+        candidates.append(root / folder / name)
+    previous = next((path for path in candidates if path.is_file()), None)
+    if previous is None:
+        previous = candidates[0] if candidates else root / LEGACY_PROJECT_FOLDERS[0] / name
     try:
         payload = json.loads(previous.read_text(encoding="utf-8")) if previous.is_file() else default
     except (OSError, ValueError):
@@ -40,7 +67,7 @@ def project_state_file(root, name: str, *, legacy=None, default=None) -> Path:
             write_json(target, payload)
     except OSError:
         logger.warning("Не удалось подготовить %s", target, exc_info=True)
-        if legacy is not None or previous.is_file():
+        if previous.is_file():
             return previous
     return target
 

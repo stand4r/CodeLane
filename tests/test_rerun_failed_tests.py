@@ -145,7 +145,7 @@ def test_last_run_is_saved_and_restored_between_sessions(tmp_path, monkeypatch):
 
 
 def test_corrupted_last_run_file_is_ignored(tmp_path):
-    state = tmp_path / ".codelane" / "last_test_run.json"
+    state = tmp_path / ".kvelyra" / "last_test_run.json"
     state.parent.mkdir(parents=True)
     state.write_text("{not json", encoding="utf-8")
     panel = ResultsPanel(tmp_path, sys.executable, lambda *_: None)

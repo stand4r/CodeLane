@@ -54,7 +54,12 @@ class ExtensionManager:
     def load_project_extensions(self, *, confirm=None) -> None:
         installed = self.app_root / "extensions" / "installed"
         root = self.context.root_path
-        project_extensions = self.discover([root / ".pyscribe" / "extensions"]) if root else []
+        from core.project_state import LEGACY_PROJECT_FOLDERS, PROJECT_FOLDER
+
+        project_extensions = []
+        if root:
+            for folder in (PROJECT_FOLDER,) + LEGACY_PROJECT_FOLDERS + (".pyscribe",):
+                project_extensions.extend(self.discover([root / folder / "extensions"]))
         if project_extensions and confirm and confirm(root):
             for directory, manifest in project_extensions:
                 self._activate(directory, manifest)

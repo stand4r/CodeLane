@@ -6,10 +6,137 @@ import subprocess
 import time
 from pathlib import Path
 
-from PyQt6 import QtCore, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
-from core.project_tasks import TaskStore
+from core.project_tasks import Task, TaskAnchor, TaskStore
+from core.run_profiles import RunProfileError, load_profiles
 from core.subprocess_utils import run_hidden
+from widgets.TodoPanel import CheckCircleButton
+
+
+class CenterTaskRow(QtWidgets.QFrame):
+    """Compact task row for the project center «Текущая работа» card."""
+
+    status_changed = QtCore.pyqtSignal(str, bool)
+
+    def __init__(self, task: Task, parent=None):
+        super().__init__(parent)
+        self.task = task
+        self.setObjectName("centerTaskRow")
+        self.setProperty("done", "true" if task.is_done else "false")
+        in_progress = task.status == "doing" and not task.is_done
+        self.setProperty("doing", "true" if in_progress else "false")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(8)
+
+        self.check_circle = CheckCircleButton(checked=task.is_done, parent=self)
+        self.check_circle.setFixedSize(24, 24)
+        self.check_circle.setToolTip(
+            "Вернуть в активные" if task.is_done else "Отметить выполненной"
+        )
+        self.check_circle.clicked.connect(self._on_check)
+        layout.addWidget(self.check_circle, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+        title = QtWidgets.QLabel(task.title)
+        title.setObjectName("centerTaskTitle")
+        title.setProperty("done", "true" if task.is_done else "false")
+        title.setWordWrap(True)
+        font = title.font()
+        font.setPointSize(10)
+        if task.is_done:
+            font.setStrikeOut(True)
+        elif task.status == "doing":
+            font.setWeight(QtGui.QFont.Weight.DemiBold)
+        title.setFont(font)
+        layout.addWidget(title, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+        anchor_mark = QtWidgets.QLabel(task.anchor.mark if task.has_anchor else "")
+        anchor_mark.setObjectName("taskAnchorMark")
+        anchor_mark.setVisible(False)
+        layout.addWidget(anchor_mark)
+
+        if task.status == "doing" and not task.is_done:
+            badge = QtWidgets.QLabel("В работе")
+            badge.setObjectName("centerTaskBadgeDoing")
+            layout.addWidget(badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+    def _on_check(self):
+        done = self.check_circle.isChecked()
+        if done == self.task.is_done:
+            return
+        self.status_changed.emit(self.task.id, done)
+
+
+def _git_path_from_porcelain(line: str) -> str:
+    path = line[3:].strip() if len(line) > 3 else line.strip()
+    if " -> " in path:
+        path = path.split(" -> ", 1)[1].strip()
+    return path
+
+
+def _git_status_badge(xy: str) -> tuple[str, str]:
+    code = (xy or "").ljust(2)
+    if code == "??":
+        return "Новый", "centerGitBadgeNew"
+    if "D" in code:
+        return "Удалён", "centerGitBadgeDeleted"
+    if "A" in code or "?" in code[1]:
+        return "Добавл.", "centerGitBadgeAdded"
+    if "M" in code or "U" in code or "R" in code:
+        return "Изменён", "centerGitBadgeModified"
+    short = code.strip() or "?"
+    return short, "centerGitBadgeModified"
+
+
+def _format_task_summary(todo_count: int, doing_count: int, done_count: int) -> str:
+    parts: list[str] = []
+    if todo_count:
+        parts.append(f"{todo_count} к выполнению")
+    if doing_count:
+        parts.append(f"{doing_count} в работе")
+    if done_count or not parts:
+        parts.append(f"{done_count} завершено")
+    return " · ".join(parts)
+
+
+def _plural_changed_files(count: int) -> str:
+    n = abs(int(count))
+    if n % 100 in (11, 12, 13, 14):
+        return "изменённых файлов"
+    if n % 10 == 1:
+        return "изменённый файл"
+    if n % 10 in (2, 3, 4):
+        return "изменённых файла"
+    return "изменённых файлов"
+
+
+class CenterGitChangeRow(QtWidgets.QFrame):
+    """One line from ``git status --porcelain`` in the repository card."""
+
+    def __init__(self, porcelain_line: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("centerGitChangeRow")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        path = _git_path_from_porcelain(porcelain_line)
+        badge_text, badge_name = _git_status_badge(porcelain_line[:2])
+
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(8, 5, 8, 5)
+        layout.setSpacing(8)
+
+        badge = QtWidgets.QLabel(badge_text)
+        badge.setObjectName(badge_name)
+        layout.addWidget(badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+        name = QtWidgets.QLabel(Path(path).name or path)
+        name.setObjectName("centerGitFileName")
+        name.setToolTip(path)
+        name.setWordWrap(False)
+        layout.addWidget(name, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
 
 class ProjectCenter(QtWidgets.QWidget):
@@ -17,6 +144,7 @@ class ProjectCenter(QtWidgets.QWidget):
         super().__init__(parent)
         self.setProperty("pyscribeSpecial", "projectCenter")
         self.root: Path | None = None
+        self._legacy_launch_command = ""
         self._last_refresh = 0.0
         self.on_run = None
         self.on_tasks = None
@@ -25,9 +153,9 @@ class ProjectCenter(QtWidgets.QWidget):
         self.on_ai = None
         self.on_quick_open = None
         self.on_terminal = None
-        self.on_explorer = None
-        self.on_problems = None
+        self.on_analyzers = None
         self.on_run_settings = None
+        self.analysis_snapshot = None
         self._build_ui()
 
     def _build_ui(self):
@@ -60,14 +188,31 @@ class ProjectCenter(QtWidgets.QWidget):
         header.addWidget(refresh)
         page.addLayout(header)
 
-        summary_card, summary = self._card("Краткая сводка")
-        metrics = QtWidgets.QHBoxLayout()
-        metrics.setSpacing(12)
-        self.summary_tasks = self._metric(metrics, "ЗАДАЧИ")
-        self.summary_git = self._metric(metrics, "GIT")
-        self.summary_changes = self._metric(metrics, "ИЗМЕНЕНИЯ")
-        self.summary_next = self._metric(metrics, "СЛЕДУЮЩИЙ ШАГ")
-        summary.addLayout(metrics)
+        summary_card, summary = self._card()
+        metrics_primary = QtWidgets.QHBoxLayout()
+        metrics_primary.setSpacing(12)
+        self.summary_tasks = self._metric(metrics_primary, "ЗАДАЧИ")
+        self.summary_git = self._metric(metrics_primary, "GIT")
+        self.summary_changes = self._metric(metrics_primary, "ИЗМЕНЕНИЯ")
+        summary.addLayout(metrics_primary)
+
+        metrics_analysis = QtWidgets.QHBoxLayout()
+        metrics_analysis.setSpacing(12)
+        self.summary_files = self._metric(metrics_analysis, "ФАЙЛОВ")
+        self.summary_lines = self._metric(metrics_analysis, "СТРОК КОДА")
+        self.summary_functions = self._metric(metrics_analysis, "ФУНКЦИЙ")
+        self.summary_classes = self._metric(metrics_analysis, "КЛАССОВ")
+        for value in (
+            self.summary_files,
+            self.summary_lines,
+            self.summary_functions,
+            self.summary_classes,
+        ):
+            value.setToolTip("Данные анализатора проекта")
+        analysis_hint = self._label("Анализ проекта", "centerMuted")
+        analysis_hint.setToolTip("Файлы исходников, объём и структура по результатам анализатора")
+        summary.addWidget(analysis_hint)
+        summary.addLayout(metrics_analysis)
         page.addWidget(summary_card)
 
         grid = QtWidgets.QGridLayout()
@@ -79,7 +224,7 @@ class ProjectCenter(QtWidgets.QWidget):
 
         task_card, task_layout = self._card("Текущая работа")
         self.task_list = QtWidgets.QVBoxLayout()
-        self.task_list.setSpacing(5)
+        self.task_list.setSpacing(6)
         task_layout.addLayout(self.task_list)
         task_row = QtWidgets.QHBoxLayout()
         self.quick_task = QtWidgets.QLineEdit()
@@ -97,7 +242,7 @@ class ProjectCenter(QtWidgets.QWidget):
         self.git_state.setWordWrap(True)
         git_layout.addWidget(self.git_state)
         self.git_changes = QtWidgets.QVBoxLayout()
-        self.git_changes.setSpacing(4)
+        self.git_changes.setSpacing(6)
         git_layout.addLayout(self.git_changes)
         git_layout.addStretch()
         self.git_button = QtWidgets.QPushButton("Открыть Git")
@@ -106,18 +251,42 @@ class ProjectCenter(QtWidgets.QWidget):
         grid.addWidget(git_card, 0, 1)
 
         run_card, run_layout = self._card("Запуск проекта")
-        self.launch_hint = self._label("", "centerMuted")
-        self.launch_hint.setWordWrap(True)
-        run_layout.addWidget(self.launch_hint)
-        run_layout.addStretch()
+        self.run_profile_pill = QtWidgets.QFrame()
+        self.run_profile_pill.setObjectName("centerRunProfilePill")
+        self.run_profile_pill.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        pill_layout = QtWidgets.QHBoxLayout(self.run_profile_pill)
+        pill_layout.setContentsMargins(10, 8, 10, 8)
+        pill_layout.setSpacing(10)
+        self.run_badge = QtWidgets.QLabel("F5")
+        self.run_badge.setObjectName("centerRunBadge")
+        pill_layout.addWidget(self.run_badge, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        run_text = QtWidgets.QVBoxLayout()
+        run_text.setSpacing(2)
+        self.run_profile_name = self._label("—", "centerRunProfileName")
+        self.run_command_label = self._label("", "centerRunCommand")
+        self.run_command_label.setWordWrap(True)
+        self.run_command_label.setTextInteractionFlags(
+            QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        run_text.addWidget(self.run_profile_name)
+        run_text.addWidget(self.run_command_label)
+        pill_layout.addLayout(run_text, 1)
+        run_layout.addWidget(self.run_profile_pill)
+        self.run_empty_hint = self._label("", "centerMuted")
+        self.run_empty_hint.setWordWrap(True)
+        run_layout.addWidget(self.run_empty_hint)
         run_row = QtWidgets.QHBoxLayout()
+        run_row.setSpacing(8)
         run_button = QtWidgets.QPushButton("Запустить")
         run_button.setObjectName("primaryCenterButton")
         run_button.clicked.connect(lambda: self._invoke(self.on_run))
         run_row.addWidget(run_button)
-        run_settings = QtWidgets.QPushButton("Настроить запуск")
+        run_settings = QtWidgets.QPushButton("Настроить")
+        run_settings.setObjectName("centerRunSecondaryButton")
+        run_settings.setToolTip("Открыть редактор профилей run.json")
         run_settings.clicked.connect(lambda: self._invoke(self.on_run_settings))
         run_row.addWidget(run_settings)
+        run_row.addStretch()
         run_layout.addLayout(run_row)
         grid.addWidget(run_card, 1, 0)
 
@@ -126,17 +295,17 @@ class ProjectCenter(QtWidgets.QWidget):
         quick_open = QtWidgets.QPushButton("Найти файл")
         quick_open.clicked.connect(lambda: self._invoke(self.on_quick_open))
         tools_row.addWidget(quick_open)
-        explorer = QtWidgets.QPushButton("Проводник")
-        explorer.clicked.connect(lambda: self._invoke(self.on_explorer))
-        tools_row.addWidget(explorer)
+        analyzers = QtWidgets.QPushButton("Анализаторы")
+        analyzers.clicked.connect(lambda: self._invoke(self.on_analyzers))
+        tools_row.addWidget(analyzers)
         tools_layout.addLayout(tools_row)
         tools_row = QtWidgets.QHBoxLayout()
         terminal = QtWidgets.QPushButton("Терминал")
         terminal.clicked.connect(lambda: self._invoke(self.on_terminal))
         tools_row.addWidget(terminal)
-        problems = QtWidgets.QPushButton("Проблемы")
-        problems.clicked.connect(lambda: self._invoke(self.on_problems))
-        tools_row.addWidget(problems)
+        tasks = QtWidgets.QPushButton("Задачи")
+        tasks.clicked.connect(lambda: self._invoke(self.on_tasks))
+        tools_row.addWidget(tasks)
         tools_layout.addLayout(tools_row)
         self.ai_button = QtWidgets.QPushButton("ИИ-агент")
         self.ai_button.clicked.connect(lambda: self._invoke(self.on_ai))
@@ -152,13 +321,14 @@ class ProjectCenter(QtWidgets.QWidget):
         label.setObjectName(name)
         return label
 
-    def _card(self, title):
+    def _card(self, title=None):
         card = QtWidgets.QFrame()
         card.setObjectName("centerCard")
         layout = QtWidgets.QVBoxLayout(card)
         layout.setContentsMargins(13, 11, 13, 12)
         layout.setSpacing(8)
-        layout.addWidget(self._label(title, "cardTitle"))
+        if title:
+            layout.addWidget(self._label(title, "cardTitle"))
         return card, layout
 
     def _metric(self, row, title):
@@ -194,7 +364,7 @@ class ProjectCenter(QtWidgets.QWidget):
         self.title.setText(name or (self.root.name if self.root else "Центр проекта"))
         self.path_label.setText(str(self.root) if self.root else "Проект не открыт")
         self.ai_button.setVisible(bool(ai_enabled))
-        self.launch_hint.setText(f"Команда: {launch_command}" if launch_command else "Команда запуска не настроена")
+        self._legacy_launch_command = (launch_command or "").strip()
         self.refresh()
 
     def _add_task(self):
@@ -202,7 +372,11 @@ class ProjectCenter(QtWidgets.QWidget):
         if not title or not self.root:
             return
         store = TaskStore(str(self.root))
-        store.add(title)
+        anchor: TaskAnchor | None = None
+        host = self.parent()
+        if host is not None and hasattr(host, "capture_task_anchor"):
+            anchor = host.capture_task_anchor()
+        store.add(title, anchor=anchor)
         if store.error:
             self.quick_task.setToolTip(store.error)
             return
@@ -210,11 +384,11 @@ class ProjectCenter(QtWidgets.QWidget):
         self.refresh()
         self._invoke(self.on_tasks_refresh)
 
-    def _complete_task(self, task_id):
+    def _set_task_done(self, task_id: str, done: bool):
         if not self.root:
             return
         store = TaskStore(str(self.root))
-        store.set_status(task_id, "done")
+        store.set_status(task_id, "done" if done else "todo")
         if not store.error:
             self.refresh()
             self._invoke(self.on_tasks_refresh)
@@ -223,20 +397,105 @@ class ProjectCenter(QtWidgets.QWidget):
         if not self.root:
             return
         store = TaskStore(str(self.root))
-        active = [task for task in store.tasks if task.status != "done"]
-        doing = [task for task in active if task.status == "doing"]
-        self.summary_tasks.setText(f"{len(doing)} в работе · {len(active)} осталось")
-        self.summary_next.setText(active[0].title if active else "Нет открытых задач")
+        doing_tasks = sorted((t for t in store.tasks if t.status == "doing"), key=lambda t: t.sort_key)
+        todo_tasks = sorted((t for t in store.tasks if t.status == "todo"), key=lambda t: t.sort_key)
+        done_recent = sorted(
+            (task for task in store.tasks if task.status == "done"),
+            key=lambda t: t.updated,
+            reverse=True,
+        )[:3]
+        done_count = sum(1 for task in store.tasks if task.status == "done")
+        summary = _format_task_summary(len(todo_tasks), len(doing_tasks), done_count)
+        self.summary_tasks.setText(summary)
+        self.summary_tasks.setToolTip(
+            f"К выполнению: {len(todo_tasks)}, в работе: {len(doing_tasks)}, "
+            f"завершено: {done_count}"
+        )
+        self._refresh_analysis_summary()
         self._clear(self.task_list)
-        for task in active[:4]:
-            checkbox = QtWidgets.QCheckBox(task.title)
-            checkbox.setToolTip("Отметить задачу выполненной")
-            checkbox.toggled.connect(lambda checked, task_id=task.id: self._complete_task(task_id) if checked else None)
-            self.task_list.addWidget(checkbox)
-        if not active:
-            self.task_list.addWidget(self._label(store.error or "Добавьте ближайшую задачу.", "centerMuted"))
+
+        def _add_task_row(task: Task):
+            row = CenterTaskRow(task, self)
+            row.status_changed.connect(self._set_task_done)
+            self.task_list.addWidget(row)
+
+        has_open = bool(doing_tasks or todo_tasks)
+        if store.error and not has_open and not done_recent:
+            self.task_list.addWidget(self._label(store.error, "centerMuted"))
+        elif not has_open and not done_recent:
+            self.task_list.addWidget(self._label("Добавьте ближайшую задачу.", "centerMuted"))
+        else:
+            if doing_tasks:
+                self.task_list.addWidget(self._label("В работе", "centerTaskSection"))
+                for task in doing_tasks:
+                    _add_task_row(task)
+            if todo_tasks:
+                if doing_tasks:
+                    self.task_list.addWidget(self._label("К выполнению", "centerTaskSection"))
+                for task in todo_tasks[:5]:
+                    _add_task_row(task)
+            if done_recent:
+                self.task_list.addWidget(self._label("Выполнено", "centerTaskSection"))
+                for task in done_recent:
+                    _add_task_row(task)
         self._refresh_git()
+        self._refresh_run_card()
         self._last_refresh = time.monotonic()
+
+    def _refresh_run_card(self):
+        profile_name = ""
+        command = ""
+        if self.root:
+            try:
+                bundle = load_profiles(self.root)
+                profile = bundle.active()
+                if profile is not None:
+                    profile_name = profile.name
+                    command = profile.command.strip()
+                    if not command and profile.debug_command.strip():
+                        command = profile.debug_command.strip()
+                    if profile.args:
+                        command = f"{command} {' '.join(profile.args)}".strip()
+            except RunProfileError:
+                profile_name = ""
+                command = ""
+        if not command and self._legacy_launch_command:
+            profile_name = profile_name or "Команда проекта"
+            command = self._legacy_launch_command
+        configured = bool(command)
+        self.run_profile_pill.setVisible(configured)
+        self.run_empty_hint.setVisible(not configured)
+        if configured:
+            self.run_profile_name.setText(profile_name or "Профиль запуска")
+            self.run_command_label.setText(command)
+            self.run_profile_name.setToolTip(profile_name or "")
+            self.run_command_label.setToolTip(command)
+            self.run_empty_hint.setText("")
+        else:
+            self.run_empty_hint.setText(
+                "Профиль F5 не настроен. Нажмите «Настроить», чтобы задать команду в run.json."
+            )
+
+    def _refresh_analysis_summary(self):
+        placeholders = (
+            self.summary_files,
+            self.summary_lines,
+            self.summary_functions,
+            self.summary_classes,
+        )
+        snapshot = self.analysis_snapshot() if callable(self.analysis_snapshot) else None
+        if snapshot and snapshot.get("pending"):
+            for label in placeholders:
+                label.setText("…")
+            return
+        if not snapshot:
+            for label in placeholders:
+                label.setText("—")
+            return
+        self.summary_files.setText(str(snapshot.get("files", "—")))
+        self.summary_lines.setText(str(snapshot.get("lines", "—")))
+        self.summary_functions.setText(str(snapshot.get("functions", "—")))
+        self.summary_classes.setText(str(snapshot.get("classes", "—")))
 
     def _git(self, *args):
         try:
@@ -258,17 +517,24 @@ class ProjectCenter(QtWidgets.QWidget):
         status = self._git("status", "--porcelain")
         branch_name = (branch.stdout.strip() if branch and branch.returncode == 0 else "") or "без ветки"
         if status and status.returncode == 0:
-            changed = len(status.stdout.splitlines())
+            lines = [line for line in status.stdout.splitlines() if line.strip()]
+            changed = len(lines)
             self.summary_git.setText(branch_name)
             self.summary_changes.setText(str(changed))
             self.git_state.setText(f"Ветка: {branch_name} · незакоммиченных файлов: {changed}")
             self._clear(self.git_changes)
-            for line in status.stdout.splitlines()[:3]:
-                label = self._label(f"{line[:2].strip() or '?'}  {line[3:]}", "centerMuted")
-                label.setWordWrap(True)
-                self.git_changes.addWidget(label)
             if not changed:
                 self.git_changes.addWidget(self._label("Рабочая копия чистая.", "centerMuted"))
+            else:
+                for line in lines[:3]:
+                    self.git_changes.addWidget(CenterGitChangeRow(line, self))
+                rest = changed - 3
+                if rest > 0:
+                    more = self._label(
+                        f"Ещё {rest} {_plural_changed_files(rest)}",
+                        "centerGitMore",
+                    )
+                    self.git_changes.addWidget(more)
         else:
             self.summary_git.setText(branch_name)
             self.summary_changes.setText("—")

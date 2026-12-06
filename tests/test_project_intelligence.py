@@ -46,7 +46,7 @@ def test_full_analysis_does_not_start_the_frozen_app(tmp_path, monkeypatch):
 
     (tmp_path / "example.py").write_text("assert True\n", encoding="utf-8")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "CodeLane.exe")
+    monkeypatch.setattr(sys, "executable", "Kvelyra.exe")
 
     def no_process(*args, **kwargs):
         raise AssertionError("Project analysis must not spawn the application")
@@ -104,7 +104,7 @@ def test_source_cache_survives_restart_and_checks_content(tmp_path, monkeypatch)
     assert any(symbol.name == "other" for symbol in restarted.analyze().symbols)
     assert calls == [source, source]
 
-    cache_entry, = (tmp_path / ".codelane" / "analysis-cache" / "source").glob("*.json")
+    cache_entry, = (tmp_path / ".kvelyra" / "analysis-cache" / "source").glob("*.json")
     cache_entry.write_text("{broken", encoding="utf-8")
     assert any(symbol.name == "other" for symbol in ProjectIntelligenceEngine(str(tmp_path)).analyze().symbols)
     assert calls == [source, source, source]

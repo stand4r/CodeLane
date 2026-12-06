@@ -1782,7 +1782,7 @@ class TerminalTab(QtWidgets.QWidget):
         """Start *command* as a dedicated child process and stream its output.
 
         ``extra_env`` добавляет/переопределяет переменные окружения процесса:
-        используется профилями запуска из ``.codelane/run.json``.
+        используется профилями запуска из ``.kvelyra/run.json``.
         """
         record_action("run_started")
         self._last_command = command
@@ -2493,7 +2493,7 @@ class TerminalWidget(QtWidgets.QWidget):
             tab.screen.setFocus()
 
     def run_profile_command(self, command, working_dir=None, env=None):
-        """Запустить команду профиля (``.codelane/run.json``) с её окружением.
+        """Запустить команду профиля (``.kvelyra/run.json``) с её окружением.
 
         В отличие от :meth:`run_command` команда выполняется отдельным
         процессом с дополнительными переменными окружения профиля.

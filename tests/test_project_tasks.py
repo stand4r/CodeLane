@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.project_tasks import PRIORITIES, STATUSES, Task, TaskStore
+from core.project_tasks import PRIORITIES, STATUSES, Task, TaskAnchor, TaskStore
 
 
 def test_empty_store_has_no_file():
@@ -18,7 +18,7 @@ def test_empty_store_has_no_file():
         store = TaskStore(td)
         assert store.tasks == []
         assert store.path.name == "tasks.json"
-        assert store.path.parent.name == ".codelane"
+        assert store.path.parent.name == ".kvelyra"
         assert not store.path.exists()
         assert store.stats()["total"] == 0
 
@@ -86,7 +86,7 @@ def test_sorting_puts_active_high_priority_first():
 
 def test_broken_file_is_reported_not_raised():
     with tempfile.TemporaryDirectory() as td:
-        folder = Path(td) / ".codelane"
+        folder = Path(td) / ".kvelyra"
         folder.mkdir()
         (folder / "tasks.json").write_text("{ broken", encoding="utf-8")
         store = TaskStore(td)
@@ -122,6 +122,44 @@ def test_switching_project_resets_the_board():
         assert store.save() is False
 
 
+def test_tasks_migrate_from_codelane_folder():
+    with tempfile.TemporaryDirectory() as td:
+        legacy = Path(td) / ".codelane"
+        legacy.mkdir()
+        (legacy / "tasks.json").write_text(
+            '{"tasks": [{"title": "из CodeLane", "status": "todo", "priority": "medium"}]}',
+            encoding="utf-8",
+        )
+        store = TaskStore(td)
+        assert store.path.parent.name == ".kvelyra"
+        assert store.path.is_file()
+        assert store.tasks[0].title == "из CodeLane"
+
+
+def test_task_anchor_roundtrip_and_legacy_file_sync():
+    with tempfile.TemporaryDirectory() as td:
+        store = TaskStore(td)
+        doc_anchor = TaskAnchor.for_document("docs/guide.docx", page=3)
+        task = store.add("Правки в документе", anchor=doc_anchor)
+        assert task.anchor.kind == "document"
+        assert task.anchor.page == 3
+        assert task.anchor.mark
+
+        code_anchor = TaskAnchor.for_code("src/app.py", line=12, column=4)
+        store.add("Рефакторинг", anchor=code_anchor)
+        store.add("Старый формат", file="legacy.py", line=5)
+
+        reloaded = TaskStore(td)
+        by_title = {item.title: item for item in reloaded.tasks}
+        assert by_title["Правки в документе"].anchor.page == 3
+        assert by_title["Рефакторинг"].anchor.line == 12
+        legacy = by_title["Старый формат"]
+        assert legacy.file == "legacy.py"
+        assert legacy.anchor.kind == "code"
+        assert legacy.anchor.path == "legacy.py"
+        assert legacy.anchor.line == 5
+
+
 def test_add_many_skips_duplicates_and_persists():
     with tempfile.TemporaryDirectory() as td:
         store = TaskStore(td)
@@ -152,6 +190,9 @@ if __name__ == "__main__":
         ("test_broken_file_is_reported_not_raised", test_broken_file_is_reported_not_raised),
         ("test_unknown_values_are_normalized", test_unknown_values_are_normalized),
         ("test_switching_project_resets_the_board", test_switching_project_resets_the_board),
+        ("test_tasks_migrate_from_codelane_folder", test_tasks_migrate_from_codelane_folder),
+        ("test_task_anchor_roundtrip_and_legacy_file_sync",
+         test_task_anchor_roundtrip_and_legacy_file_sync),
         ("test_add_many_skips_duplicates_and_persists", test_add_many_skips_duplicates_and_persists),
     ]
     failures = 0

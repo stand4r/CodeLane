@@ -1,7 +1,7 @@
 """PyScribe widgets/FileTemplateDialog.py: выбор шаблона для нового файла.
 
 Диалог показывается при создании файла (Ctrl+N и контекстное меню проводника):
-слева — список шаблонов проекта из ``.codelane/templates/``, справа — предпросмотр
+слева — список шаблонов проекта из ``.kvelyra/templates/``, справа — предпросмотр
 уже с подставленными именем файла, датой и автором.
 """
 
@@ -51,7 +51,7 @@ class FileTemplateDialog(QtWidgets.QDialog):
         layout.addWidget(title)
 
         hint = QtWidgets.QLabel(
-            "Шаблоны хранятся в .codelane/templates/ — их можно править под стиль проекта.",
+            "Шаблоны хранятся в .kvelyra/templates/ — их можно править под стиль проекта.",
             self,
         )
         hint.setObjectName("fileTemplateHint")

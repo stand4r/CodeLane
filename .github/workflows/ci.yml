@@ -39,7 +39,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          $project = Join-Path $env:RUNNER_TEMP 'codelane-smoke-project'
+          $project = Join-Path $env:RUNNER_TEMP 'kvelyra-smoke-project'
           $tests = Join-Path $project 'tests'
           New-Item -ItemType Directory -Path $tests -Force | Out-Null
           @'

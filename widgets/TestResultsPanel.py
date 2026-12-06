@@ -5,9 +5,10 @@ import time
 from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
+
+from core.project_state import project_state_file
 from widgets.LoadingSpinner import MiniSpinner
 
-LAST_RUN_FILE = ".codelane/last_test_run.json"
 
 
 _PYTEST_DRIVER = """
@@ -79,7 +80,7 @@ class TestResultsPanel(QtWidgets.QWidget):
         self.nodeid = None
         self.nodeids = []
         self.results = []
-        self.last_run_path = self.root / LAST_RUN_FILE
+        self.last_run_path = project_state_file(self.root, "last_test_run.json")
         self.last_run = self._load_last_run()
         layout = QtWidgets.QVBoxLayout(self)
         toolbar = QtWidgets.QHBoxLayout()

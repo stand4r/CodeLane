@@ -1,4 +1,4 @@
-"""Задачи проекта в ``.codelane/tasks.json`` (без зависимостей от Qt)."""
+"""Задачи проекта в ``.kvelyra/tasks.json`` (без зависимостей от Qt)."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,33 @@ from typing import Dict, Iterable, List, Optional
 
 from core.project_state import project_state_file
 
-__all__ = ["Task", "TaskStore", "CodeTaskScanner", "STATUSES", "PRIORITIES"]
+__all__ = [
+    "Task",
+    "TaskAnchor",
+    "TaskStore",
+    "CodeTaskScanner",
+    "STATUSES",
+    "PRIORITIES",
+    "ANCHOR_KINDS",
+]
+
+ANCHOR_KINDS = {
+    "code": "Код",
+    "document": "Документ",
+    "asset": "Ресурс",
+}
+
+
+def resolve_anchor_path(project_root: Optional[str | Path], anchor: TaskAnchor) -> str:
+    """Turn a project-relative anchor path into an absolute filesystem path."""
+    if not anchor.has_target():
+        return ""
+    path = Path(anchor.path)
+    if path.is_absolute():
+        return str(path.resolve())
+    if project_root:
+        return str((Path(project_root) / path).resolve())
+    return str(path)
 
 STATUSES = {
     "todo": "К выполнению",
@@ -32,6 +58,60 @@ _STATUS_ORDER = {"doing": 0, "todo": 1, "done": 2}
 
 
 @dataclass
+class TaskAnchor:
+    """Hidden project location bound to a task (code line, document page, asset file)."""
+
+    kind: str = ""
+    path: str = ""
+    line: int = 0
+    column: int = 0
+    page: int = 0
+    mark: str = ""
+
+    def normalize(self) -> "TaskAnchor":
+        kind = (self.kind or "").strip().lower()
+        self.kind = kind if kind in ANCHOR_KINDS else ""
+        self.path = (self.path or "").replace("\\", "/").strip().lstrip("/")
+        self.line = max(0, int(self.line or 0))
+        self.column = max(0, int(self.column or 0))
+        self.page = max(0, int(self.page or 0))
+        self.mark = (self.mark or "").strip()
+        if self.has_target() and not self.mark:
+            self.mark = uuid.uuid4().hex[:10]
+        if self.has_target() and not self.kind:
+            self.kind = "code"
+        return self
+
+    def has_target(self) -> bool:
+        return bool(self.path)
+
+    @classmethod
+    def from_dict(cls, raw) -> "TaskAnchor":
+        if not isinstance(raw, dict):
+            return cls()
+        return cls(
+            kind=str(raw.get("kind", "")),
+            path=str(raw.get("path", "")),
+            line=int(raw.get("line", 0) or 0),
+            column=int(raw.get("column", 0) or 0),
+            page=int(raw.get("page", 0) or 0),
+            mark=str(raw.get("mark", "")),
+        ).normalize()
+
+    @classmethod
+    def for_code(cls, path: str, line: int = 0, column: int = 0) -> "TaskAnchor":
+        return cls(kind="code", path=path, line=line, column=column).normalize()
+
+    @classmethod
+    def for_document(cls, path: str, page: int = 1) -> "TaskAnchor":
+        return cls(kind="document", path=path, page=max(1, int(page or 1))).normalize()
+
+    @classmethod
+    def for_asset(cls, path: str) -> "TaskAnchor":
+        return cls(kind="asset", path=path).normalize()
+
+
+@dataclass
 class Task:
     """One item on the project board."""
 
@@ -41,6 +121,7 @@ class Task:
     priority: str = "medium"
     file: str = ""
     line: int = 0
+    anchor: TaskAnchor = field(default_factory=TaskAnchor)
     tag: str = "TASK"
     author: str = ""
     source: str = "manual"      # manual | code | analysis
@@ -55,6 +136,15 @@ class Task:
         self.priority = self.priority if self.priority in PRIORITIES else "medium"
         self.title = (self.title or "").strip() or "Без названия"
         self.line = int(self.line or 0)
+        if not isinstance(self.anchor, TaskAnchor):
+            self.anchor = TaskAnchor.from_dict(self.anchor)
+        self.anchor.normalize()
+        if self.anchor.has_target():
+            if self.anchor.kind == "code":
+                self.file = self.anchor.path
+                self.line = self.anchor.line
+        elif self.file:
+            self.anchor = TaskAnchor.for_code(self.file, self.line).normalize()
         self.tag = (self.tag or "TASK").upper()
         self.author = (self.author or "").strip()
         try:
@@ -74,6 +164,10 @@ class Task:
     @property
     def is_done(self) -> bool:
         return self.status == "done"
+
+    @property
+    def has_anchor(self) -> bool:
+        return self.anchor.has_target()
 
     @property
     def sort_key(self):
@@ -136,6 +230,7 @@ class TaskStore:
                     priority=str(raw.get("priority", "medium")),
                     file=str(raw.get("file", "")),
                     line=int(raw.get("line", 0) or 0),
+                    anchor=TaskAnchor.from_dict(raw.get("anchor")),
                     tag=str(raw.get("tag", "TASK")),
                     author=str(raw.get("author", "")),
                     source=str(raw.get("source", "manual")),
@@ -174,9 +269,22 @@ class TaskStore:
     # -- editing -------------------------------------------------------
     def add(self, title: str, details: str = "", priority: str = "medium",
             file: str = "", line: int = 0, source: str = "manual",
-            tag: str = "TASK", author: str = "") -> Task:
-        task = Task(title=title, details=details, priority=priority, file=file,
-                    line=line, source=source, tag=tag, author=author).normalize()
+            tag: str = "TASK", author: str = "",
+            anchor: Optional[TaskAnchor] = None) -> Task:
+        loc_anchor = anchor
+        if loc_anchor is None and file:
+            loc_anchor = TaskAnchor.for_code(file, line)
+        task = Task(
+            title=title,
+            details=details,
+            priority=priority,
+            file=file,
+            line=line,
+            anchor=loc_anchor or TaskAnchor(),
+            source=source,
+            tag=tag,
+            author=author,
+        ).normalize()
         self.tasks.append(task)
         self._sort()
         self.save()
@@ -222,10 +330,18 @@ class TaskStore:
     @staticmethod
     def duplicate_key(task: Task) -> tuple:
         """Identity used to skip re-adding the same analyzer finding."""
-        file_key = str(task.file or "").replace("\\", "/").strip().lower()
+        anchor = task.anchor if isinstance(task.anchor, TaskAnchor) else TaskAnchor()
+        path_key = (anchor.path if anchor.has_target() else task.file or "")
+        file_key = str(path_key).replace("\\", "/").strip().lower()
         title_key = " ".join(str(task.title or "").split()).lower()
-        return (str(task.source or "").strip().lower(), file_key,
-                int(task.line or 0), title_key)
+        return (
+            str(task.source or "").strip().lower(),
+            (anchor.kind or "code").strip().lower(),
+            file_key,
+            int(anchor.line or task.line or 0),
+            int(anchor.page or 0),
+            title_key,
+        )
 
     def add_many(self, tasks: Iterable[Task]) -> tuple[List[Task], int]:
         """Append several tasks at once, skipping duplicates, save once.
@@ -344,7 +460,7 @@ class TaskStore:
 
 SKIP_DIRS = {
     ".git", ".hg", ".svn", "__pycache__", ".venv", "venv", "env",
-    "node_modules", "dist", "build", ".idea", ".vscode", ".pyscribe",
+    "node_modules", "dist", "build", ".idea", ".vscode", ".kvelyra", ".codelane", ".pyscribe",
     ".pytest_cache", ".mypy_cache"
 }
 
@@ -407,14 +523,16 @@ class CodeTaskScanner:
 
             # Stable task id
             task_id = f"code_{hash(f'{rel_file}:{line_num}:{tag}') & 0xFFFFFFFF:08x}"
+            rel = rel_file or file_path
             task = Task(
                 id=task_id,
                 title=f"[{tag}] {raw_desc}",
                 details=raw_desc,
                 status="todo",
                 priority=priority,
-                file=rel_file or file_path,
+                file=rel,
                 line=line_num,
+                anchor=TaskAnchor.for_code(rel, line_num),
                 tag=tag,
                 author=author,
                 source="code",

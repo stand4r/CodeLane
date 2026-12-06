@@ -180,7 +180,12 @@ def read_binding(root):
     if not root:
         return None, False
     try:
-        payload = json.loads((Path(root) / ".codelane" / "database.json").read_text(encoding="utf-8"))
+        from core.project_state import find_project_file
+
+        binding = find_project_file(root, "database.json")
+        if binding is None:
+            return None, False
+        payload = json.loads(binding.read_text(encoding="utf-8"))
         profile = DatabaseProfile.load(payload["profile"])
         if profile.kind == "sqlite" and not Path(profile.database).is_absolute():
             path = (Path(root) / profile.database).resolve()
@@ -197,7 +202,9 @@ def read_binding(root):
 
 
 def save_binding(root, profile):
-    configuration = Path(root) / ".codelane" / "database.json"
+    from core.project_state import project_state_file
+
+    configuration = project_state_file(root, "database.json")
     if profile is None:
         configuration.unlink(missing_ok=True)
         return

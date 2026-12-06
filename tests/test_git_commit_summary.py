@@ -6,7 +6,6 @@ pytest.importorskip("PyQt6")
 from PyQt6 import QtWidgets  # noqa: E402
 
 from widgets.GitPanel import (  # noqa: E402
-    GitPanel,
     changed_source_paths,
     count_analyzer_warnings,
 )
@@ -53,9 +52,3 @@ def test_count_analyzer_warnings_is_non_negative_and_cached(tmp_path):
 
 def test_count_analyzer_warnings_without_root_is_zero():
     assert count_analyzer_warnings("", " M demo.py\n") == 0
-
-
-def test_files_word_pluralizes():
-    assert GitPanel._files_word(1) == "файл"
-    assert GitPanel._files_word(3) == "файла"
-    assert GitPanel._files_word(11) == "файлов"

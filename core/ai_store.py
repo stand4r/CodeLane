@@ -36,7 +36,12 @@ def chat_file(project_root: str | None) -> Path:
         digest = hashlib.sha1(identity.encode("utf-8")).hexdigest()[:16]
         stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in root.name)[:40]
         target = folder / f"{stem or 'project'}-{digest}.json"
-        legacy = (root / ".codelane" / "ai_chat.json", root / ".pyscribe" / "ai_chat.json")
+        from core.project_state import LEGACY_PROJECT_FOLDERS, PROJECT_FOLDER
+
+        legacy = tuple(
+            root / folder / "ai_chat.json"
+            for folder in (PROJECT_FOLDER,) + LEGACY_PROJECT_FOLDERS
+        )
     if target.is_file():
         return target
     for previous in legacy:

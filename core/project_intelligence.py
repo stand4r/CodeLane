@@ -357,6 +357,9 @@ class ProjectIntelligenceEngine:
             self.analysis = analysis
             return analysis
 
+        if progress:
+            progress(0, 1, "Сканируем файлы проекта…")
+
         from core.analyzers.polyglot import PolyglotSourceAnalyzer
         from core.analyzers.binary import BinaryAnalyzer
         source_analyzer = PolyglotSourceAnalyzer(self.root) if ('structure' in self.enabled_analyzers or 'dependencies' in self.enabled_analyzers or 'metrics' in self.enabled_analyzers or 'security' in self.enabled_analyzers) else None
@@ -389,6 +392,8 @@ class ProjectIntelligenceEngine:
                 analysis.backend_status['networkx'] = 'fallback'
 
         paths = self.iter_project_files()
+        if progress:
+            progress(0, max(len(paths), 1), "Анализ файлов…")
         # Record what the scan skipped so the panel can explain a smaller count.
         analysis.scan_truncated = bool(self.scan_truncated)
         analysis.skipped_dirs = int(self.skipped_dirs)

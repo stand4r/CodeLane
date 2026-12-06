@@ -42,6 +42,7 @@ from widgets.HexViewer import HexViewer
 from widgets.CommandPalette import CommandPalette
 from widgets.QuickOpenDialog import QuickOpenDialog
 from core.activity_log import record_action
+from core.project_tasks import TaskAnchor, resolve_anchor_path
 from core.run_profiles import (
     RunProfileError,
     RunProfiles,
@@ -958,7 +959,7 @@ class ModernMainWindow(QMainWindow):
             ("Ctrl+Shift+P", self.show_command_palette),
             ("F1", self.action_open_documentation),
             ("Ctrl+Shift+V", self.action_preview_markdown),
-            ("F5", self.action_run_file),
+            ("F5", self.action_run_from_f5),
             ("Ctrl+F5", self.action_run_project),
             ("Ctrl+`", self.toggle_terminal),
             ("Ctrl+\\", self.toggle_sidebar),
@@ -1193,17 +1194,94 @@ class ModernMainWindow(QMainWindow):
         elif key == "search":
             panel.refresh_if_needed()
 
-    def _ensure_intelligence_panel_project(self):
-        """Выполняет операцию  ensure intelligence panel project.
-        """
+    def _ensure_intelligence_panel_project(self, root=None):
+        """Привязать панель анализа к корню проекта без лишнего сброса результатов."""
         if not hasattr(self, "intelligence_panel"):
             return
         panel = self.intelligence_panel
-        engine = getattr(panel, 'engine', None)
-        if not engine or not getattr(engine, 'root', None):
-            detected = panel._resolve_root_path()
-            if detected:
-                panel.set_project(detected)
+        if root is None:
+            project = self.current_project
+            root = getattr(project, "root_path", None) if project else None
+            if not root:
+                root = panel._resolve_root_path()
+        if not root:
+            return
+        root_path = Path(str(root)).resolve()
+        engine = getattr(panel, "engine", None)
+        engine_root = getattr(engine, "root", None) if engine else None
+        if engine_root and Path(engine_root).resolve() == root_path:
+            return
+        analyzers = getattr(self.current_project, "analyzers", None) if self.current_project else None
+        panel.set_project(str(root_path), analyzers)
+
+    def _ensure_project_center_analysis_updates(self):
+        """Обновлять сводку центра проекта после фонового анализа."""
+        if getattr(self, "_project_center_analysis_updates", False):
+            return
+        panel = getattr(self, "intelligence_panel", None)
+        if panel is None:
+            return
+        panel.analysis_ready.connect(self._update_project_center_analysis_metrics)
+        self._project_center_analysis_updates = True
+
+    def _update_project_center_analysis_metrics(self, _analysis=None):
+        found = self._find_special_tab("projectCenter")
+        if not found:
+            return
+        group, index = found
+        center = group.widget(index)
+        if isinstance(center, ProjectCenter):
+            center._refresh_analysis_summary()
+
+    def _kickoff_project_analysis_for_center(self, root):
+        """Запустить анализ один раз, если для центра проекта ещё нет данных."""
+        if not self.extension_enabled("intelligence") or not root:
+            return
+        panel = self.intelligence_panel
+        if getattr(panel, "_thread", None) is not None:
+            return
+        analysis = getattr(panel, "analysis", None)
+        files = getattr(analysis, "files", None) if analysis else None
+        if files:
+            return
+        QtCore.QTimer.singleShot(0, panel.refresh)
+
+    def _project_center_analysis_snapshot(self):
+        """Метрики анализатора для сводки в центре проекта (только чтение, без запуска)."""
+        if not self.extension_enabled("intelligence"):
+            return None
+        project = self.current_project
+        if project is None:
+            return None
+        root = Path(str(getattr(project, "root_path", "") or "")).resolve()
+        panel = getattr(self, "intelligence_panel", None)
+        if panel is None:
+            return None
+        engine = getattr(panel, "engine", None)
+        engine_root = getattr(engine, "root", None) if engine else None
+        if not engine_root or Path(engine_root).resolve() != root:
+            return None
+        analysis = getattr(panel, "analysis", None) or getattr(engine, "analysis", None)
+        files = getattr(analysis, "files", None) if analysis else None
+        if not files:
+            if getattr(panel, "_thread", None) is not None:
+                return {"pending": True}
+            return None
+        metrics = engine.metrics()
+        functions = len([
+            symbol for symbol in analysis.symbols
+            if symbol.kind in {"function", "method"}
+        ])
+        classes = len([
+            symbol for symbol in analysis.symbols
+            if symbol.kind in {"class", "struct", "interface"}
+        ])
+        return {
+            "files": len(analysis.files),
+            "lines": metrics.get("lines", analysis.total_lines),
+            "functions": functions,
+            "classes": classes,
+        }
 
     def show_project_analysis(self):
         if not self.extension_enabled("intelligence"):
@@ -1214,6 +1292,15 @@ class ModernMainWindow(QMainWindow):
         if source:
             panel.editor_path_hint = str(source)
         self._show_analysis_workspace_tab("projectAnalysis", "Анализ проекта", panel)
+
+    def _refresh_project_center_if_open(self):
+        found = self._find_special_tab("projectCenter")
+        if not found:
+            return
+        group, index = found
+        center = group.widget(index)
+        if isinstance(center, ProjectCenter):
+            center.refresh()
 
     def show_project_center(self):
         project = self.current_project
@@ -1228,7 +1315,7 @@ class ModernMainWindow(QMainWindow):
             center = group.widget(index)
         else:
             center = ProjectCenter(self)
-            center.on_run = self.action_run_project
+            center.on_run = self.action_run_from_f5
             center.on_tasks = lambda: self._handle_activity("todo")
             center.on_tasks_refresh = self.todo_panel.refresh_tasks
             center.on_git = lambda: self._handle_activity("git")
@@ -1236,15 +1323,19 @@ class ModernMainWindow(QMainWindow):
             center.on_quick_open = self.action_quick_open
             center.on_terminal = (lambda: self.toggle_terminal() if not self.terminal_visible
                                   else self.console_widget.get_terminal().setFocus())
-            center.on_explorer = lambda: self._handle_activity("explorer")
-            center.on_problems = self.show_problems_tab
-            center.on_run_settings = self.action_project_settings
+            center.on_analyzers = self.show_project_analyzers
+            center.on_run_settings = self.action_edit_run_profiles
             group = self.active_tab_widget
             index = group.addTab(center, "Центр проекта")
         root = getattr(project, "root_path", None) or (project.get("root") if isinstance(project, dict) else None)
         name = getattr(project, "name", None) or (project.get("name") if isinstance(project, dict) else None)
         command = getattr(project, "launch_command", "") or (project.get("launch_command", "") if isinstance(project, dict) else "")
+        center.analysis_snapshot = self._project_center_analysis_snapshot
         center.set_project(root, name, self.extension_enabled("ai"), command)
+        if root and self.extension_enabled("intelligence"):
+            self._ensure_project_center_analysis_updates()
+            self._ensure_intelligence_panel_project(root)
+            self._kickoff_project_analysis_for_center(root)
         center.tasks_button.setVisible(self.extension_enabled("todo"))
         center.git_button.setVisible(self.extension_enabled("git"))
         self._set_active_group(group)
@@ -1279,7 +1370,7 @@ class ModernMainWindow(QMainWindow):
             editor.apply_requested.connect(apply)
         else:
             editor = None
-        self._show_analysis_workspace_tab("projectAnalyzers", "Анализаторы", editor)
+        self._show_analysis_workspace_tab("projectAnalyzers", "Настройки", editor)
 
     def _show_analysis_workspace_tab(self, kind, title, widget):
         existing = self._find_special_tab(kind)
@@ -1349,7 +1440,7 @@ class ModernMainWindow(QMainWindow):
             "search": lambda: self.activity_bar.set_activity("search"),
             "graph": lambda: self.open_graph_editor(self.intelligence_panel.engine, 'modules') if getattr(self.intelligence_panel, 'engine', None) else CustomDialog("Сначала откройте проект для просмотра графа").exec(),
             "preview_markdown": self.action_preview_markdown,
-            "run": self.action_run_file, "project": self.action_open_project,
+            "run": self.action_run_from_f5, "project": self.action_open_project,
             "tests": self.workbench.run_tests,
             "settings": self.action_open_settings, "close": self.action_close_file,
             "quick_open": self.action_quick_open, "goto_line": self.action_goto_line,
@@ -2491,7 +2582,7 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию action github issues.
         """
         QtGui.QDesktopServices.openUrl(
-            QtCore.QUrl("https://github.com/stand4r/CodeLane/issues")
+            QtCore.QUrl("https://github.com/stand4r/Kvelyra/issues")
         )
 
     def action_send_log(self):
@@ -2512,7 +2603,7 @@ class ModernMainWindow(QMainWindow):
         """
         self.workbench.run_project()
 
-    # Профили запуска и отладки (.codelane/run.json)
+    # Профили запуска и отладки (.kvelyra/run.json)
     def run_profiles_root(self):
         """Корень проекта для run.json или ``None``, если проект не открыт."""
         project = getattr(self, "current_project", None)
@@ -2584,7 +2675,7 @@ class ModernMainWindow(QMainWindow):
             pass
 
     def action_run_profile(self, debug=False):
-        """Запустить (или отладить) выбранный профиль из .codelane/run.json."""
+        """Запустить (или отладить) выбранный профиль из .kvelyra/run.json."""
         profile = self.active_run_profile()
         if profile is None:
             if debug:
@@ -2680,17 +2771,39 @@ class ModernMainWindow(QMainWindow):
         return True
 
     def action_edit_run_profiles(self):
-        """Открыть (при необходимости создать) .codelane/run.json."""
+        """Открыть редактор профилей запуска (.kvelyra/run.json)."""
         root = self.run_profiles_root()
         if root is None:
             CustomDialog("Сначала откройте проект.").exec()
             return None
+        entry_point = self._detect_entry_point_name(root)
         try:
-            path = ensure_run_file(root, entry_point=self._detect_entry_point_name(root))
+            path = ensure_run_file(root, entry_point=entry_point)
         except (OSError, RunProfileError) as exc:
             CustomDialog(f"Не удалось создать профили запуска:\n{exc}").exec()
             return None
-        self.file_manager.open_file(str(path))
+        from widgets.RunProfilesEditor import RunProfilesEditor
+
+        project_name = getattr(self.current_project, "name", "") if self.current_project else ""
+        found = self._find_special_tab("projectRunProfiles")
+        if found:
+            group, index = found
+            editor = group.widget(index)
+            if isinstance(editor, RunProfilesEditor):
+                editor.entry_point = entry_point or editor.entry_point
+                editor.reload()
+            self._set_active_group(group)
+            group.setCurrentIndex(index)
+        else:
+            editor = RunProfilesEditor(
+                root,
+                project_name=project_name,
+                entry_point=entry_point or "main.py",
+                parent=self,
+            )
+            editor.profiles_saved.connect(self.refresh_run_profiles)
+            editor.open_json_requested.connect(lambda: self.file_manager.open_file(str(path)))
+            self._show_analysis_workspace_tab("projectRunProfiles", "Запуск", editor)
         self.refresh_run_profiles()
         return path
 
@@ -3437,6 +3550,94 @@ class ModernMainWindow(QMainWindow):
         text_editor.centerCursor()
         text_editor.setFocus()
 
+    def _project_root_path(self) -> Path | None:
+        project = getattr(self, "current_project", None)
+        root = getattr(project, "root_path", None) if project is not None else None
+        if not root:
+            return None
+        return Path(str(root)).resolve()
+
+    def _relative_project_path(self, file_path: str | Path) -> str:
+        root = self._project_root_path()
+        path = Path(file_path).resolve()
+        if root is None:
+            return str(path).replace("\\", "/")
+        try:
+            return str(path.relative_to(root)).replace("\\", "/")
+        except ValueError:
+            return str(path).replace("\\", "/")
+
+    def capture_task_anchor(self) -> TaskAnchor | None:
+        """Bind a new task to the active editor tab (code, document page, or asset)."""
+        root = self._project_root_path()
+        if root is None:
+            return None
+        from widgets.DocumentViewerWidget import DocumentViewerWidget
+        from widgets.ImageViewerWidget import ImageViewerWidget
+        from widgets.VectorImageViewerWidget import VectorImageViewerWidget
+
+        group = self.active_tab_widget or self.tab_widget
+        if group is None or group.count() == 0:
+            return None
+        widget = group.currentWidget()
+        if isinstance(widget, DocumentViewerWidget):
+            page = 1
+            if hasattr(widget, "canvas") and widget.canvas.page_count > 0:
+                pitch = widget.canvas._page_pitch()
+                bar = widget.canvas.verticalScrollBar()
+                page = min(widget.canvas.page_count, int(bar.value() / pitch) + 1)
+            return TaskAnchor.for_document(self._relative_project_path(widget.file_path), page)
+        if isinstance(widget, (VectorImageViewerWidget, ImageViewerWidget)):
+            path = getattr(widget, "file_path", "") or ""
+            if path:
+                return TaskAnchor.for_asset(self._relative_project_path(path))
+        editor = self.get_current_editor()
+        file_path = getattr(editor, "file_path", None) if editor else None
+        if not file_path:
+            return None
+        line, column = 1, 0
+        if editor is not None and hasattr(editor, "editor"):
+            cursor = editor.editor.textCursor()
+            line = cursor.blockNumber() + 1
+            column = cursor.positionInBlock()
+        return TaskAnchor.for_code(self._relative_project_path(file_path), line, column)
+
+    def _focus_document_viewer(self, abs_path: str, page: int = 1) -> bool:
+        from widgets.DocumentViewerWidget import DocumentViewerWidget
+
+        target = str(Path(abs_path).resolve())
+        for group in self.editor_groups():
+            for index in range(group.count()):
+                widget = group.widget(index)
+                if not isinstance(widget, DocumentViewerWidget):
+                    continue
+                if str(Path(widget.file_path).resolve()) != target:
+                    continue
+                group.setCurrentIndex(index)
+                if page > 1:
+                    widget.go_to_page(page)
+                return True
+        return False
+
+    def open_task_anchor(self, anchor: TaskAnchor, project_root=None) -> None:
+        """Open the project location stored on a task anchor."""
+        if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
+            return
+        root = Path(project_root).resolve() if project_root else self._project_root_path()
+        abs_path = resolve_anchor_path(root, anchor)
+        if not abs_path:
+            return
+        kind = anchor.kind or "code"
+        if kind == "document":
+            self.file_manager.open_document_file(abs_path)
+            if anchor.page > 1:
+                self._focus_document_viewer(abs_path, anchor.page)
+            return
+        if kind == "asset":
+            self.file_manager.open_file(abs_path)
+            return
+        self.open_analysis_location(abs_path, max(1, anchor.line or 1))
+
     def open_analysis_location(self, file_path, line_number=1):
         """Open a location reported by Project Intelligence and focus its line."""
         self.file_manager.open_file(file_path)
@@ -3533,7 +3734,7 @@ class ModernMainWindow(QMainWindow):
                 if kind == "projectAnalysis":
                     widget.hide()
                     widget.setParent(self)
-                elif kind == "projectAnalyzers":
+                elif kind in {"projectAnalyzers", "projectRunProfiles"}:
                     widget.deleteLater()
 
     def close_special_tab(self, kind: str):

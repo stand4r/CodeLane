@@ -525,7 +525,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                      lambda *_: w.action_run_profile()),
                     ("Отладка выбранного профиля", "Shift+F5",
                      lambda *_: w.action_run_profile(debug=True)),
-                    ("Открыть .codelane/run.json", None,
+                    ("Настроить запуск…", None,
                      lambda *_: w.action_edit_run_profiles()),
                     ("Перечитать профили", None, lambda: w.refresh_run_profiles()),
                 )),
