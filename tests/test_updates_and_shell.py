@@ -94,6 +94,47 @@ def test_check_for_update_compares_versions():
         updater.fetch_latest_release = original
 
 
+def _release_stub(version: str, page_url: str = "https://example.invalid/tag") -> updater.ReleaseInfo:
+    return updater.ReleaseInfo(
+        version=version, tag=f"v{version}", name=f"Kvelyra {version}",
+        notes="", page_url=page_url,
+    )
+
+
+def test_fetch_latest_release_merges_both_repos():
+    original = updater.fetch_latest_release_for_repo
+
+    def fake(repo: str, timeout: float = 15.0) -> updater.ReleaseInfo:
+        if repo.endswith("CodeLane"):
+            return _release_stub("1.3.34")
+        if repo.endswith("Kvelyra"):
+            return _release_stub("1.3.35", "https://github.com/stand4r/Kvelyra/releases/tag/v1.3.35")
+        raise updater.UpdateError("missing", kind="not_found")
+
+    updater.fetch_latest_release_for_repo = fake
+    try:
+        release = updater.fetch_latest_release()
+        assert release.version == "1.3.35"
+        assert "Kvelyra" in release.page_url
+    finally:
+        updater.fetch_latest_release_for_repo = original
+
+
+def test_fetch_latest_release_ignores_missing_repo():
+    original = updater.fetch_latest_release_for_repo
+
+    def fake(repo: str, timeout: float = 15.0) -> updater.ReleaseInfo:
+        if repo.endswith("Kvelyra"):
+            raise updater.UpdateError("not found", kind="not_found")
+        return _release_stub("1.3.34")
+
+    updater.fetch_latest_release_for_repo = fake
+    try:
+        assert updater.fetch_latest_release().version == "1.3.34"
+    finally:
+        updater.fetch_latest_release_for_repo = original
+
+
 def test_installer_command_is_silent_and_restarts():
     command = updater.installer_command(Path(r"C:\Temp\PyScribe-Setup-v1.2.0.exe"))
     assert command[0].endswith("PyScribe-Setup-v1.2.0.exe")
@@ -249,6 +290,10 @@ TESTS = [
     ("test_version_helpers", test_version_helpers),
     ("test_release_parsing_and_installer_choice", test_release_parsing_and_installer_choice),
     ("test_check_for_update_compares_versions", test_check_for_update_compares_versions),
+    ("test_fetch_latest_release_merges_both_repos",
+     test_fetch_latest_release_merges_both_repos),
+    ("test_fetch_latest_release_ignores_missing_repo",
+     test_fetch_latest_release_ignores_missing_repo),
     ("test_installer_command_is_silent_and_restarts",
      test_installer_command_is_silent_and_restarts),
     ("test_download_asset_verifies_checksum_and_reports_progress",

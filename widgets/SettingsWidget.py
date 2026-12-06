@@ -548,7 +548,7 @@ class SettingsWidget(QtWidgets.QWidget):
         """Updates from GitHub releases and Windows Explorer integration."""
         from core import shell_integration
         from core.app_version import current_version
-        from services.updater import GITHUB_REPO
+        from services.updater import GITHUB_REPOS
 
         page = QtWidgets.QWidget()
         page.setObjectName("settingsSurface")
@@ -560,7 +560,8 @@ class SettingsWidget(QtWidgets.QWidget):
         title.setObjectName('settingsSectionTitle')
         layout.addWidget(title)
         version = QtWidgets.QLabel(
-            f'Установленная версия: v{current_version()} · github.com/{GITHUB_REPO}')
+            f'Установленная версия: v{current_version()} · '
+            + ' · '.join(f'github.com/{repo}' for repo in GITHUB_REPOS))
         version.setObjectName('settingsHint')
         layout.addWidget(version)
         layout.addWidget(self._check(
@@ -570,7 +571,8 @@ class SettingsWidget(QtWidgets.QWidget):
             lambda: self.main_window.action_check_updates() if self.main_window else None)
         layout.addWidget(check_now, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         updates_hint = QtWidgets.QLabel(
-            'Обновления берутся из GitHub-релизов stand4r/Kvelyra. '
+            'Обновления проверяются на GitHub в stand4r/CodeLane и stand4r/Kvelyra '
+            '(берётся более новый релиз). '
             'Для установленной версии скачивается установщик, для запуска из '
             'исходников — git pull, после чего Kvelyra перезапускается.')
         updates_hint.setWordWrap(True)

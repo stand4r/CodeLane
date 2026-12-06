@@ -39,6 +39,7 @@ from core.subprocess_utils import run_hidden
 
 __all__ = [
     "GITHUB_REPO",
+    "GITHUB_REPOS",
     "RELEASES_PAGE",
     "ReleaseAsset",
     "ReleaseInfo",
@@ -54,9 +55,10 @@ __all__ = [
     "restart_application",
 ]
 
-GITHUB_REPO = "stand4r/CodeLane"
-API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"
+# Check both while the GitHub repo may still be named CodeLane or Kvelyra.
+GITHUB_REPOS: Tuple[str, ...] = ("stand4r/CodeLane", "stand4r/Kvelyra")
+GITHUB_REPO = GITHUB_REPOS[0]
+RELEASES_PAGE = f"https://github.com/{GITHUB_REPOS[-1]}/releases"
 _UA = "Kvelyra-Updater/1.0 (+%s)" % RELEASES_PAGE
 _DOWNLOAD_CHUNK = 64 * 1024
 
@@ -121,10 +123,14 @@ class ReleaseInfo:
         )
 
 
-def fetch_latest_release(timeout: float = 15.0) -> ReleaseInfo:
-    """GET the latest published release; raises :class:`UpdateError`."""
+def _api_latest_url(repo: str) -> str:
+    return f"https://api.github.com/repos/{repo}/releases/latest"
+
+
+def fetch_latest_release_for_repo(repo: str, timeout: float = 15.0) -> ReleaseInfo:
+    """GET ``repo``'s latest published release; raises :class:`UpdateError`."""
     request = urllib.request.Request(
-        API_LATEST,
+        _api_latest_url(repo),
         headers={"Accept": "application/vnd.github+json", "User-Agent": _UA},
     )
     try:
@@ -135,7 +141,7 @@ def fetch_latest_release(timeout: float = 15.0) -> ReleaseInfo:
             raise UpdateError("GitHub ограничил частоту проверок. Попробуйте позже.",
                               kind="rate_limit") from exc
         if exc.code == 404:
-            raise UpdateError("Релизы Kvelyra не найдены на GitHub.", kind="not_found") from exc
+            raise UpdateError(f"Релизы не найдены для {repo}.", kind="not_found") from exc
         raise UpdateError(f"GitHub ответил кодом {exc.code}.", kind="http") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise UpdateError("Не удалось связаться с GitHub. Проверьте интернет.",
@@ -149,9 +155,39 @@ def fetch_latest_release(timeout: float = 15.0) -> ReleaseInfo:
     return ReleaseInfo.from_api(data)
 
 
+def fetch_latest_release(timeout: float = 15.0) -> ReleaseInfo:
+    """Latest release across :data:`GITHUB_REPOS` (newest version wins).
+
+    Missing repos (404) and per-repo network failures are ignored so a rename
+    from CodeLane to Kvelyra does not break silent update checks.
+    """
+    found: List[ReleaseInfo] = []
+    last_error: Optional[UpdateError] = None
+    for repo in GITHUB_REPOS:
+        try:
+            found.append(fetch_latest_release_for_repo(repo, timeout=timeout))
+        except UpdateError as exc:
+            if exc.kind == "not_found":
+                continue
+            if exc.kind == "rate_limit":
+                last_error = exc
+                break
+            last_error = exc
+            continue
+    if not found:
+        if last_error is not None:
+            raise last_error
+        raise UpdateError("Релизы Kvelyra не найдены на GitHub.", kind="not_found")
+    best = found[0]
+    for candidate in found[1:]:
+        if is_newer(candidate.version, best.version):
+            best = candidate
+    return best
+
+
 def check_for_update(current: Optional[str] = None,
                      timeout: float = 15.0) -> Tuple[ReleaseInfo, bool]:
-    """Return ``(release, newer)`` for the latest GitHub release."""
+    """Return ``(release, newer)`` using the newest tag across release repos."""
     installed = str(current or current_version())
     release = fetch_latest_release(timeout=timeout)
     return release, is_newer(release.version, installed)
