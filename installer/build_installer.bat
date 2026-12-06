@@ -2,8 +2,8 @@
 setlocal EnableExtensions
 cd /d "%~dp0.."
 
-if not exist "dist\CodeLane\CodeLane.exe" (
-  echo dist\CodeLane\CodeLane.exe not found.
+if not exist "dist\Kvelyra\Kvelyra.exe" (
+  echo dist\Kvelyra\Kvelyra.exe not found.
   echo First run build_exe.bat from the project root.
   pause
   exit /b 1
@@ -29,7 +29,7 @@ if errorlevel 1 (
 )
 
 
-"%ISCC%" "installer\CodeLane.iss"
+"%ISCC%" "installer\Kvelyra.iss"
 if errorlevel 1 (
   echo Installer build failed.
   pause
@@ -39,8 +39,8 @@ if errorlevel 1 (
 echo.
 echo ========================================
 echo Installer created:
-set /p PYSCRIBE_VERSION=<VERSION
-echo installer_output\CodeLane-Setup-v%PYSCRIBE_VERSION%.exe
+set /p KVELYRA_VERSION=<VERSION
+echo installer_output\Kvelyra-Setup-v%KVELYRA_VERSION%.exe
 echo ========================================
 echo.
 pause

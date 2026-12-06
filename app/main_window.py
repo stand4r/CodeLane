@@ -1,4 +1,4 @@
-"""CodeLane main workbench window."""
+"""Kvelyra main workbench window."""
 from __future__ import annotations
 
 import json
@@ -57,6 +57,7 @@ from core.file_templates import load_templates
 from widgets.FileTemplateDialog import ask_template
 from utils.WorkspaceIndex import WorkspaceIndex
 from widgets.ProjectIntelligenceDashboard import ProjectGraphEditorWidget
+from widgets.ProjectCenter import ProjectCenter
 from widgets.EditorRunControls import EditorRunControls, is_runnable_file
 from extensions import ExtensionManager
 from design.themes import THEMES
@@ -72,6 +73,38 @@ if TYPE_CHECKING:
     from app.application import ApplicationManager
 
 logger = get_logger("main_window")
+
+
+def _cancel_panel_overlay(window, name):
+    overlay = getattr(window, name, None)
+    if overlay is not None:
+        overlay.stop()
+        setattr(window, name, None)
+
+
+def _panel_animation_enabled(window):
+    if not isinstance(window, QtWidgets.QWidget) or not window.isVisible():
+        return False
+    from widgets.animations import motion_duration
+
+    return motion_duration(170) > 0
+
+
+def _start_panel_overlay(window, name, rect, panel_image, *, old_image=None,
+                         edge="left", opening=True):
+    if not isinstance(window, QtWidgets.QWidget) or not window.isVisible():
+        return
+    from widgets.PanelRevealOverlay import PanelRevealOverlay
+    from widgets.animations import motion_duration
+
+    if motion_duration(170) <= 0 or rect.isEmpty():
+        return
+    overlay = PanelRevealOverlay(
+        window, rect, panel_image, old_image=old_image, edge=edge, opening=opening
+    )
+    setattr(window, name, overlay)
+    overlay.start(lambda finished: setattr(window, name, None)
+                  if getattr(window, name, None) is finished else None)
 
 
 class ModernMainWindow(QMainWindow):
@@ -129,6 +162,8 @@ class ModernMainWindow(QMainWindow):
         self._update_dialog = None
         self.console_widget = None
         self.terminal_window = None
+        self._python_debugger = None
+        self._python_debug_dock = None
         self.editor_splitter = None
         self.workspace_path = None
 
@@ -145,12 +180,14 @@ class ModernMainWindow(QMainWindow):
 
         self.ui_manager.setup_ui()
         if hasattr(self, 'status_bar') and self.status_bar:
-            self.status_bar.showMessage = lambda msg, timeout=0: self.stop_busy_indicator(ready_message=msg)
+            self.status_bar.showMessage = lambda msg, timeout=0: self._show_status_message(msg)
         self._setup_terminal()
         self.workbench = WorkbenchController(self)
         self.apply_application_theme()
         self._setup_tray_icon()
         self._setup_connections()
+        breakpoint_shortcut = QtGui.QShortcut(QtGui.QKeySequence("F9"), self)
+        breakpoint_shortcut.activated.connect(self.action_toggle_breakpoint)
         self._initialize_application()
         self.apply_interface_settings()
         self._sync_special_activity()
@@ -170,7 +207,7 @@ class ModernMainWindow(QMainWindow):
         # A dedicated 32px tray asset reads better than a downscaled 256px icon.
         icon_candidates = [
             src / "icon_tray.png",
-            src / "PyScribe.ico",
+            src / "Kvelyra.ico",
             src / "icon_app_32.png",
             src / "icon_app.png",
         ]
@@ -184,7 +221,7 @@ class ModernMainWindow(QMainWindow):
             icon = self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_ComputerIcon)
         tray = QtWidgets.QSystemTrayIcon(icon, self)
         menu = QtWidgets.QMenu(self)
-        show_action = menu.addAction("Показать CodeLane")
+        show_action = menu.addAction("Показать Kvelyra")
         show_action.triggered.connect(lambda: (self.show(), self.raise_(), self.activateWindow()))
         menu.addAction("Открыть проект…", self.action_open_project)
         menu.addAction("Настройки", self.action_open_settings)
@@ -192,7 +229,7 @@ class ModernMainWindow(QMainWindow):
         menu.addAction("Выход", self.action_exit)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: (self.show(), self.raise_(), self.activateWindow()) if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger else None)
-        tray.setToolTip("CodeLane")
+        tray.setToolTip("Kvelyra")
         self.tray_icon = tray
         QtCore.QTimer.singleShot(0, tray.show)
 
@@ -220,6 +257,7 @@ class ModernMainWindow(QMainWindow):
         self.top_bar = None
         self._current_status_message = "Готово"
         self._is_busy = False
+        self._busy_operations = {}
         self.analysis_refresh_timer = QTimer(self)
         self.analysis_refresh_timer.setSingleShot(True)
         self.analysis_refresh_timer.timeout.connect(self._on_typing_settled)
@@ -250,15 +288,10 @@ class ModernMainWindow(QMainWindow):
             )
 
     def toggle_terminal(self):
-        """Show/hide the integrated bottom terminal panel with smooth animation."""
+        """Animate a cached panel image while laying out the splitter once."""
         if not self.console_widget or not self.editor_splitter:
             return
-
-        if hasattr(self, '_terminal_anim') and self._terminal_anim is not None:
-            try:
-                self._terminal_anim.stop()
-            except Exception:
-                pass
+        _cancel_panel_overlay(self, "_terminal_overlay")
 
         # Use the splitter's own measured size; before the first layout pass the
         # widget height can be tiny, which would collapse the panel.
@@ -271,57 +304,44 @@ class ModernMainWindow(QMainWindow):
         min_panel = self._terminal_min_height()
         max_panel = max(min_panel, total - 140)
         target_height = max(min_panel, min(max(cfg_h, min_panel), max_panel))
+        animate = _panel_animation_enabled(self)
 
         if self.terminal_visible:
-            current_sizes = self.editor_splitter.sizes()
-            start_height = current_sizes[1] if len(current_sizes) > 1 and current_sizes[1] > 0 else target_height
+            old_rect = QtCore.QRect(
+                self.console_widget.mapTo(self, QtCore.QPoint(0, 0)),
+                self.console_widget.size(),
+            ) if animate else None
+            old_image = self.console_widget.grab() if animate else None
+            self.editor_splitter.setSizes([total, 0])
+            self._on_terminal_hide_finished()
+            if animate:
+                _start_panel_overlay(self, "_terminal_overlay", old_rect, old_image,
+                                     edge="bottom", opening=False)
+            return
 
-            anim = QtCore.QVariantAnimation(self)
-            anim.setDuration(110)
-            anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-            anim.setStartValue(start_height)
-            anim.setEndValue(0)
-
-            def _step(val):
-                """Выполняет операцию  step.
-
-                Args:
-                    val: Параметр val.
-                """
-                h = int(val)
-                self.editor_splitter.setSizes([max(1, total - h), h])
-
-            anim.valueChanged.connect(_step)
-            anim.finished.connect(self._on_terminal_hide_finished)
-            self._terminal_anim = anim
-            anim.start(QtCore.QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
-        else:
-            self.console_widget.show()
-            self.console_widget.raise_()
-            self.console_widget.set_current_tab("Терминал")
-            terminal = self.console_widget.get_terminal()
-            if terminal:
-                terminal.focus_current()
-
-            anim = QtCore.QVariantAnimation(self)
-            anim.setDuration(110)
-            anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-            anim.setStartValue(0)
-            anim.setEndValue(target_height)
-
-            def _step(val):
-                """Выполняет операцию  step.
-
-                Args:
-                    val: Параметр val.
-                """
-                h = int(val)
-                self.editor_splitter.setSizes([max(1, total - h), h])
-
-            anim.valueChanged.connect(_step)
-            anim.finished.connect(self._on_terminal_show_finished)
-            self._terminal_anim = anim
-            anim.start(QtCore.QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        if animate:
+            origin = self.editor_splitter.mapTo(self, QtCore.QPoint(0, 0))
+            target_rect = QtCore.QRect(
+                origin.x(), origin.y() + max(0, total - target_height),
+                self.editor_splitter.width(), target_height,
+            )
+            old_image = self.grab(target_rect)
+        self.console_widget.show()
+        self.editor_splitter.setSizes([max(1, total - target_height), target_height])
+        self.console_widget.set_current_tab("Терминал")
+        self._on_terminal_show_finished()
+        if animate:
+            actual_rect = QtCore.QRect(
+                self.console_widget.mapTo(self, QtCore.QPoint(0, 0)),
+                self.console_widget.size(),
+            )
+            _start_panel_overlay(
+                self, "_terminal_overlay", actual_rect, self.console_widget.grab(),
+                old_image=old_image, edge="bottom", opening=True,
+            )
+        terminal = self.console_widget.get_terminal()
+        if terminal:
+            terminal.focus_current()
 
     def _terminal_min_height(self) -> int:
         """Smallest panel height that keeps the terminal tab bar + prompt visible."""
@@ -708,18 +728,28 @@ class ModernMainWindow(QMainWindow):
         if not file_path.endswith('.cs'):
             CustomDialog("Выбранный файл не является файлом C#").exec()
             return
+        if getattr(self, '_csharp_busy', False):
+            return
+        self._csharp_busy = True
+        self.start_busy_indicator("Компиляция файла C#…", key="csharp")
+        compiler = self.csharp_compiler
+        from services.background import run_async
+        run_async(
+            lambda: (compiler.compile_with_dotnet(file_path) if compiler.dotnet_path
+                     else compiler.compile_single_file(file_path)),
+            on_done=lambda result: self._csharp_compile_finished(file_path, result),
+            on_error=lambda error: self._csharp_compile_finished(file_path, (False, '', error)),
+            parent=self,
+        )
 
-        self.status_bar.showMessage("Компиляция файла C#...")
-        if self.csharp_compiler.dotnet_path:
-            success, output_path, message = self.csharp_compiler.compile_with_dotnet(file_path)
-        else:
-            success, output_path, message = self.csharp_compiler.compile_single_file(file_path)
-
+    def _csharp_compile_finished(self, file_path, result):
+        self._csharp_busy = False
+        success, output_path, message = result
         if success:
-            self.status_bar.showMessage("Компиляция успешно завершена!")
+            self.stop_busy_indicator("Компиляция успешно завершена!", key="csharp")
             self._prompt_run_csharp(output_path)
         else:
-            self.status_bar.showMessage("Ошибка компиляции!")
+            self.stop_busy_indicator("Ошибка компиляции!", key="csharp")
             self.show_problems_tab()
             self.add_problem("error", file_path, 0, f"Ошибка компиляции: {message}")
 
@@ -736,24 +766,36 @@ class ModernMainWindow(QMainWindow):
 
     def build_csharp_project(self, project_path: str):
         """Build C# project or solution"""
-        project_type = self.csharp_project_manager.detect_project_type(project_path)
-        self.status_bar.showMessage(f"Сборка {project_type}...")
+        if getattr(self, '_csharp_busy', False):
+            return
+        self._csharp_busy = True
+        self.start_busy_indicator("Сборка проекта C#…", key="csharp")
+        manager = self.csharp_project_manager
+        compiler = self.csharp_compiler
 
-        if project_type == "solution":
-            success, output, error = self.csharp_compiler.build_solution(project_path)
-        elif project_type == "project":
-            csproj_files = list(Path(project_path).glob("*.csproj"))
-            if csproj_files:
-                success, output, error = self.csharp_compiler.compile_with_dotnet(str(csproj_files[0]))
-            else:
-                success, output, error = False, "", "Файл .csproj не найден"
-        else:
-            success, output, error = False, "", "Не является корректной папкой проекта C#"
+        def build():
+            project_type = manager.detect_project_type(project_path)
+            if project_type == "solution":
+                return compiler.build_solution(project_path)
+            if project_type == "project":
+                csproj_files = list(Path(project_path).glob("*.csproj"))
+                if csproj_files:
+                    return compiler.compile_with_dotnet(str(csproj_files[0]))
+                return False, "", "Файл .csproj не найден"
+            return False, "", "Не является корректной папкой проекта C#"
 
+        from services.background import run_async
+        run_async(build, on_done=self._csharp_build_finished,
+                  on_error=lambda error: self._csharp_build_finished((False, '', error)),
+                  parent=self)
+
+    def _csharp_build_finished(self, result):
+        self._csharp_busy = False
+        success, output, error = result
         if success:
-            self.status_bar.showMessage("Сборка успешно завершена!")
+            self.stop_busy_indicator("Сборка успешно завершена!", key="csharp")
         else:
-            self.status_bar.showMessage("Ошибка сборки!")
+            self.stop_busy_indicator("Ошибка сборки!", key="csharp")
         message = "\n".join(text.strip() for text in (output, error) if text and text.strip())
         if message:
             if self.console_widget.isHidden():
@@ -803,26 +845,47 @@ class ModernMainWindow(QMainWindow):
         if hasattr(self, 'console_widget') and self.console_widget:
             self.console_widget.add_problem(problem_type, file_path, line, description)
 
-    def start_busy_indicator(self, message: str = "Выполняется операция..."):
+    def _show_status_message(self, message: str):
+        if not self._busy_operations:
+            self.stop_busy_indicator(ready_message=message)
+
+    def start_busy_indicator(self, message: str = "Выполняется операция...", *, key: str = "default"):
         """Запускает процесс или таймер busy indicator.
 
         Args:
             message (str): Параметр message.
         """
+        self._busy_operations[key] = message
         self._current_status_message = message
         self._is_busy = True
+        top_bar = getattr(self, 'top_bar', None)
+        if top_bar is not None:
+            top_bar.set_operation_busy(True, message)
         if hasattr(self, "status_spinner") and self.status_spinner:
             self.status_spinner.start()
         self._propagate_status_to_editors(busy=True, message=message)
 
-    def stop_busy_indicator(self, ready_message: str = "Готово"):
+    def stop_busy_indicator(self, ready_message: str = "Готово", *, key: str = "default"):
         """Останавливает выполнение busy indicator.
 
         Args:
             ready_message (str): Параметр ready message.
         """
+        self._busy_operations.pop(key, None)
+        if self._busy_operations:
+            message = self._busy_operations[next(reversed(self._busy_operations))]
+            self._current_status_message = message
+            self._is_busy = True
+            top_bar = getattr(self, 'top_bar', None)
+            if top_bar is not None:
+                top_bar.set_operation_busy(True, message)
+            self._propagate_status_to_editors(busy=True, message=message)
+            return
         self._current_status_message = ready_message
         self._is_busy = False
+        top_bar = getattr(self, 'top_bar', None)
+        if top_bar is not None:
+            top_bar.set_operation_busy(False)
         if hasattr(self, "status_spinner") and self.status_spinner:
             self.status_spinner.stop()
         self._propagate_status_to_editors(busy=False, message=ready_message)
@@ -1114,6 +1177,8 @@ class ModernMainWindow(QMainWindow):
             if previous is not None:
                 previous.hide()
             panel.show()
+            from widgets.animations import fade_in, DURATION
+            fade_in(panel, duration=DURATION["normal"])
 
         if not self.sidebar_visible:
             self.toggle_sidebar()
@@ -1149,6 +1214,48 @@ class ModernMainWindow(QMainWindow):
         if source:
             panel.editor_path_hint = str(source)
         self._show_analysis_workspace_tab("projectAnalysis", "Анализ проекта", panel)
+
+    def show_project_center(self):
+        project = self.current_project
+        if project is None:
+            self.project_handler.show_no_project_message()
+            return
+        if self._find_special_tab("welcome"):
+            self.close_special_tab("welcome")
+        found = self._find_special_tab("projectCenter")
+        if found:
+            group, index = found
+            center = group.widget(index)
+        else:
+            center = ProjectCenter(self)
+            center.on_run = self.action_run_project
+            center.on_tasks = lambda: self._handle_activity("todo")
+            center.on_tasks_refresh = self.todo_panel.refresh_tasks
+            center.on_git = lambda: self._handle_activity("git")
+            center.on_ai = self.show_ai_agent
+            center.on_quick_open = self.action_quick_open
+            center.on_terminal = (lambda: self.toggle_terminal() if not self.terminal_visible
+                                  else self.console_widget.get_terminal().setFocus())
+            center.on_explorer = lambda: self._handle_activity("explorer")
+            center.on_problems = self.show_problems_tab
+            center.on_run_settings = self.action_project_settings
+            group = self.active_tab_widget
+            index = group.addTab(center, "Центр проекта")
+        root = getattr(project, "root_path", None) or (project.get("root") if isinstance(project, dict) else None)
+        name = getattr(project, "name", None) or (project.get("name") if isinstance(project, dict) else None)
+        command = getattr(project, "launch_command", "") or (project.get("launch_command", "") if isinstance(project, dict) else "")
+        center.set_project(root, name, self.extension_enabled("ai"), command)
+        center.tasks_button.setVisible(self.extension_enabled("todo"))
+        center.git_button.setVisible(self.extension_enabled("git"))
+        self._set_active_group(group)
+        group.setCurrentIndex(index)
+
+    def show_home_screen(self):
+        """Show the home tab that matches the current workspace state."""
+        if self.current_project is not None:
+            self.show_project_center()
+        elif not self.get_open_file_paths():
+            self.show_welcome_screen()
 
     def show_project_analyzers(self):
         if not self.extension_enabled("intelligence"):
@@ -1326,7 +1433,7 @@ class ModernMainWindow(QMainWindow):
         self.editor_area_splitter.setSizes([1])
         self._set_active_group(primary)
         if not primary.count() and not getattr(self, "_suspend_session_save", False):
-            self.show_welcome_screen()
+            self.show_home_screen()
 
     def _collapse_empty_editor_group(self):
         if self.split_tab_widget is not None and any(not group.count() for group in self.editor_groups()):
@@ -1385,7 +1492,7 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию  initialize application.
         """
         restore_backup()
-        self.setWindowTitle("CodeLane")
+        self.setWindowTitle("Kvelyra")
         if hasattr(self, "top_bar"):
             self.top_bar.set_project("")
         sm = get_settings_manager()
@@ -1396,9 +1503,8 @@ class ModernMainWindow(QMainWindow):
         if not restored_project:
             restored_session = self._restore_previous_session(s)
 
-        if s.get("show_welcome", True) or (not restored_project and not restored_session):
-            if self.active_tab_widget.count() == 0:
-                self.show_welcome_screen()
+        if self.active_tab_widget.count() == 0:
+            self.show_home_screen()
 
         if not restored_project:
             self.intelligence_panel.set_project(None)
@@ -1442,18 +1548,46 @@ class ModernMainWindow(QMainWindow):
         self.activity_bar.set_active_visual("explorer")
 
     def toggle_sidebar(self):
-        """Collapse or reopen the sidebar independently of the editor split."""
+        """Reveal a cached sidebar image without resizing the editor per frame."""
         if not getattr(self, "workspace_splitter", None):
             return
+        _cancel_panel_overlay(self, "_sidebar_overlay")
         self.sidebar_visible = not self.sidebar_visible
-        self.side_panel.setVisible(self.sidebar_visible)
+        sizes = self.workspace_splitter.sizes()
+        total = max(1, sum(sizes), self.workspace_splitter.width())
+        target_width = int(get_settings_manager().get_setting("sidebar_width", 280)) if self.sidebar_visible else 0
+        target_width = max(0, min(target_width, total - 1))
+        animate = _panel_animation_enabled(self)
+        if self.sidebar_visible:
+            if animate:
+                origin = self.workspace_splitter.mapTo(self, QtCore.QPoint(0, 0))
+                target_rect = QtCore.QRect(
+                    origin.x(), origin.y(), target_width, self.workspace_splitter.height()
+                )
+                old_image = self.grab(target_rect)
+            self.side_panel.show()
+            self._activate_first_visible_panel()
+        elif animate:
+            old_rect = QtCore.QRect(
+                self.side_panel.mapTo(self, QtCore.QPoint(0, 0)), self.side_panel.size()
+            )
+            old_image = self.side_panel.grab()
+        self.workspace_splitter.setSizes([target_width, max(1, total - target_width)])
         if not self.sidebar_visible:
+            self.side_panel.hide()
             self.activity_bar.set_active_visual(None)
+            if animate:
+                _start_panel_overlay(self, "_sidebar_overlay", old_rect, old_image,
+                                     edge="left", opening=False)
             return
-
-        self._activate_first_visible_panel()
-        width = int(get_settings_manager().get_setting("sidebar_width", 280))
-        self.workspace_splitter.setSizes([width, max(1, self.workspace_splitter.width() - width)])
+        if animate:
+            actual_rect = QtCore.QRect(
+                self.side_panel.mapTo(self, QtCore.QPoint(0, 0)), self.side_panel.size()
+            )
+            _start_panel_overlay(
+                self, "_sidebar_overlay", actual_rect, self.side_panel.grab(),
+                old_image=old_image, edge="left", opening=True,
+            )
 
     def _adjust_terminal_size(self):
         """Keep the integrated bottom panel at a sensible height after resize."""
@@ -1537,7 +1671,7 @@ class ModernMainWindow(QMainWindow):
             return
         if not self._restore_standalone_editors():
             if self.active_tab_widget.count() == 0:
-                self.show_welcome_screen()
+                self.show_home_screen()
 
     def _restore_standalone_editors(self):
         state = load_session_state()
@@ -1749,7 +1883,7 @@ class ModernMainWindow(QMainWindow):
             self.app_manager.session_files.clear()
             saveSession(self.app_manager.session_files)
             self.action_close_all_files()
-            self.show_welcome_screen()
+            self.show_home_screen()
             CustomDialog("Кэш успешно очищен").exec()
         except Exception as e:
             CustomDialog(f"Ошибка очистки кэша: {str(e)}").exec()
@@ -2087,30 +2221,60 @@ class ModernMainWindow(QMainWindow):
             editor.editor.setFocus()
 
     def action_rename_symbol(self):
-        """Выполняет операцию action rename symbol.
-        """
+        """Preview a scope-aware Python rename before changing the open buffer."""
         editor = self.get_current_editor()
         if not editor or not hasattr(editor, "editor"):
+            return
+        from core.python_rename import RenameUnavailable, preview_python_rename
+
+        path = getattr(editor, "file_path", None)
+        if not path or Path(path).suffix.lower() not in {".py", ".pyw", ".pyi"}:
+            QMessageBox.information(self, "Переименование", "Безопасное переименование доступно для Python.")
             return
         text_editor = editor.editor
         cursor = text_editor.textCursor()
         if not cursor.hasSelection():
             cursor.select(QtGui.QTextCursor.SelectionType.WordUnderCursor)
         old = cursor.selectedText()
-        if not old or not old.replace("_", "a").isalnum():
+        if not old or not old.isidentifier():
             return
         new, ok = QtWidgets.QInputDialog.getText(self, "Переименовать символ", f"Переименовать '{old}' в:", text=old)
         if not ok or not new or new == old:
             return
-        if not (new[0].isalpha() or new[0] == "_") or not all(ch.isalnum() or ch == "_" for ch in new):
-            QMessageBox.warning(self, "Переименовать символ", "Используйте корректный идентификатор.")
+        source = editor.get_code()
+        location = QtGui.QTextCursor(text_editor.document())
+        location.setPosition(cursor.selectionStart())
+        try:
+            updated, diff = preview_python_rename(
+                source, str(path), location.blockNumber() + 1,
+                location.positionInBlock(), new,
+            )
+        except RenameUnavailable as exc:
+            QMessageBox.information(self, "Переименование", str(exc))
             return
-        code = editor.get_code()
-        import re
-        updated = re.sub(r"\b" + re.escape(old) + r"\b", new, code)
-        if updated != code:
-            editor.set_code(updated)
-            self.on_text_changed()
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Проверка переименования")
+        dialog.resize(780, 500)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Проверьте изменения перед применением:"))
+        preview = QtWidgets.QPlainTextEdit(diff, dialog)
+        preview.setReadOnly(True)
+        layout.addWidget(preview)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel, parent=dialog
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted or editor.get_code() != source:
+            return
+        edit_cursor = text_editor.textCursor()
+        edit_cursor.beginEditBlock()
+        edit_cursor.select(QtGui.QTextCursor.SelectionType.Document)
+        edit_cursor.insertText(updated)
+        edit_cursor.endEditBlock()
+        self.on_text_changed()
 
     def action_open_settings(self):
         """Open Settings as a unique editor tab."""
@@ -2132,7 +2296,7 @@ class ModernMainWindow(QMainWindow):
         self._sync_special_activity()
 
     def action_open_documentation(self):
-        """Open the complete CodeLane user guide in an interactive Markdown tab."""
+        """Open the complete Kvelyra user guide in an interactive Markdown tab."""
         found = self._find_special_tab("documentation")
         if found:
             group, idx = found
@@ -2153,7 +2317,7 @@ class ModernMainWindow(QMainWindow):
         viewer.setProperty("pyscribeSpecial", "documentation")
         index = self.active_tab_widget.addTab(viewer, "📖 Руководство пользователя.md")
         self.active_tab_widget.setCurrentIndex(index)
-        self.status_bar.showMessage("Руководство пользователя CodeLane открыто")
+        self.status_bar.showMessage("Руководство пользователя Kvelyra открыто")
 
     def show_keyboard_shortcuts(self):
         """Выполняет операцию show keyboard shortcuts.
@@ -2170,7 +2334,7 @@ class ModernMainWindow(QMainWindow):
         self._open_update_dialog(auto=False)
 
     def action_shell_integration(self):
-        """Register/unregister «Открыть в CodeLane» and «Открыть с помощью»."""
+        """Register/unregister «Открыть в Kvelyra» and «Открыть с помощью»."""
         ShellIntegrationDialog(self).exec()
 
     def _maybe_check_updates(self):
@@ -2236,6 +2400,12 @@ class ModernMainWindow(QMainWindow):
         activity = self.activity_bar
         enabled = {key: self.extension_enabled(key) for key in ("todo", "ai", "git", "intelligence")}
         self.top_bar.agent_button.setVisible(enabled["ai"])
+        center_tab = self._find_special_tab("projectCenter")
+        if center_tab:
+            center = center_tab[0].widget(center_tab[1])
+            center.ai_button.setVisible(enabled["ai"])
+            center.tasks_button.setVisible(enabled["todo"])
+            center.git_button.setVisible(enabled["git"])
         for key, visible in enabled.items():
             button = activity.buttons.get(key)
             if button is not None:
@@ -2294,7 +2464,7 @@ class ModernMainWindow(QMainWindow):
                 source = getattr(editor, "editor", editor)
                 if not isinstance(source, (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)):
                     source = None
-                self.file_manager.open_markdown_file(str(file_path), source=source)
+                self.file_manager.open_markdown_file(str(file_path), source=source, toggle=True)
                 return
             content = ""
             if hasattr(editor, "get_code"):
@@ -2321,7 +2491,7 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию action github issues.
         """
         QtGui.QDesktopServices.openUrl(
-            QtCore.QUrl("https://github.com/stand4r/PyScribe/issues")
+            QtCore.QUrl("https://github.com/stand4r/CodeLane/issues")
         )
 
     def action_send_log(self):
@@ -2378,7 +2548,7 @@ class ModernMainWindow(QMainWindow):
         return ""
 
     def refresh_run_profiles(self, *, create=False):
-        """Перечитать run.json и обновить селектор профилей в тулбаре."""
+        """Перечитать профили запуска текущего проекта."""
         root = self.run_profiles_root()
         profiles = self.load_run_profiles(create=create)
         selector = self._selector_run_profiles()
@@ -2394,7 +2564,7 @@ class ModernMainWindow(QMainWindow):
         return profiles
 
     def active_run_profile(self):
-        """Выбранный в тулбаре профиль (с учётом последнего использованного)."""
+        """Активный или последний использованный профиль запуска."""
         root = self.run_profiles_root()
         if root is None:
             return None
@@ -2404,7 +2574,7 @@ class ModernMainWindow(QMainWindow):
         return profiles.active(name)
 
     def on_run_profile_changed(self, name):
-        """Запомнить выбранный в тулбаре профиль."""
+        """Запомнить использованный профиль запуска."""
         root = self.run_profiles_root()
         if root is None or not name:
             return
@@ -2575,6 +2745,51 @@ class ModernMainWindow(QMainWindow):
         else:
             CustomDialog("Нет активного исходного файла для отладки").exec()
 
+    def _ensure_python_debugger(self):
+        if self._python_debugger is None:
+            from widgets.PythonDebugger import PythonDebugger
+
+            self._python_debugger = PythonDebugger(self)
+            self._python_debugger.position_changed.connect(self._show_debug_position)
+            self._python_debugger.start_requested.connect(self.action_debug_file)
+            dock = QtWidgets.QDockWidget("Отладка Python", self)
+            dock.setWidget(self._python_debugger)
+            self.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, dock)
+            self._python_debug_dock = dock
+        self._python_debug_dock.show()
+        return self._python_debugger
+
+    def action_toggle_breakpoint(self):
+        editor = self.get_current_editor()
+        path = getattr(editor, "file_path", None) if editor else None
+        if not path or Path(path).suffix.lower() not in {".py", ".pyw"}:
+            self.status_bar.showMessage("Точки останова поддерживаются для Python.", 4000)
+            return
+        line = editor.editor.textCursor().blockNumber() + 1
+        enabled = self._ensure_python_debugger().toggle_breakpoint(str(path), line)
+        self.status_bar.showMessage(
+            f"Точка останова {'добавлена' if enabled else 'удалена'}: {Path(path).name}:{line}", 4000
+        )
+
+    def start_python_debugger(self, path: str, working_dir: str, toolchains: dict, arguments: str = ""):
+        import shlex
+        from utils.toolchain_detector import python_interpreter, resolve_toolchain
+
+        interpreter = python_interpreter(resolve_toolchain("python", None, toolchains))
+        parsed_arguments = shlex.split(arguments or "", posix=os.name != "nt")
+        if os.name == "nt":
+            parsed_arguments = [
+                value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
+                for value in parsed_arguments
+            ]
+        self._ensure_python_debugger().start(
+            str(path), interpreter, str(working_dir), parsed_arguments
+        )
+
+    def _show_debug_position(self, path: str, line: int):
+        if Path(path).is_file():
+            self.open_analysis_location(path, line)
+        self.status_bar.showMessage(f"Отладка: {Path(path).name}:{line}")
     def run_target(self, file_path, debug=False):
         self.code_runner.run_target(file_path, debug=debug)
 
@@ -2611,7 +2826,7 @@ class ModernMainWindow(QMainWindow):
         CustomDialog("Точка входа в проект не найдена. Откройте файл, который хотите запустить.").exec()
 
     def run_and_analyze(self, file_path):
-        """CodeLane-specific workflow: execute a target, then refresh the structural model."""
+        """Kvelyra-specific workflow: execute a target, then refresh the structural model."""
         self.run_target(file_path, False)
         if self.current_project and self.extension_enabled("intelligence"):
             self.activity_bar.set_activity("intelligence")
@@ -2730,7 +2945,7 @@ class ModernMainWindow(QMainWindow):
             self.refresh_extensions_panel()
             self.git_panel.set_root(None)
             self.top_bar.set_project("")
-            self.setWindowTitle("CodeLane")
+            self.setWindowTitle("Kvelyra")
             self.project_indicator.setVisible(False)
             self.status_bar.showMessage(f"Проект закрыт: {project_name}")
             self._update_project_menu()
@@ -2796,8 +3011,12 @@ class ModernMainWindow(QMainWindow):
                 workspace_index=self.workspace_index,
                 extension_manager=self.extension_manager
             )
-            editor.set_code(content)
-            editor.set_file_path(file_path, snapshot=snapshot, text_format=text_format)
+            large_file = len(content) >= 4_000_000
+            if large_file:
+                editor.file_path = Path(file_path)
+            else:
+                editor.set_code(content)
+                editor.set_file_path(file_path, snapshot=snapshot, text_format=text_format)
             self._configure_editor_instance(editor, s)
             if hasattr(self, '_current_status_message') and self._current_status_message:
                 if getattr(self, '_is_busy', False):
@@ -2810,6 +3029,9 @@ class ModernMainWindow(QMainWindow):
             if activate:
                 self.active_tab_widget.setCurrentIndex(tab_index)
             self.save_current_session()
+            if large_file:
+                editor.load_large_file(content, file_path, snapshot=snapshot,
+                                       text_format=text_format)
         except Exception as e:
             CustomDialog(f"Ошибка создания вкладки редактора: {str(e)}").exec()
 
@@ -2872,8 +3094,9 @@ class ModernMainWindow(QMainWindow):
         self.save_current_session()
         self._sync_special_activity()
 
-        if self.active_tab_widget.count() == 0 and self.split_tab_widget is None:
-            self.show_welcome_screen()
+        if (self.active_tab_widget.count() == 0 and self.split_tab_widget is None
+                and not getattr(self, "_suspend_session_save", False)):
+            self.show_home_screen()
 
     def has_unsaved_changes(self, index: int) -> bool:
         """Проверяет наличие unsaved changes.
@@ -3330,6 +3553,11 @@ class ModernMainWindow(QMainWindow):
     def show_welcome_screen(self):
         """Выполняет операцию show welcome screen.
         """
+        if self.current_project is not None:
+            self.show_project_center()
+            return
+        if self.get_open_file_paths():
+            return
         found = self._find_special_tab("welcome")
         if found:
             group, idx = found
@@ -3609,7 +3837,7 @@ class ModernMainWindow(QMainWindow):
     def update_window_title(self):
         """Обновляет параметры window title.
         """
-        base_title = "CodeLane"
+        base_title = "Kvelyra"
         if hasattr(self, 'current_project') and self.current_project:
             base_title += f" - {self.current_project.name}"
         if self.unsaved_files_count > 0:
@@ -3653,7 +3881,7 @@ class ModernMainWindow(QMainWindow):
                 args_config = json.load(f)
             return args_config.get(file_path, "")
         except Exception:
-            logger.exception("CodeLane operation failed")
+            logger.exception("Kvelyra operation failed")
             return ""
 
     def _tab_is_dirty(self, group, index: int, editor) -> bool:
@@ -3873,6 +4101,8 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию finalize application.
         """
         try:
+            if self._python_debugger is not None:
+                self._python_debugger.stop()
             location = self._find_special_tab("testResults")
             if location:
                 group, index = location
@@ -3906,7 +4136,7 @@ class ModernMainWindow(QMainWindow):
             saveRecent(self.app_manager.recent_files)
             clear_backup()
         except Exception:
-            logger.exception("CodeLane operation failed")
+            logger.exception("Kvelyra operation failed")
 
     def on_project_opened(self, project_config):
         """Обработчик события для project opened.

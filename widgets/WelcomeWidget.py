@@ -1,5 +1,5 @@
 from PyQt6 import QtCore, QtGui, QtWidgets
-from design.brand_mark import CodeLaneLockup
+from design.brand_mark import KvelyraLockup
 from widgets.ProjectManager import project_manager
 
 
@@ -16,7 +16,8 @@ class AnimatedCard(QtWidgets.QFrame):
         # Cards paint their own surface; QSS must not fill them.
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, False)
         self.anim = QtCore.QPropertyAnimation(self, b"hoverProgress", self)
-        self.anim.setDuration(140)
+        from widgets.animations import motion_duration
+        self.anim.setDuration(motion_duration(140))
         self.anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
 
     def getHoverProgress(self) -> float:
@@ -44,6 +45,8 @@ class AnimatedCard(QtWidgets.QFrame):
         super().showEvent(event)
 
     def enterEvent(self, event):
+        from widgets.animations import motion_duration
+        self.anim.setDuration(motion_duration(140))
         self.anim.stop()
         self.anim.setStartValue(self._hover_progress)
         self.anim.setEndValue(1.0)
@@ -51,6 +54,8 @@ class AnimatedCard(QtWidgets.QFrame):
         super().enterEvent(event)
 
     def leaveEvent(self, event):
+        from widgets.animations import motion_duration
+        self.anim.setDuration(motion_duration(140))
         self.anim.stop()
         self.anim.setStartValue(self._hover_progress)
         self.anim.setEndValue(0.0)
@@ -132,7 +137,7 @@ class Ui_Welcome(QtWidgets.QWidget):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(20)
 
-        brand = CodeLaneLockup(content)
+        brand = KvelyraLockup(content)
         column.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         actions = QtWidgets.QHBoxLayout()

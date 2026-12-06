@@ -12,9 +12,36 @@ from services.github_service import GitHubService
 from core.subprocess_utils import run_hidden
 from core.git_diff import parse_shortstat
 from design.icons import codicon_icon
+from widgets.LoadingSpinner import LoadingOverlay
+from services.background import run_async
 
 
 WARNING_SCAN_LIMIT = 12
+
+
+def _start_dialog_job(dialog, operation, callback, title):
+    """Run GitHub I/O without blocking the dialog's Qt event loop."""
+    if getattr(dialog, "_git_job_busy", False):
+        return
+    dialog._git_job_busy = True
+    if not hasattr(dialog, "_loading_overlay"):
+        dialog._loading_overlay = LoadingOverlay(dialog)
+        dialog._loading_overlay.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
+        dialog.finished.connect(lambda _code: setattr(dialog, "_git_dialog_closed", True))
+    dialog._loading_overlay.start(title)
+
+    def deliver(result):
+        if not getattr(dialog, "_git_dialog_closed", False):
+            callback(result)
+
+    dialog._git_job = run_async(
+        operation,
+        on_done=lambda payload: deliver((True, payload)),
+        on_error=lambda error: deliver((False, error)),
+        parent=dialog,
+    )
 
 
 def changed_source_paths(root, status_text):
@@ -73,7 +100,7 @@ class GitHubLoginDialog(QtWidgets.QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Вход в GitHub — CodeLane")
+        self.setWindowTitle("Вход в GitHub — Kvelyra")
         self.setMinimumWidth(520)
         self.resize(600, 540)
         self.github_service = GitHubService.get_instance()
@@ -135,7 +162,7 @@ class GitHubLoginDialog(QtWidgets.QDialog):
             self.token_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
 
     def _open_token_page(self):
-        url = "https://github.com/settings/tokens/new?scopes=repo,user&description=CodeLane%20IDE"
+        url = "https://github.com/settings/tokens/new?scopes=repo,user&description=Kvelyra%20IDE"
         QDesktopServices.openUrl(QUrl(url))
 
     def _do_login(self):
@@ -148,9 +175,15 @@ class GitHubLoginDialog(QtWidgets.QDialog):
         self.login_btn.setEnabled(False)
         self.status_label.setText("Проверка токена через GitHub API…")
         self.status_label.setStyleSheet("color: #58A6FF; font-size: 12px;")
-        QtWidgets.QApplication.processEvents()
+        service = self.github_service
+        _start_dialog_job(self, lambda: service.authenticate_with_token(token),
+                          self._login_finished, "Проверка токена…")
 
-        ok, user_info, msg = self.github_service.authenticate_with_token(token)
+    def _login_finished(self, result):
+        self._git_job_busy = False
+        self._loading_overlay.stop()
+        successful, payload = result
+        ok, user_info, msg = payload if successful else (False, None, payload)
         self.login_btn.setEnabled(True)
         if ok and user_info:
             self.status_label.setText(f"✓ Успешно! Подключен аккаунт @{user_info['login']}")
@@ -219,8 +252,15 @@ class GitHubReposDialog(QtWidgets.QDialog):
 
     def _load_repos(self):
         self.status_label.setText("Загрузка репозиториев с GitHub…")
-        QtWidgets.QApplication.processEvents()
-        ok, repos, msg = self.github_service.list_user_repos()
+        service = self.github_service
+        _start_dialog_job(self, service.list_user_repos, self._repos_loaded,
+                          "Загрузка репозиториев…")
+
+    def _repos_loaded(self, result):
+        self._git_job_busy = False
+        self._loading_overlay.stop()
+        successful, payload = result
+        ok, repos, msg = payload if successful else (False, [], payload)
         if ok:
             self.repos = repos
             self._filter_repos(self.search_edit.text())
@@ -310,13 +350,19 @@ class CreateGitHubRepoDialog(QtWidgets.QDialog):
         self.create_btn.setEnabled(False)
         self.status_label.setText("Создание репозитория на GitHub…")
         self.status_label.setStyleSheet("color: #58A6FF;")
-        QtWidgets.QApplication.processEvents()
+        description = self.desc_edit.text().strip()
+        private = self.private_check.isChecked()
+        service = self.github_service
+        _start_dialog_job(self,
+                          lambda: service.create_repository(name=name, description=description,
+                                                            is_private=private),
+                          self._create_finished, "Создание репозитория…")
 
-        ok, data, msg = self.github_service.create_repository(
-            name=name,
-            description=self.desc_edit.text().strip(),
-            is_private=self.private_check.isChecked()
-        )
+    def _create_finished(self, result):
+        self._git_job_busy = False
+        self._loading_overlay.stop()
+        successful, payload = result
+        ok, data, msg = payload if successful else (False, None, payload)
         self.create_btn.setEnabled(True)
         if ok and data:
             clone_url = data.get("clone_url", "")
@@ -338,7 +384,7 @@ class CloneGitHubDialog(QtWidgets.QDialog):
         self.setWindowTitle("Клонирование репозитория")
         self.setMinimumWidth(560)
         self.cloned_path = None
-        self._default_parent = default_parent_dir or str(Path.home() / "CodeLaneProjects")
+        self._default_parent = default_parent_dir or str(Path.home() / "KvelyraProjects")
         self.github_service = GitHubService.get_instance()
         self._build()
 
@@ -436,14 +482,14 @@ class CloneGitHubDialog(QtWidgets.QDialog):
 
         self.clone_btn.setEnabled(False)
         self.status_label.setText("Клонирование репозитория…")
-        QtWidgets.QApplication.processEvents()
 
         # Токен не подставляется в URL: он уходит в git через окружение
         # (см. GitHubService.get_auth_git_env), поэтому не попадает ни в
         # командную строку, ни в .git/config, ни в вывод.
         env = self.github_service.get_auth_git_env()
+        service = self.github_service
 
-        try:
+        def clone():
             result = run_hidden(
                 ["git", "clone", clone_url, str(target)],
                 cwd=str(parent),
@@ -455,17 +501,21 @@ class CloneGitHubDialog(QtWidgets.QDialog):
                 errors="replace",
                 timeout=180
             )
-            if result.returncode != 0:
-                out = self.github_service.mask_secrets(result.stdout.strip())
-                self.status_label.setText(out or "Ошибка клонирования (Git clone failed)")
-                self.clone_btn.setEnabled(True)
-                return
-        except (OSError, subprocess.SubprocessError) as exc:
-            self.status_label.setText(self.github_service.mask_secrets(str(exc)))
+            return result.returncode == 0, service.mask_secrets(result.stdout.strip())
+
+        self._clone_target = target
+        _start_dialog_job(self, clone, self._clone_finished, "Клонирование репозитория…")
+
+    def _clone_finished(self, result):
+        self._git_job_busy = False
+        self._loading_overlay.stop()
+        successful, payload = result
+        ok, output = payload if successful else (False, self.github_service.mask_secrets(payload))
+        if not ok:
+            self.status_label.setText(output or "Ошибка клонирования (Git clone failed)")
             self.clone_btn.setEnabled(True)
             return
-
-        self.cloned_path = str(target.resolve())
+        self.cloned_path = str(self._clone_target.resolve())
         self.cloned.emit(self.cloned_path)
         self.accept()
 
@@ -516,8 +566,8 @@ class GitPanel(QtWidgets.QFrame):
         outer.addWidget(scroll)
 
         layout.addLayout(self._build_header())
-        layout.addWidget(self._build_auth_banner())
         layout.addWidget(self._build_github_card())
+        layout.addWidget(self._build_auth_banner())
         layout.addWidget(self._build_publish_frame())
         layout.addLayout(self._build_sync_row())
         layout.addWidget(self._build_not_repo_frame())
@@ -577,7 +627,7 @@ class GitPanel(QtWidgets.QFrame):
             ("", None),
             ("Создать ветку…", self._create_branch_dialog),
             ("Клонировать с GitHub…", self.show_clone_dialog),
-            ("Инициализировать репозиторий", self.init_repository),
+            ("Создать репозиторий (New repo)", self.init_repository),
         ):
             if callback is None:
                 menu.addSeparator()
@@ -647,24 +697,22 @@ class GitPanel(QtWidgets.QFrame):
         return self.publish_frame
 
     def _build_sync_row(self) -> QtWidgets.QGridLayout:
-        """Compact action row (VS Code shows sync/commit buttons, not long labels)."""
+        """Keep the frequent Pull and Push actions visible."""
         sync = QtWidgets.QGridLayout()
         sync.setSpacing(6)
         for index, (text, tip, icon_name, callback) in enumerate((
             ("Pull", "Получить изменения (Pull)", "arrow-down", self.git_pull),
             ("Push", "Отправить изменения (Push)", "arrow-up", self.git_push),
-            ("Sync", "Синхронизировать (Sync)", "sync", self.git_sync),
         )):
             b = self._button(text, callback)
             b.setToolTip(tip)
-            sync.addWidget(b, index // 2, index % 2, 1, 2 if index == 2 else 1)
+            sync.addWidget(b, 0, index)
         return sync
 
     def _build_not_repo_frame(self) -> QtWidgets.QFrame:
         self.not_repo_frame = QtWidgets.QFrame()
         nr = QtWidgets.QVBoxLayout(self.not_repo_frame)
         nr.setContentsMargins(0, 0, 0, 0)
-        nr.addWidget(self._button("New repo", self.init_repository))
         nr.addWidget(self._button("Clone", self.show_clone_dialog))
         self.not_repo_frame.hide()
         return self.not_repo_frame
@@ -867,10 +915,16 @@ class GitPanel(QtWidgets.QFrame):
             return False
         self._action_busy = True
         self.status.setText(status_text)
-        from services.background import run_async
+        if not hasattr(self, "_action_overlay"):
+            self._action_overlay = LoadingOverlay(self)
+            self._action_overlay.setAttribute(
+                QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+            )
+        self._action_overlay.start(status_text)
 
         def _done(result):
             self._action_busy = False
+            self._action_overlay.stop()
             try:
                 on_done(result)
             finally:
@@ -878,6 +932,7 @@ class GitPanel(QtWidgets.QFrame):
 
         def _failed(message):
             self._action_busy = False
+            self._action_overlay.stop()
             self.status.setText(message or "Git: операция не удалась")
 
         run_async(work, on_done=_done, on_error=_failed)

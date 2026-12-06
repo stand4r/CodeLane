@@ -8,7 +8,7 @@ end with::
 
     [SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate
 
-To keep CodeLane working on such machines the context built here trusts:
+To keep Kvelyra working on such machines the context built here trusts:
 
 * the system store (corporate roots installed by an administrator),
 * the Mozilla CA bundle shipped with ``certifi`` (a complete, regularly
@@ -152,7 +152,7 @@ def describe_tls_error(exc: BaseException, *, host: str = "", verify: bool = Tru
         "Обычно помогает добавить корневой сертификат: Настройки → ИИ-агент → "
         "«Сертификат CA» (PEM или DER; для корпоративного прокси или антивируса — "
         "его корневой сертификат).",
-        "CodeLane также автоматически доверяет набору корневых сертификатов Mozilla "
+        "Kvelyra также автоматически доверяет набору корневых сертификатов Mozilla "
         "из пакета certifi — установите его (pip install certifi), если он отсутствует.",
         "Крайняя мера — снять флажок «Проверять TLS-сертификат» в тех же настройках "
         "(небезопасно: трафик можно прочитать).",

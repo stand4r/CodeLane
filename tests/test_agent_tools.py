@@ -302,10 +302,10 @@ def test_bad_arguments_are_reported():
 
 def test_access_modes_enforced_at_dispatch():
     expected = {
-        "read_only": {"read_file", "read_document", "open_file", "list_directory", "search_in_project", "process_monitor"},
-        "write_only": {"write_file", "edit_file", "apply_patch", "process_monitor"},
+        "read_only": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "process_monitor", "installed_apps", "default_apps"},
+        "write_only": {"write_file", "edit_file", "apply_patch", "process_monitor", "installed_apps", "default_apps"},
         "full": {d["function"]["name"] for d in TOOL_DEFINITIONS} - WORKBENCH_TOOLS.keys() - {"capture_screen"},
-        "invalid": {"read_file", "read_document", "open_file", "list_directory", "search_in_project", "process_monitor"},
+        "invalid": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "process_monitor", "installed_apps", "default_apps"},
     }
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -628,7 +628,7 @@ def test_mcp_reads_pdf_in_pages_even_when_the_model_calls_read_file(tmp_path):
     assert "Page 6" in later["items"][0]["text"] and later["next_offset"] is None
 
     restricted = IDEMCP(LocalToolbox(str(tmp_path), access_mode="write_only"))
-    assert "Ошибка MCP CodeLane" in restricted.call("read_document", {"path": path.name})
+    assert "Ошибка MCP Kvelyra" in restricted.call("read_document", {"path": path.name})
 
 
 def test_spreadsheet_read_yields_a_range_and_next_offset(tmp_path):

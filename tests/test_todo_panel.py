@@ -143,6 +143,25 @@ def test_todo_panel_lists_every_task(qapp):
         assert titles == ["В работе задача", "Срочная задача", "Выполненная задача"]
 
 
+def test_todo_panel_loads_saved_project_tasks(qapp, tmp_path):
+    import json
+
+    state_dir = tmp_path / ".codelane"
+    state_dir.mkdir()
+    (state_dir / "tasks.json").write_text(json.dumps({
+        "version": 1,
+        "tasks": [{"id": "saved-task", "title": "Сохранённая задача", "status": "todo"}],
+    }, ensure_ascii=False), encoding="utf-8")
+    panel = TodoPanel()
+    counts = []
+    panel.task_count_changed.connect(lambda count, urgent: counts.append(count))
+
+    panel.set_project(tmp_path)
+
+    assert [card.task.title for card in panel.cards_container.findChildren(TaskCardWidget)] == ["Сохранённая задача"]
+    assert counts[-1] == 1
+
+
 def test_todo_panel_search_removed(qapp):
     with tempfile.TemporaryDirectory() as td:
         panel = TodoPanel()

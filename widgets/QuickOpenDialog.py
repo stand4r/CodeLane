@@ -40,7 +40,8 @@ class QuickOpenDialog(QtWidgets.QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         self._anim = QtCore.QPropertyAnimation(self, b"windowOpacity")
-        self._anim.setDuration(160)
+        from widgets.animations import motion_duration
+        self._anim.setDuration(motion_duration(160))
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)

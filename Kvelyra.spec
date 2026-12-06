@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# CodeLane PyInstaller Specification
+# Kvelyra PyInstaller Specification
 # Builds a self-contained, windowless Windows desktop IDE executable and bundle.
 
 from pathlib import Path
@@ -186,7 +186,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="CodeLane",
+    name="Kvelyra",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -197,7 +197,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=str(ROOT / "src" / "PyScribe.ico"),
+    icon=str(ROOT / "src" / "Kvelyra.ico"),
 )
 
 coll = COLLECT(
@@ -207,5 +207,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name="CodeLane",
+    name="Kvelyra",
 )

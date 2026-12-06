@@ -29,6 +29,7 @@ class FileManager:
     def __init__(self, main_window: 'ModernMainWindow'):
         self.main_window = main_window
         self.app_manager = main_window.app_manager
+        self._pending_text_opens = set()
 
     def open_file(self, file_path: str):
         """Open a file using the appropriate editor/viewer."""
@@ -76,6 +77,10 @@ class FileManager:
                 self.open_binary_file(path_str)
                 return
 
+            if file_path_obj.stat().st_size >= 1_000_000:
+                self._open_large_text(file_path_obj, path_str)
+                return
+
             content, snapshot, text_format = self._read_text(file_path_obj)
             backup(path_str)
             self.main_window.close_special_tab("welcome")
@@ -89,6 +94,50 @@ class FileManager:
 
         except Exception as e:
             CustomDialog(f"Ошибка открытия файла: {str(e)}").exec()
+
+    def _open_large_text(self, file_path: Path, path_str: str):
+        if path_str in self._pending_text_opens:
+            return
+        self._pending_text_opens.add(path_str)
+        key = f"file:{path_str}"
+        self.main_window.start_busy_indicator(f"Открытие {file_path.name}…", key=key)
+        from services.background import run_async
+
+        def read_and_backup():
+            result = self._read_text(file_path)
+            backup(path_str)
+            return result
+
+        run_async(
+            read_and_backup,
+            on_done=lambda result: self._large_text_ready(path_str, key, result),
+            on_error=lambda error: self._large_text_failed(path_str, key, error),
+            parent=self.main_window,
+        )
+
+    def _large_text_ready(self, path_str, key, result):
+        self._pending_text_opens.discard(path_str)
+        if self._find_and_focus_open_tab(path_str):
+            self.main_window.stop_busy_indicator(f"Открыт {Path(path_str).name}", key=key)
+            return
+        content, snapshot, text_format = result
+        try:
+            self.main_window.close_special_tab("welcome")
+            self.main_window.create_editor_tab(content, path_str, snapshot=snapshot,
+                                               text_format=text_format)
+            if not self._find_and_focus_open_tab(path_str):
+                self._open_plain_text_fallback(content, path_str)
+                return
+            self._register_file_open(path_str)
+        except Exception as exc:
+            CustomDialog(f"Ошибка открытия файла: {exc}").exec()
+        finally:
+            self.main_window.stop_busy_indicator(f"Открыт {Path(path_str).name}", key=key)
+
+    def _large_text_failed(self, path_str, key, error):
+        self._pending_text_opens.discard(path_str)
+        self.main_window.stop_busy_indicator("Ошибка открытия файла", key=key)
+        CustomDialog(f"Ошибка открытия файла: {error}").exec()
 
     def _open_plain_text_fallback(self, content: str, path_str: str):
         """Last-resort viewer when the rich editor could not be constructed."""
@@ -308,11 +357,22 @@ class FileManager:
         group.setCurrentIndex(index)
         self._register_file_open(path_str)
 
-    def open_markdown_file(self, file_path: str, source=None):
+    def open_markdown_file(self, file_path: str, source=None, *, toggle=False):
         """Open Markdown or static HTML with live editor updates."""
         try:
             from widgets.MarkdownViewerWidget import HTML_SUFFIXES, MarkdownViewerWidget
             path_str = str(Path(file_path).resolve())
+            if Path(path_str).suffix.lower() in {".md", ".markdown"}:
+                editor_tab = self._find_text_tab(path_str)
+                if editor_tab is None:
+                    self.open_text_editor(path_str)
+                    editor_tab = self._find_text_tab(path_str)
+                if editor_tab is None:
+                    raise RuntimeError("Не удалось открыть Markdown в редакторе")
+                editor = self._focus_tab(editor_tab)
+                editor.show_markdown_preview(path_str, toggle=toggle)
+                self._register_file_open(path_str)
+                return
             is_html = Path(path_str).suffix.lower() in HTML_SUFFIXES
             if source is None and is_html:
                 editor_tab = self._find_text_tab(path_str)

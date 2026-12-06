@@ -3,11 +3,11 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 echo ===================================================
-echo CodeLane - Self-contained Windows Exe Build
+echo Kvelyra - Self-contained Windows Exe Build
 echo ===================================================
 echo.
 echo Target executable will be windowless (no command prompt).
-echo Python runtime and Qt dependencies will be bundled into dist\CodeLane\.
+echo Python runtime and Qt dependencies will be bundled into dist\Kvelyra\.
 echo Target PC does NOT need Python installed.
 echo.
 
@@ -17,19 +17,19 @@ if errorlevel 1 (
     goto :fail
 )
 
-python -m pip install pyinstaller==6.22.3
+python -m pip install -r requirements-optional.txt pyinstaller==6.22.3
 if errorlevel 1 (
     echo [ERROR] Failed to verify or install PyInstaller.
     goto :fail
 )
 
-if not exist "src\PyScribe.ico" (
-    echo [ERROR] src\PyScribe.ico not found.
+if not exist "src\Kvelyra.ico" (
+    echo [ERROR] src\Kvelyra.ico not found.
     goto :fail
 )
 
-if not exist "CodeLane.spec" (
-    echo [ERROR] CodeLane.spec not found.
+if not exist "Kvelyra.spec" (
+    echo [ERROR] Kvelyra.spec not found.
     goto :fail
 )
 
@@ -38,20 +38,20 @@ rmdir /s /q build 2>nul
 rmdir /s /q dist 2>nul
 
 echo.
-echo Running PyInstaller with CodeLane.spec...
-python -m PyInstaller --noconfirm --clean CodeLane.spec
+echo Running PyInstaller with Kvelyra.spec...
+python -m PyInstaller --noconfirm --clean Kvelyra.spec
 if errorlevel 1 goto :fail
 
-if not exist "dist\CodeLane\CodeLane.exe" (
-    echo [ERROR] dist\CodeLane\CodeLane.exe was not created.
+if not exist "dist\Kvelyra\Kvelyra.exe" (
+    echo [ERROR] dist\Kvelyra\Kvelyra.exe was not created.
     goto :fail
 )
 
 echo.
 echo ===================================================
 echo BUILD SUCCESSFUL!
-echo Output folder: %~dp0dist\CodeLane\
-echo Executable:    %~dp0dist\CodeLane\CodeLane.exe
+echo Output folder: %~dp0dist\Kvelyra\
+echo Executable:    %~dp0dist\Kvelyra\Kvelyra.exe
 echo ===================================================
 echo.
 echo Next step: run installer\build_installer.bat to generate Inno Setup installer.

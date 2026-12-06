@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -18,6 +19,18 @@ import fitz  # noqa: E402
 from PyQt6 import QtWidgets  # noqa: E402
 
 _APP = None
+
+
+@pytest.fixture(autouse=True)
+def _pdf_settings(tmp_path):
+    import utils.settings_manager as settings
+
+    previous = settings._settings_manager
+    settings.init_settings_manager(str(tmp_path / "settings.json"))
+    try:
+        yield
+    finally:
+        settings._settings_manager = previous
 
 
 def _app():
@@ -117,6 +130,37 @@ def test_pdf_viewer_renders_and_navigates():
             assert viewer.page_spin.value() == 2
         finally:
             _cleanup(viewer)
+
+
+def test_pdf_metadata_read_keeps_qt_responsive(qtbot, tmp_path, monkeypatch):
+    import importlib
+    from threading import Event
+
+    module = importlib.import_module("widgets.PDFViewerWidget")
+    path = _make_pdf(tmp_path)
+    started, release = Event(), Event()
+    original = module.read_pdf_metadata
+
+    def read(path, password=""):
+        started.set()
+        assert release.wait(3)
+        return original(path, password)
+
+    monkeypatch.setattr(module, "read_pdf_metadata", read)
+    viewer = module.PDFViewerWidget()
+    qtbot.addWidget(viewer)
+    viewer.load_pdf(str(path))
+    try:
+        assert started.wait(1)
+        ticks = []
+        from PyQt6 import QtCore
+        QtCore.QTimer.singleShot(0, lambda: ticks.append(True))
+        qtbot.waitUntil(lambda: bool(ticks), timeout=500)
+        assert viewer.total_pages == 0
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: viewer.total_pages == 2, timeout=3000)
+    _cleanup(viewer)
 
 
 def test_zoom_changes_displayed_size_not_only_sharpness():

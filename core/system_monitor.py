@@ -7,16 +7,18 @@
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from typing import Any, Dict, List, Optional
 
-try:  # pragma: no cover - psutil обязателен для CodeLane
+try:  # pragma: no cover - psutil обязателен для Kvelyra
     import psutil
 except Exception:  # noqa: BLE001
     psutil = None  # type: ignore[assignment]
 
-__all__ = ["MonitorError", "find_processes", "system_snapshot", "watch_processes"]
+__all__ = ["MonitorError", "find_processes", "system_snapshot", "watch_processes",
+           "list_processes", "control_process"]
 
 MAX_WATCH_SECONDS = 30.0
 MAX_INTERVAL = 5.0
@@ -52,6 +54,7 @@ def _proc_row(proc, with_cmdline: bool = False) -> Optional[Dict[str, Any]]:
         rss = int(getattr(memory, "rss", 0) or 0) / (1024 * 1024)
         row = {
             "pid": int(info.get("pid") or 0),
+            "create_time": float(proc.create_time()),
             "name": info.get("name") or "",
             "cpu": round(float(info.get("cpu_percent") or 0.0), 1),
             "ram_mb": round(rss, 1),
@@ -138,6 +141,50 @@ def find_processes(pattern: Optional[str] = None, top: int = 10,
     _prime_cpu()
     rows = _collect(pattern=pattern, top=top, with_cmdline=with_cmdline)
     return {"pattern": pattern or "", "count": len(rows), "processes": rows}
+
+
+def list_processes(offset: int = 0, limit: int = 100,
+                   pattern: Optional[str] = None) -> Dict[str, Any]:
+    """List every process visible to the current OS user, in stable PID order."""
+    if pattern and len(pattern) > 200:
+        raise MonitorError("Слишком длинный шаблон поиска.")
+    try:
+        regex = re.compile(pattern, re.IGNORECASE) if pattern else None
+    except re.error as exc:
+        raise MonitorError(f"Некорректный шаблон: {exc}") from exc
+    mod = _require_psutil()
+    rows = []
+    for proc in mod.process_iter(["pid", "name", "cpu_percent", "memory_info", "status", "exe"]):
+        row = _proc_row(proc)
+        if row and (regex is None or regex.search(row["name"]) or regex.search(row["exe"])):
+            rows.append(row)
+    rows.sort(key=lambda row: row["pid"])
+    start = max(0, int(offset))
+    page_size = max(1, min(500, int(limit)))
+    return {"count": len(rows), "offset": start, "next_offset": start + page_size
+            if start + page_size < len(rows) else None, "processes": rows[start:start + page_size]}
+
+
+def control_process(pid: int, create_time: float, action: str) -> Dict[str, Any]:
+    """Act on a process observed in a recent list; reject recycled PIDs."""
+    mod = _require_psutil()
+    action = str(action).lower()
+    if action not in {"terminate", "kill", "suspend", "resume"}:
+        raise MonitorError("Неизвестное действие с процессом.")
+    try:
+        pid = int(pid)
+        if pid <= 0 or pid == os.getpid():
+            raise MonitorError("Нельзя управлять этим процессом.")
+        proc = mod.Process(pid)
+        if abs(proc.create_time() - float(create_time)) > 0.01:
+            raise MonitorError("PID уже принадлежит другому процессу. Обновите список.")
+        name = proc.name()
+        getattr(proc, action)()
+    except (mod.NoSuchProcess, mod.AccessDenied, mod.ZombieProcess) as exc:
+        raise MonitorError(f"Процесс недоступен: {exc}") from exc
+    except (TypeError, ValueError) as exc:
+        raise MonitorError("Укажите PID и время запуска из списка процессов.") from exc
+    return {"pid": pid, "name": name, "action": action, "ok": True}
 
 
 def watch_processes(duration_sec: float = 3.0, interval_sec: float = 1.0,

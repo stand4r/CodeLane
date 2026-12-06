@@ -391,6 +391,25 @@ class TableViewerWidget(QtWidgets.QWidget):
         return line
 
     # Data Loading
+    def _start_table_loading(self, message):
+        from widgets.LoadingSpinner import LoadingOverlay
+        if not hasattr(self, '_loading_overlay'):
+            self._loading_overlay = LoadingOverlay(self)
+            self._loading_overlay.setAttribute(
+                QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+            )
+        self._loading_overlay.start(message)
+
+    def _stop_table_loading(self):
+        if hasattr(self, '_loading_overlay'):
+            self._loading_overlay.stop()
+
+    def _table_load_failed(self, generation, error):
+        if generation != self._load_generation:
+            return
+        self._stop_table_loading()
+        self._show_error(f"Ошибка загрузки таблицы: {error}")
+
     def load_table(self, file_path: str):
         """Load tabular data from file (CSV, TSV, XLSX)."""
         self.file_path = str(Path(file_path).resolve())
@@ -408,11 +427,33 @@ class TableViewerWidget(QtWidgets.QWidget):
             self._load_csv_file(self.file_path)
 
     def _load_csv_file(self, file_path: str):
-        try:
-            raw_bytes = Path(file_path).read_bytes()
-            text = self._decode_bytes(raw_bytes, self.current_encoding)
-            rows = self._parse_csv_text(text, self.current_delimiter)
+        from services.background import run_async
+        generation = getattr(self, '_load_generation', 0) + 1
+        self._load_generation = generation
+        encoding, delimiter = self.current_encoding, self.current_delimiter
 
+        def read():
+            raw_bytes = Path(file_path).read_bytes()
+            text = TableViewerWidget._decode_bytes(raw_bytes, encoding)
+            return TableViewerWidget._parse_csv_text(text, delimiter)
+
+        try:
+            if Path(file_path).stat().st_size < 1_000_000:
+                self._csv_loaded(generation, file_path, read())
+                return
+        except Exception as exc:
+            self._table_load_failed(generation, str(exc))
+            return
+        self._start_table_loading("Загрузка таблицы…")
+        run_async(read,
+                  on_done=lambda rows: self._csv_loaded(generation, file_path, rows),
+                  on_error=lambda error: self._table_load_failed(generation, error),
+                  parent=self)
+
+    def _csv_loaded(self, generation, file_path, rows):
+        if generation != self._load_generation:
+            return
+        try:
             sheet_name = Path(file_path).stem
             self.sheets_data = {sheet_name: rows}
             self.current_sheet = sheet_name
@@ -422,44 +463,56 @@ class TableViewerWidget(QtWidgets.QWidget):
             self._update_status_left(f"Файл: {Path(file_path).name} · CSV · {len(rows):,} строк")
         except Exception as exc:
             self._show_error(f"Ошибка загрузки CSV таблицы: {exc}")
+        finally:
+            self._stop_table_loading()
 
     def _load_excel_file(self, file_path: str):
-        try:
+        from services.background import run_async
+        generation = getattr(self, '_load_generation', 0) + 1
+        self._load_generation = generation
+
+        def read():
             import openpyxl
-
             wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
-            self.sheets_data.clear()
+            try:
+                return {
+                    name: [["" if value is None else str(value) for value in row]
+                           for row in wb[name].iter_rows(values_only=True)]
+                    for name in wb.sheetnames
+                }
+            finally:
+                wb.close()
 
+        self._start_table_loading("Загрузка книги Excel…")
+        run_async(read,
+                  on_done=lambda sheets: self._excel_loaded(generation, file_path, sheets),
+                  on_error=lambda error: self._table_load_failed(generation, error),
+                  parent=self)
+
+    def _excel_loaded(self, generation, file_path, sheets):
+        if generation != self._load_generation:
+            return
+        try:
+            self.sheets_data = sheets or {"Sheet1": []}
             self.sheet_tab_bar.blockSignals(True)
             while self.sheet_tab_bar.count() > 0:
                 self.sheet_tab_bar.removeTab(0)
-
-            for name in wb.sheetnames:
-                ws = wb[name]
-                rows = []
-                for row in ws.iter_rows(values_only=True):
-                    rows.append([("" if c is None else str(c)) for c in row])
-                self.sheets_data[name] = rows
+            for name in self.sheets_data:
                 self.sheet_tab_bar.addTab(name)
-
-            wb.close()
             self.sheet_tab_bar.blockSignals(False)
-
-            if not self.sheets_data:
-                self.sheets_data["Sheet1"] = []
-
-            has_multiple_sheets = len(self.sheets_data) > 1
-            self.sheet_tab_bar.setVisible(has_multiple_sheets)
-
-            first_sheet = next(iter(self.sheets_data.keys()))
+            self.sheet_tab_bar.setVisible(len(self.sheets_data) > 1)
+            first_sheet = next(iter(self.sheets_data))
             self.current_sheet = first_sheet
             rows = self.sheets_data[first_sheet]
             self._display_sheet_data(rows)
             self._update_status_left(f"Файл: {Path(file_path).name} · Excel · Листов: {len(self.sheets_data)} · {len(rows):,} строк")
         except Exception as exc:
             self._show_error(f"Ошибка чтения Excel файла: {exc}")
+        finally:
+            self._stop_table_loading()
 
-    def _decode_bytes(self, data: bytes, preferred_enc: str) -> str:
+    @staticmethod
+    def _decode_bytes(data: bytes, preferred_enc: str) -> str:
         encodings = [preferred_enc, "utf-8-sig", "utf-8", "cp1251", "latin-1"]
         for enc in encodings:
             try:
@@ -468,13 +521,14 @@ class TableViewerWidget(QtWidgets.QWidget):
                 continue
         return data.decode("utf-8", errors="replace")
 
-    def _parse_csv_text(self, text: str, delimiter_setting: str) -> List[List[str]]:
+    @staticmethod
+    def _parse_csv_text(text: str, delimiter_setting: str) -> List[List[str]]:
         if not text.strip():
             return []
 
         delimiter = delimiter_setting
         if delimiter == "auto":
-            delimiter = self._detect_delimiter(text)
+            delimiter = TableViewerWidget._detect_delimiter(text)
 
         rows = []
         try:
@@ -487,7 +541,8 @@ class TableViewerWidget(QtWidgets.QWidget):
                 rows.append([c.strip() for c in line.split(delimiter)])
         return rows
 
-    def _detect_delimiter(self, text: str) -> str:
+    @staticmethod
+    def _detect_delimiter(text: str) -> str:
         sample = "\n".join(text.splitlines()[:30])
         try:
             sniffer = csv.Sniffer()
@@ -535,6 +590,20 @@ class TableViewerWidget(QtWidgets.QWidget):
             return
         header = self.table_view.horizontalHeader()
         cols = self.proxy_model.columnCount()
+        if self.proxy_model.rowCount() > 2000:
+            metrics = self.table_view.fontMetrics()
+            for col in range(cols):
+                label = str(self.proxy_model.headerData(
+                    col, QtCore.Qt.Orientation.Horizontal,
+                    QtCore.Qt.ItemDataRole.DisplayRole) or "")
+                width = metrics.horizontalAdvance(label) + 32
+                for row in range(min(80, self.proxy_model.rowCount())):
+                    value = str(self.proxy_model.data(
+                        self.proxy_model.index(row, col),
+                        QtCore.Qt.ItemDataRole.DisplayRole) or "")
+                    width = max(width, metrics.horizontalAdvance(value) + 24)
+                self.table_view.setColumnWidth(col, max(60, min(360, width)))
+            return
         for c in range(cols):
             self.table_view.resizeColumnToContents(c)
             w = self.table_view.columnWidth(c)

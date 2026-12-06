@@ -36,6 +36,28 @@ CACHE_LIMIT = 6
 CACHE_MAX_PIXELS = 16_000_000
 
 
+def read_pdf_metadata(path: str, password: str = "") -> dict:
+    """Read PDF structure off the GUI thread; return only plain Python data."""
+    document = fitz.open(path)
+    try:
+        if document.is_encrypted or document.needs_pass:
+            if not password:
+                return {"password_required": True}
+            if document.authenticate(password) <= 0:
+                return {"invalid_password": True}
+        count = len(document)
+        first = document.load_page(0).rect if count else None
+        try:
+            toc = document.get_toc()
+        except Exception:
+            toc = []
+        return {"pages": count,
+                "first_size": (first.width, first.height) if first else None,
+                "toc": toc}
+    finally:
+        document.close()
+
+
 def render_page_payload(path: str, page_index: int, zoom: float, rotation: int,
                         dpr: float, generation: int, search: str,
                         password: str = "", invert_colors: bool = False) -> dict:
@@ -440,80 +462,90 @@ class PDFViewerWidget(QtWidgets.QWidget):
             self.load_pdf(file_path)
 
     def load_pdf(self, file_path: str):
-        """Read metadata synchronously; page pixels are rendered in a worker."""
-        document = None
-        try:
-            document = fitz.open(file_path)
-            self.current_file_path = str(Path(file_path).resolve())
-
-            # Password handling
-            if document.is_encrypted or document.needs_pass:
-                pwd, ok = QtWidgets.QInputDialog.getText(
-                    self, "PDF защищён паролем",
-                    "Введите пароль для открытия документа:",
-                    QtWidgets.QLineEdit.EchoMode.Password
-                )
-                if not ok:
-                    self.pdf_label.setText("Документ защищён паролем")
-                    self.status.setText("Открытие отменено")
-                    document.close()
-                    return
-                auth_rc = document.authenticate(pwd)
-                if auth_rc <= 0:
-                    self.pdf_label.setText("Неверный пароль")
-                    self.status.setText("Ошибка авторизации")
-                    document.close()
-                    return
-                self.pdf_password = pwd
-            else:
-                self.pdf_password = ""
-
-            self.total_pages = len(document)
-            if self.total_pages:
-                first = document.load_page(0).rect
-                self._page_pt = (first.width, first.height)
-                self._page_sizes = {0: self._page_pt}
-
-            # Load Bookmarks / Table of Contents
-            self._load_outline(document)
-
-            document.close()
-            document = None
-        except Exception as exc:  # noqa: BLE001
-            if document is not None:
-                try:
-                    document.close()
-                except Exception:
-                    pass
-            self.pdf_label.setText(f"Ошибка PDF: {exc}")
+        """Read metadata in a worker and render the first page when ready."""
+        generation = getattr(self, "_metadata_generation", 0) + 1
+        self._metadata_generation = generation
+        if not Path(file_path).is_file():
+            self._stop_loading_overlay()
+            self.pdf_label.setText(f"Ошибка PDF: файл не найден: {file_path}")
             self.status.setText("Не удалось открыть PDF")
             return
+        self._render_generation += 1
+        self._search_generation += 1
+        self.current_file_path = None
+        self.total_pages = 0
+        self.status.setText("Открываем PDF…")
+        from widgets.LoadingSpinner import LoadingOverlay
+        if not hasattr(self, "_loading_overlay"):
+            self._loading_overlay = LoadingOverlay(self)
+            self._loading_overlay.setAttribute(
+                QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._loading_overlay.start("Открываем PDF…")
+        self._read_metadata(file_path, "", generation)
 
+    def _read_metadata(self, path: str, password: str, generation: int):
+        run_async(
+            lambda: read_pdf_metadata(path, password),
+            on_done=lambda data: self._metadata_ready(path, password, generation, data),
+            on_error=lambda error: self._metadata_failed(generation, error),
+            parent=self,
+        )
+
+    def _metadata_failed(self, generation: int, error: str):
+        if generation != self._metadata_generation:
+            return
+        self._loading_overlay.stop()
+        self.pdf_label.setText(f"Ошибка PDF: {error}")
+        self.status.setText("Не удалось открыть PDF")
+
+    def _metadata_ready(self, path: str, password: str, generation: int, data: dict):
+        if generation != self._metadata_generation:
+            return
+        if data.get("password_required"):
+            self._loading_overlay.stop()
+            password, accepted = QtWidgets.QInputDialog.getText(
+                self, "PDF защищён паролем", "Введите пароль для открытия документа:",
+                QtWidgets.QLineEdit.EchoMode.Password)
+            if accepted and password:
+                self._loading_overlay.start("Открываем PDF…")
+                self._read_metadata(path, password, generation)
+            elif accepted:
+                self.pdf_label.setText("Неверный пароль")
+                self.status.setText("Ошибка авторизации")
+            else:
+                self.pdf_label.setText("Документ защищён паролем")
+                self.status.setText("Открытие отменено")
+            return
+        if data.get("invalid_password"):
+            self._loading_overlay.stop()
+            self.pdf_label.setText("Неверный пароль")
+            self.status.setText("Ошибка авторизации")
+            return
+        self.current_file_path = str(Path(path).resolve())
+        self.pdf_password = password
+        self.total_pages = data["pages"]
         if not self.total_pages:
+            self._loading_overlay.stop()
             self.pdf_label.setText("Пустой PDF")
             self.status.setText("Документ не содержит страниц")
             return
-
+        self._page_pt = tuple(data["first_size"])
+        self._page_sizes = {0: self._page_pt}
+        self._load_outline(data["toc"])
         self.current_page = 0
         self.rotation = 0
         self._cache.clear()
         self._clear_search(render=False)
         self._sync_page_controls()
         self.document_loaded.emit(self.current_file_path)
-
-        # Fit width by default
         self._fit_mode = "width"
         self.zoom = self._zoom_for_fit("width", default=100.0)
         self._sync_zoom_combo()
         self._request_render()
         self._fit_timer.start()
 
-    def _load_outline(self, document):
+    def _load_outline(self, toc):
         self.outline_tree.clear()
-        try:
-            toc = document.get_toc()
-        except Exception:
-            toc = []
 
         if not toc:
             self.toc_btn.setEnabled(False)
@@ -722,6 +754,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
             self._cache.move_to_end(key)
             self._apply_pixmap(cached, self.zoom, self.rotation,
                                self._page_sizes.get(self.current_page, self._page_pt))
+            self._stop_loading_overlay()
             return
         self._render_generation += 1
         self.status.setText(f"Страница {self.current_page + 1} из {self.total_pages}"
@@ -745,7 +778,13 @@ class PDFViewerWidget(QtWidgets.QWidget):
     def _render_failed(self, message: str, generation: int):
         if generation != self._render_generation:
             return
+        self._stop_loading_overlay()
         self.status.setText(f"Ошибка рендера: {message}")
+
+    def _stop_loading_overlay(self):
+        overlay = getattr(self, '_loading_overlay', None)
+        if overlay is not None:
+            overlay.stop()
 
     @QtCore.pyqtSlot(object)
     def _render_finished(self, payload: dict):
@@ -754,12 +793,14 @@ class PDFViewerWidget(QtWidgets.QWidget):
         if payload.get("generation") != self._render_generation:
             return
         if payload.get("error"):
+            self._stop_loading_overlay()
             self.status.setText(f"Ошибка рендера: {payload['error']}")
             return
         if payload.get("page") != self.current_page:
             return
         image = QtGui.QImage.fromData(payload["png"], "PNG")
         if image.isNull():
+            self._stop_loading_overlay()
             self.status.setText("Не удалось отобразить страницу")
             return
         if payload.get("invert"):
@@ -786,6 +827,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
                            int(payload.get("rotation", self.rotation)),
                            (float(size[0]), float(size[1])),
                            hits=int(payload.get("hits", 0)))
+        self._stop_loading_overlay()
 
     def _apply_pixmap(self, pixmap: QtGui.QPixmap, zoom: float, rotation: int,
                       size_pt: Tuple[float, float], hits: int = 0):
@@ -1085,6 +1127,8 @@ class PDFViewerWidget(QtWidgets.QWidget):
             self._fit_timer.start()
 
     def closeEvent(self, event):
+        self._metadata_generation = getattr(self, '_metadata_generation', 0) + 1
+        self._stop_loading_overlay()
         self._render_generation += 1
         self._search_generation += 1
         self.document_closed.emit()

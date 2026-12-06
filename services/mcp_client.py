@@ -1,4 +1,4 @@
-"""Minimal Model Context Protocol (MCP) client for the CodeLane AI agent.
+"""Minimal Model Context Protocol (MCP) client for the Kvelyra AI agent.
 
 Supports both transports that the ecosystem actually uses:
 
@@ -46,7 +46,7 @@ __all__ = [
 ]
 
 PROTOCOL_VERSION = "2024-11-05"
-CLIENT_INFO = {"name": "CodeLane", "version": "1.0"}
+CLIENT_INFO = {"name": "Kvelyra", "version": "1.0"}
 
 
 class MCPError(RuntimeError):

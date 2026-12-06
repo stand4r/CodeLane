@@ -111,12 +111,12 @@
         "third": "#FFFF00"
     },
     "settings": {
-        "fontsize": "9",
-        "main_color": "#5EA6FF",
-        "text_color": "#E3ECF7",
-        "first_color": "#0F141A",
-        "second_color": "#121923",
-        "tab_color": "#5EA6FF",
+        "fontsize": "12",
+        "main_color": "#8BA3B8",
+        "text_color": "#E2E5EA",
+        "first_color": "#16181B",
+        "second_color": "#1C1F23",
+        "tab_color": "#8BA3B8",
         "font_size_tab": "13"
     }
 }

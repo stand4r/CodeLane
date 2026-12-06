@@ -104,7 +104,7 @@ def delegate(service, toolbox, definitions, args, should_stop, on_usage=None, *,
     from services.ai_service import AIService
     if isinstance(child, AIService):
         child._agent_system_prompt = (
-            f"Ты исполнитель команды CodeLane, роль: {title}. Выполни только назначенную подзадачу. "
+            f"Ты исполнитель команды Kvelyra, роль: {title}. Выполни только назначенную подзадачу. "
             "Используй доступные инструменты проекта, читай нужные файлы перед изменением. "
             "Передавай руководителю краткие проверяемые выводы с путями и результатами тестов. "
             "Команды выполняй через run_terminal_command: shell=cmd или shell=powershell, cwd задаёт рабочий каталог. "

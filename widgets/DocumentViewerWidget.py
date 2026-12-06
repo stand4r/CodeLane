@@ -227,7 +227,7 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
 
     def paintEvent(self, event):
         painter = QtGui.QPainter(self.viewport())
-        painter.fillRect(event.rect(), self.palette().window())
+        painter.fillRect(event.rect(), self.palette().base())
         scale = self._scale()
         pitch = self._page_pitch()
         offset = self.verticalScrollBar().value()
@@ -264,6 +264,9 @@ class DocumentViewerWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self.file_path = str(file_path)
         self.setObjectName("documentViewer")
+        # QWidget subclasses do not paint stylesheet backgrounds on their own;
+        # opt in so the reading surface matches the active editor tab.
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         toolbar = QtWidgets.QHBoxLayout()

@@ -207,9 +207,9 @@ def test_shell_integration_commands_and_entries():
     entries = shell_integration.registration_entries()
     keys = {entry["key"] for entry in entries}
     assert shell_integration.APPLICATIONS_KEY in keys
-    assert rf"{shell_integration.CLASSES}\*\shell\PyScribe\command" in keys
-    assert rf"{shell_integration.CLASSES}\Directory\shell\PyScribe\command" in keys
-    assert rf"{shell_integration.CLASSES}\Directory\Background\shell\PyScribe" in keys
+    assert rf"{shell_integration.CLASSES}\*\shell\Kvelyra\command" in keys
+    assert rf"{shell_integration.CLASSES}\Directory\shell\Kvelyra\command" in keys
+    assert rf"{shell_integration.CLASSES}\Directory\Background\shell\Kvelyra" in keys
     assert rf"{shell_integration.FILE_PROGID_KEY}\shell\open\command" in keys
     assert len(entries) >= len(shell_integration.SUPPORTED_TYPES) + 8
     for entry in entries:

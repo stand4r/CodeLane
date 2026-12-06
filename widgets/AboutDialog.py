@@ -1,14 +1,14 @@
-"""CodeLane widgets/AboutDialog.py: modern About dialog."""
+"""Kvelyra widgets/AboutDialog.py: modern About dialog."""
 from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
 class AboutDialog(QtWidgets.QDialog):
-    """Modern, sleek About dialog for CodeLane."""
+    """Modern, sleek About dialog for Kvelyra."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("О программе CodeLane")
+        self.setWindowTitle("О программе Kvelyra")
         self.setFixedSize(520, 480)
         self.setModal(True)
         self.setObjectName("aboutDialog")
@@ -47,7 +47,7 @@ class AboutDialog(QtWidgets.QDialog):
         title_col.setSpacing(4)
 
         title_row = QtWidgets.QHBoxLayout()
-        title = QtWidgets.QLabel("CodeLane")
+        title = QtWidgets.QLabel("Kvelyra")
         title.setObjectName("aboutTitle")
         title_row.addWidget(title)
 
@@ -118,14 +118,14 @@ class AboutDialog(QtWidgets.QDialog):
         github_btn = QtWidgets.QPushButton("GitHub Репозиторий")
         github_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         github_btn.clicked.connect(
-            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/PyScribe"))
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/CodeLane"))
         )
         btn_row.addWidget(github_btn)
 
         issues_btn = QtWidgets.QPushButton("Сообщить об ошибке")
         issues_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         issues_btn.clicked.connect(
-            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/PyScribe/issues"))
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/stand4r/CodeLane/issues"))
         )
         btn_row.addWidget(issues_btn)
 

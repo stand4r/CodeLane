@@ -1,4 +1,4 @@
-"""Выбор профиля запуска (.codelane/run.json) в верхней панели CodeLane."""
+"""Выбор профиля запуска (.codelane/run.json) в верхней панели Kvelyra."""
 from __future__ import annotations
 
 from PyQt6 import QtCore, QtWidgets

@@ -289,6 +289,48 @@ QTabBar::tab:selected {
     background: #37373D;
     color: @glass_text@;
 }
+
+/* Match the editor group's selected tab, defined by QTabBar#editorTabs below. */
+QWidget#projectCenter,
+QScrollArea#projectCenterScroll,
+QWidget#projectCenterViewport {
+    background: #1E1E1E;
+    color: @glass_text@;
+}
+QFrame#centerCard {
+    background: @glass_surface@;
+    border: 1px solid @glass_border@;
+    border-radius: 9px;
+}
+QLabel#centerTitle { color: @glass_text@; font-size: 21px; font-weight: 700; }
+QLabel#cardTitle { color: @glass_text@; font-size: 14px; font-weight: 700; }
+QLabel#centerMuted { color: @muted_text@; font-size: 12px; }
+QLabel#centerValue { color: @glass_text@; font-size: 13px; }
+QLabel#summaryLabel { color: @muted_text@; font-size: 11px; font-weight: 600; }
+QLabel#summaryValue { color: @glass_text@; font-size: 15px; font-weight: 700; }
+QWidget#projectCenter QCheckBox { color: @glass_text@; font-size: 13px; spacing: 8px; }
+QWidget#projectCenter QLineEdit {
+    background: @omni_pill_bg@;
+    color: @glass_text@;
+    border: 1px solid @glass_border@;
+    border-radius: 6px;
+    padding: 6px 8px;
+}
+QWidget#projectCenter QLineEdit:focus { border-color: @glass_focus@; }
+QWidget#projectCenter QPushButton {
+    background: @glass_hover@;
+    color: @glass_text@;
+    border: 1px solid @glass_border@;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-weight: 600;
+}
+QWidget#projectCenter QPushButton:hover { background: @glass_border@; }
+QWidget#projectCenter QPushButton#primaryCenterButton {
+    background: #0078D4;
+    border-color: #0078D4;
+    color: #FFFFFF;
+}
 QTabBar::close-button {
     image: url(icons/tab-close.svg);
     width: 16px; height: 16px;
@@ -1062,6 +1104,12 @@ QWidget#documentViewer QTableWidget,
 QWidget#documentViewer QTextBrowser { background: #1E1E1E; color: #CCCCCC; gridline-color: #2B2B2B; }
 QLabel#documentStatus,
 QLabel#pdfPage { background: #181818; color: #8C8C8C; font-size: 12px; }
+QWidget#documentViewer,
+QLabel#documentStatus { background: #1E1E1E; }
+/* Let the reader surface flow out of the active tab: the stack stays
+   transparent and the page viewport uses the same editor surface. */
+QWidget#documentViewer QStackedWidget { background: transparent; }
+QWidget#documentViewer QAbstractScrollArea { background: #1E1E1E; }
 QGroupBox {
     border: 1px solid #2B2B2B;
     border-radius: 8px;

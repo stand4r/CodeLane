@@ -1,4 +1,4 @@
-"""CodeLane's three flowing lanes, painted at native display resolution."""
+"""Kvelyra's three flowing lanes, painted at native display resolution."""
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 

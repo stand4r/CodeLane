@@ -81,6 +81,7 @@ class ProjectHandler:
         self.main_window.current_project = project_config
         self.main_window._project_session_restoring = False
         project_state_file(norm_root, "tasks.json", default={"version": 1, "tasks": []})
+        self.main_window.todo_panel.set_project(norm_root)
         # Build the completion index in small batches instead of parsing the
         # whole project on the UI thread (that froze the window on big trees).
         # Even the file-list walk is deferred: it scans thousands of paths and
@@ -116,12 +117,6 @@ class ProjectHandler:
                 UnifiedCodeAnalysisService.get_instance().set_project_root(norm_root)
             except Exception:
                 pass
-            try:
-                if hasattr(self.main_window, "todo_panel") and self.main_window.todo_panel:
-                    self.main_window.todo_panel.set_project(norm_root)
-            except Exception:
-                pass
-
         QtCore.QTimer.singleShot(0, start_project_services)
         self.main_window.refresh_extensions_panel()
         self.main_window.search_panel.set_root(norm_root)
@@ -144,6 +139,7 @@ class ProjectHandler:
             self.main_window.toggle_sidebar()
 
         self._restore_project_session_files(norm_root, project_config)
+        self.main_window.show_project_center()
         self.main_window._update_project_menu()
         self.main_window.refresh_editor_run_controls()
         self.main_window.status_bar.showMessage(f'Проект открыт: {name} · рабочая область')
@@ -239,6 +235,7 @@ class ProjectHandler:
             if path is None:
                 self.main_window._project_session_restoring = False
                 self.main_window.activate_session_file(state.get("active"))
+                self.main_window.show_project_center()
                 return
             self.main_window.restore_session_file(path, state.get("cursors"))
             QtCore.QTimer.singleShot(24, restore_next)

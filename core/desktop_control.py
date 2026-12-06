@@ -7,7 +7,7 @@
 Особенности:
 
 * импорт безопасен на Linux/macOS — все Win32-вызовы ленивые;
-* никакого ``pyautogui``: только ``ctypes``, поэтому бинарник CodeLane не
+* никакого ``pyautogui``: только ``ctypes``, поэтому бинарник Kvelyra не
   получает новых зависимостей;
 * снимок умеет масштабироваться средствами GDI (``HALFTONE``), чтобы кадр
   не занимал сотни тысяч токенов у модели;
@@ -775,7 +775,7 @@ def save_screenshot(path: Optional[str] = None,
                     max_width: Optional[int] = MAX_PNG_WIDTH) -> Dict[str, Any]:
     """Сделать снимок экрана и сохранить его в PNG на диск.
 
-    Без ``path`` файл попадает в ``~/CodeLane/screenshots`` (путь можно
+    Без ``path`` файл попадает в ``~/Kvelyra/screenshots`` (путь можно
     переопределить переменной окружения ``CODELANE_SCREENSHOT_DIR``).
     """
     frame = capture_png(region=region, max_width=max_width)
@@ -783,7 +783,7 @@ def save_screenshot(path: Optional[str] = None,
         target = os.path.abspath(str(path))
     else:
         base = (os.environ.get("CODELANE_SCREENSHOT_DIR")
-                or os.path.join(os.path.expanduser("~"), "CodeLane", "screenshots"))
+                or os.path.join(os.path.expanduser("~"), "Kvelyra", "screenshots"))
         os.makedirs(base, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         target = os.path.join(base, f"screen-{stamp}-{int(time.time() * 1000) % 1000:03d}.png")

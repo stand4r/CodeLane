@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from PyQt6 import QtCore, QtWidgets
+from widgets.LoadingSpinner import MiniSpinner
 
 LAST_RUN_FILE = ".codelane/last_test_run.json"
 
@@ -94,9 +95,14 @@ class TestResultsPanel(QtWidgets.QWidget):
         self.stop_button = QtWidgets.QPushButton("Остановить", self)
         self.failures_only = QtWidgets.QCheckBox("Только ошибки", self)
         self.status = QtWidgets.QLabel(self)
+        self._run_spinner = MiniSpinner(self)
+        self._run_spinner.hide()
+        self._spinner_delay = QtCore.QTimer(self)
+        self._spinner_delay.setSingleShot(True)
+        self._spinner_delay.timeout.connect(self._run_spinner.start)
         for widget in (self.run_button, self.run_file_button, self.rerun_button,
                        self.rerun_failed_button, self.open_button, self.stop_button,
-                       self.failures_only, self.status):
+                       self.failures_only, self._run_spinner, self.status):
             toolbar.addWidget(widget)
         toolbar.addStretch()
         self.tree = QtWidgets.QTreeWidget(self)
@@ -147,6 +153,8 @@ class TestResultsPanel(QtWidgets.QWidget):
         self.tree.clear()
         self.output.clear()
         self.status.setText("Выполняется pytest…")
+        self._run_spinner.stop()
+        self._spinner_delay.start(150)
         self.process.setWorkingDirectory(str(self.root))
         env = QtCore.QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONIOENCODING", "utf-8")
@@ -199,6 +207,8 @@ class TestResultsPanel(QtWidgets.QWidget):
             self._launch()
             return
         self._report = None
+        self._spinner_delay.stop()
+        self._run_spinner.stop()
         self.exit_code = code
         self.results = sorted(rows.values(), key=lambda row: row["outcome"] != "failed")
         self._populate()

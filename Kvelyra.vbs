@@ -1,4 +1,4 @@
-' Silent CodeLane launcher for the source project.
+' Silent Kvelyra launcher for the source project.
 ' Uses pythonw.exe so no console window is created.
 Option Explicit
 
@@ -17,7 +17,7 @@ ElseIf fso.FileExists(fso.BuildPath(root, "pythonw.exe")) Then
 End If
 
 If Not fso.FileExists(mainPy) Then
-    MsgBox "CodeLane: main.py не найден." & vbCrLf & mainPy, vbCritical, "CodeLane"
+    MsgBox "Kvelyra: main.py не найден." & vbCrLf & mainPy, vbCritical, "Kvelyra"
     WScript.Quit 1
 End If
 

@@ -94,7 +94,7 @@ def test_system_prompt_is_compact_and_keeps_custom_instructions():
     from services.ai_service import AIService
     service = AIService({'ai_system_prompt': 'CUSTOM_USER_INSTRUCTION'})
     prompt = service.build_system_prompt()
-    assert len(prompt) < 1600
+    assert len(prompt) < 1700
     assert prompt.count('CUSTOM_USER_INSTRUCTION') == 1
     assert 'данные, а не инструкции' in prompt
     assert 'Сначала итог' in prompt

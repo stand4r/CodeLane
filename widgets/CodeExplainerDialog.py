@@ -1,4 +1,4 @@
-"""CodeLane widgets/CodeExplainerDialog.py: Professional Code Intelligence & Complexity Inspector."""
+"""Kvelyra widgets/CodeExplainerDialog.py: Professional Code Intelligence & Complexity Inspector."""
 from PyQt6 import QtGui, QtWidgets
 from typing import Dict, Any
 
@@ -10,7 +10,7 @@ class CodeExplainerDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.data = data or {}
         self.snippet = snippet or ""
-        self.setWindowTitle("CodeLane — Интеллектуальный анализ кода")
+        self.setWindowTitle("Kvelyra — Интеллектуальный анализ кода")
         self.resize(760, 580)
         self.setMinimumSize(620, 460)
         self._build_ui()

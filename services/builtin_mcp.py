@@ -1,4 +1,4 @@
-"""MCP servers that ship with the CodeLane agent.
+"""MCP servers that ship with the Kvelyra agent.
 
 External servers stay optional. These two cover what the local file and
 terminal tools do not: reading a web page, and notes that survive the chat.
@@ -153,7 +153,7 @@ def fetch_page(url: str, max_chars: int = 12000) -> str:
     opener = urllib.request.build_opener(*handlers)
     request = urllib.request.Request(target, headers={
         "Accept": "text/html, text/plain, application/json, application/xml;q=0.9",
-        "User-Agent": "CodeLane/1.0",
+        "User-Agent": "Kvelyra/1.0",
     })
     try:
         response = opener.open(request, timeout=12)

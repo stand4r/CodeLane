@@ -158,7 +158,8 @@ class CompletionPopup(QtWidgets.QListWidget):
             except RuntimeError:
                 pass
         self._anim = QtCore.QPropertyAnimation(effect, b"opacity", self)
-        self._anim.setDuration(DURATION["fast"])
+        from widgets.animations import motion_duration
+        self._anim.setDuration(motion_duration(DURATION["fast"]))
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.start()
@@ -216,15 +217,15 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
 
     @staticmethod
     def _terminal_font_from_settings() -> tuple[str, int]:
-        from app.styling import DEFAULT_UI_FONT_SIZE, resolve_ui_font
+        from app.styling import resolve_ui_font
 
         try:
             sm = get_settings_manager()
-            size = int(sm.get_setting("ui_font_size", DEFAULT_UI_FONT_SIZE) or DEFAULT_UI_FONT_SIZE)
+            size = int(sm.get_setting("terminal_font_size", sm.get_setting("ui_font_size", 12)) or 12)
             explicit = str(sm.get_setting("ui_font", "") or "").strip()
             family = explicit if explicit else resolve_ui_font()
         except Exception:
-            family, size = resolve_ui_font(), DEFAULT_UI_FONT_SIZE
+            family, size = resolve_ui_font(), 12
         return family, size
 
     # Rendering / font
@@ -307,7 +308,8 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         if target == start:
             return
         anim = QtCore.QVariantAnimation(self)
-        anim.setDuration(90)
+        from widgets.animations import motion_duration
+        anim.setDuration(motion_duration(90))
         anim.setStartValue(start)
         anim.setEndValue(target)
 
@@ -1386,8 +1388,8 @@ class TerminalTab(QtWidgets.QWidget):
     def _prompt_regex(self) -> re.Pattern:
         """Regex matching the prompt line we render (use with re.escape'd prefix)."""
         user, host = self.get_linux_user_host()
-        prefix = f"{user}@{host}{self._prompt_path_sep()}"
-        return re.compile(r"(?m)^" + re.escape(prefix) + r"[^\r\n]*\$\s*$")
+        prefix = re.escape(f"{user}@{host}")
+        return re.compile(r"(?m)^" + prefix + r"(?:\s*:\s*|:)\S*\$[ \t]*")
 
     def _strip_shell_prompt(self, text: str) -> str:
         """Remove shell prompts that leak into the captured output."""
@@ -1399,7 +1401,7 @@ class TerminalTab(QtWidgets.QWidget):
         text = self._prompt_regex().sub("", text)
         # Our prompt echoed *after* output on the same line (no preceding \n).
         user, host = self.get_linux_user_host()
-        inline = re.compile(re.escape(f"{user}@{host}{self._prompt_path_sep()}") + r"[^\r\n$]*\$\s*")
+        inline = re.compile(re.escape(f"{user}@{host}") + r"(?:\s*:\s*|:)[^\r\n$]*\$[ \t]*")
         text = inline.sub("", text)
         # PowerShell prompt emitted before we replaced it ("PS C:\dir> ").
         text = re.sub(r"(?m)^[ \t]*PS [A-Za-z]:[^\r\n>]*>[ \t]*\r?\n?", "", text)
@@ -1643,7 +1645,7 @@ class TerminalTab(QtWidgets.QWidget):
         if self._stdin_is_interpret():
             self.write(command + self._eol())
             return
-        marker = f"__CodeLane_done_{uuid4().hex}__"
+        marker = f"__Kvelyra_done_{uuid4().hex}__"
         if self._stdin_is_powershell():
             escaped = command.replace("'", "''")
             status = "$__cl_status = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }"

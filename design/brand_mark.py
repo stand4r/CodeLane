@@ -1,4 +1,4 @@
-"""Vector CodeLane lockup: sharp two-stroke mark and an italic word beside it.
+"""Vector Kvelyra lockup: sharp two-stroke mark and an italic word beside it.
 
 The coloured app icon is a bitmap, and it turns soft as soon as it is scaled.
 The strokes are filled polygons and the name is an outline, so the edges stay
@@ -47,7 +47,7 @@ def paint_mark(painter: QtGui.QPainter, x: float, y: float, height: float) -> fl
     return mark_width(height)
 
 
-_WORD = "CodeLane"
+_WORD = "Kvelyra"
 
 
 def wordmark_font(pixel_size: int) -> QtGui.QFont:
@@ -75,7 +75,7 @@ def wordmark_font(pixel_size: int) -> QtGui.QFont:
     return font
 
 
-class CodeLaneMark(QtWidgets.QWidget):
+class KvelyraMark(QtWidgets.QWidget):
     """The two strokes alone, for the title bar and other small slots."""
 
     def __init__(self, parent=None, height: int = 16):
@@ -92,7 +92,7 @@ class CodeLaneMark(QtWidgets.QWidget):
         painter.end()
 
 
-class CodeLaneLockup(QtWidgets.QWidget):
+class KvelyraLockup(QtWidgets.QWidget):
     """Welcome-page lockup: the two strokes, then the name in italic."""
 
     def __init__(self, parent=None):

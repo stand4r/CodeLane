@@ -12,12 +12,13 @@ def collect_snapshot(roots, previous):
     """Sample CPU/RAM per process and thread (runs on a Python worker thread)."""
     now = time.monotonic()
     rows, samples, processes = [], {}, {}
-    for pid in roots:
+    for pid in (roots if roots is not None else psutil.pids()):
         try:
             root = psutil.Process(pid)
             processes[pid] = root
-            for child in root.children(recursive=True):
-                processes[child.pid] = child
+            if roots is not None:
+                for child in root.children(recursive=True):
+                    processes[child.pid] = child
         except (psutil.Error, OSError):
             continue
     cores = psutil.cpu_count() or 1
@@ -62,6 +63,10 @@ class ProjectTaskManager(QtWidgets.QWidget):
         self.summary.setObjectName("taskManagerSummary")
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
+        self.scope = QtWidgets.QComboBox()
+        self.scope.addItems(["Все процессы системы", "Kvelyra и процессы проекта"])
+        self.scope.currentIndexChanged.connect(self.refresh)
+        layout.addWidget(self.scope)
         self.tree = QtWidgets.QTreeWidget()
         self.tree.setObjectName("taskManagerTree")
         header = self.tree.header()
@@ -76,6 +81,8 @@ class ProjectTaskManager(QtWidgets.QWidget):
         self.tree.setToolTip("CPU — доля общей мощности компьютера. RAM — рабочая память процесса. "
                              "Потоки используют общую память процесса.")
         layout.addWidget(self.tree)
+        self.tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._process_menu)
         self.timer = QtCore.QTimer(self)
         self.timer.setInterval(1500)
         self.timer.timeout.connect(self.refresh)
@@ -97,25 +104,29 @@ class ProjectTaskManager(QtWidgets.QWidget):
             self.tree.clear()
         if self.worker is not None:
             return
-        roots = [os.getpid()]
-        for tab in self.terminal.tabs.values():
-            for process in (tab.process, getattr(tab, "_run_process", None)):
-                if process is not None and process.state() != QtCore.QProcess.ProcessState.NotRunning:
-                    pid = int(process.processId())
-                    if pid:
-                        roots.append(pid)
-        self.summary.setText("CodeLane, терминалы и запуски проекта" + (" · " + session if session else ""))
+        roots = None
+        if self.scope.currentIndex() == 1:
+            roots = [os.getpid()]
+            for tab in self.terminal.tabs.values():
+                for process in (tab.process, getattr(tab, "_run_process", None)):
+                    if process is not None and process.state() != QtCore.QProcess.ProcessState.NotRunning:
+                        pid = int(process.processId())
+                        if pid:
+                            roots.append(pid)
+        self.summary.setText("Все процессы системы" if roots is None else "Kvelyra и процессы проекта")
         # The snapshot is sampled on the shared Python pool, never on a Qt thread.
         previous = self.previous
         self.worker = run_async(
             lambda: collect_snapshot(roots, previous),
             parent=None,
-            on_done=lambda result, sess=session: self._snapshot_ready(result, sess),
+            on_done=lambda result, sess=session, scope=self.scope.currentIndex():
+                self._snapshot_ready(result, sess, scope),
             on_error=lambda _message: self.query_finished())
 
-    def _snapshot_ready(self, result, session):
+    def _snapshot_ready(self, result, session, scope):
         self.query_finished()
-        if session != self.terminal._session_key:
+        if session != self.terminal._session_key or scope != self.scope.currentIndex():
+            self.refresh()
             return
         self.accept_snapshot(result)
 
@@ -168,3 +179,29 @@ class ProjectTaskManager(QtWidgets.QWidget):
         memory = sum(row["memory"] for row in rows) / 1048576
         self.summary.setText(f"{len(rows)} процессов · {sum(len(r['threads']) for r in rows)} потоков · "
                              f"RAM {memory:.1f} МБ" + (f" · {self.session}" if self.session else ""))
+
+    def _process_menu(self, point):
+        item = self.tree.itemAt(point)
+        if item is None:
+            return
+        key = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
+        if not isinstance(key, tuple) or len(key) != 2 or key[0] == os.getpid():
+            return
+        menu = QtWidgets.QMenu(self)
+        actions = {"Завершить": "terminate", "Завершить принудительно": "kill",
+                   "Приостановить": "suspend", "Возобновить": "resume"}
+        for label, action in actions.items():
+            entry = menu.addAction(label)
+            entry.setData(action)
+        selected = menu.exec(self.tree.viewport().mapToGlobal(point))
+        if selected is None:
+            return
+        action = selected.data()
+        if action not in actions.values():
+            return
+        from core.system_monitor import MonitorError, control_process
+        try:
+            control_process(key[0], key[1], action)
+        except MonitorError as exc:
+            QtWidgets.QMessageBox.warning(self, "Диспетчер задач", str(exc))
+        self.refresh()

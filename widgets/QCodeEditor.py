@@ -822,11 +822,27 @@ class CodeEditor(EnhancedTextEdit):
     def run_selected_code(self):
         """Execute the selected code snippet in the integrated terminal."""
         cursor = self.textCursor()
-        selected = cursor.selectedText().replace('\u2029', '\n').strip()
-        if not selected:
-            selected = cursor.block().text().strip()
-        if not selected:
+        selected = cursor.selectedText().replace('\u2029', '\n')
+        if not selected.strip():
+            selected = cursor.block().text()
+        if not selected.strip():
             QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), "Выделите фрагмент кода для запуска")
+            return
+
+        if self.language not in ("py", "python"):
+            QtWidgets.QMessageBox.warning(self, "Запуск фрагмента", "Запуск выделенного кода поддерживается для Python.")
+            return
+
+        from core.snippet_runner import python_selection_command
+        from utils.toolchain_detector import python_interpreter, resolve_toolchain
+        from utils.settings_manager import get_settings_manager
+
+        try:
+            toolchains = get_settings_manager().get_setting("toolchains", {}) or {}
+            interpreter = python_interpreter(resolve_toolchain("python", None, toolchains))
+            command = python_selection_command(selected, interpreter)
+        except (RuntimeError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(self, "Запуск фрагмента", str(exc))
             return
 
         main_win = self.window()
@@ -841,12 +857,10 @@ class CodeEditor(EnhancedTextEdit):
             terminal = console_widget.get_terminal()
             if terminal:
                 current_tab = getattr(terminal, '_current', lambda: None)()
-                if current_tab and hasattr(current_tab, 'execute_command'):
-                    escaped = selected.replace('"', '\\"').replace('\n', '; ')
-                    cmd = f'python -c "{escaped}"'
-                    current_tab.execute_command(cmd)
+                if current_tab and hasattr(current_tab, 'run_command'):
+                    current_tab.run_command(command)
                     return
-        QtWidgets.QMessageBox.information(self, "Запуск фрагмента кода", f"Фрагмент кода отправлен на запуск:\n\n{selected[:200]}")
+        QtWidgets.QMessageBox.warning(self, "Запуск фрагмента", "Встроенный терминал недоступен.")
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
@@ -860,6 +874,9 @@ class CodeEditor(EnhancedTextEdit):
         act_find_ref = menu.addAction(line_icon("search"), "Найти ссылки")
         act_find_ref.setShortcut(QKeySequence("Shift+F12"))
         act_find_ref.triggered.connect(self.action_find_references)
+
+        language_status = menu.addAction("Возможности языка и LSP…")
+        language_status.triggered.connect(self.show_language_status)
 
         cursor = self.textCursor()
         selected_text = cursor.selectedText().replace('\u2029', '\n').strip()
@@ -876,8 +893,32 @@ class CodeEditor(EnhancedTextEdit):
         if can_run_file:
             run_file_act = menu.addAction("Запустить весь файл")
             run_file_act.triggered.connect(lambda: window.run_target(str(file_path), False))
+            if Path(file_path).suffix.lower() in {".py", ".pyw"}:
+                debug_file_act = menu.addAction("Отладить Python файл")
+                debug_file_act.triggered.connect(lambda: window.run_target(str(file_path), True))
 
         menu.exec(event.globalPos())
+
+    def show_language_status(self):
+        from core.code_analysis.service import UnifiedCodeAnalysisService
+
+        path = self.get_file_path() or f"untitled.{self.language or 'txt'}"
+        status = UnifiedCodeAnalysisService.get_instance().get_language_status(path)
+        if status["lsp_active"]:
+            detail = f"LSP работает: {status['server_name']}. Семантический переход и диагностика доступны."
+        elif status.get("server_found"):
+            detail = f"Сервер найден ({status['server_name']}), но сейчас не запущен. Откройте проект или проверьте журнал ошибок LSP."
+        elif status.get("treesitter"):
+            detail = "Доступен синтаксический поиск. Семантические переходы и диагностика требуют LSP."
+        else:
+            detail = "Доступен поиск по тексту. Семантические переходы и диагностика требуют LSP."
+        hint = status.get("install_hint", "")
+        setting = f"lsp_{status['lang_id']}_path"
+        QtWidgets.QMessageBox.information(
+            self, "Возможности языка",
+            f"{status['display_name']}\n\n{detail}\n\n{hint}\n"
+            f"Настройте путь на странице «Инструменты» → «Языковые серверы (LSP)» ({setting})."
+        )
 
     def get_file_path(self) -> Optional[str]:
         p = self._get_modern_editor_parent()
@@ -2015,10 +2056,52 @@ class ModernCodeEditor(QWidget):
         self.workspace_index = workspace_index
         self.extension_manager = extension_manager
         self.file_path = None
+        self._markdown_preview = None
+        self._markdown_splitter = None
         
         self._setup_ui()
         self._setup_shortcuts()
         self._setup_status_bar()
+
+    def show_markdown_preview(self, file_path: str, *, toggle: bool = True):
+        """Show a live Markdown preview beside the source in this editor tab."""
+        from widgets.MarkdownViewerWidget import MarkdownViewerWidget
+
+        if self._markdown_preview is None:
+            splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal, self)
+            index = self._root_layout.indexOf(self.editor)
+            self._root_layout.removeWidget(self.editor)
+            splitter.addWidget(self.editor)
+            preview = MarkdownViewerWidget(file_path=file_path, parent=splitter)
+            splitter.addWidget(preview)
+            splitter.setChildrenCollapsible(False)
+            splitter.setStretchFactor(0, 1)
+            splitter.setStretchFactor(1, 1)
+            self._root_layout.insertWidget(index, splitter, 1)
+            preview.open_editor_requested.connect(self.hide_markdown_preview)
+            preview.open_preview_requested.connect(self._open_markdown_link)
+            self._markdown_splitter = splitter
+            self._markdown_preview = preview
+        elif toggle and self._markdown_preview.isVisible():
+            self.hide_markdown_preview()
+            return self._markdown_preview
+
+        self._markdown_preview.file_path = file_path
+        self._markdown_preview.bind_source(self.editor)
+        self._markdown_preview.show()
+        half_width = max(320, self._markdown_splitter.width() // 2)
+        self._markdown_splitter.setSizes([half_width, half_width])
+        return self._markdown_preview
+
+    def hide_markdown_preview(self, *_args):
+        if self._markdown_preview is not None:
+            self._markdown_preview.hide()
+            self.editor.setFocus()
+
+    def _open_markdown_link(self, path: str):
+        manager = getattr(self.window(), "file_manager", None)
+        if manager is not None:
+            manager.open_markdown_file(path)
     
     def set_completion_context(self, workspace_index=None, extension_manager=None):
         self.workspace_index = workspace_index
@@ -2080,6 +2163,9 @@ class ModernCodeEditor(QWidget):
             self.editor_spinner = MiniSpinner(self.center_status_widget)
             self.editor_spinner.hide()
             center_layout.addWidget(self.editor_spinner)
+            self._busy_spinner_delay = QTimer(self.center_status_widget)
+            self._busy_spinner_delay.setSingleShot(True)
+            self._busy_spinner_delay.timeout.connect(self.editor_spinner.start)
         except Exception:
             self.editor_spinner = None
 
@@ -2323,8 +2409,7 @@ class ModernCodeEditor(QWidget):
     def start_busy_indicator(self, message: str = "Выполняется операция..."):
         """Показ анимации и текста статуса в центре строки редактора"""
         if hasattr(self, 'editor_spinner') and self.editor_spinner:
-            self.editor_spinner.show()
-            self.editor_spinner.start()
+            self._busy_spinner_delay.start(150)
         if hasattr(self, 'center_status_label') and self.center_status_label:
             self.center_status_label.setText(message)
             accent = workbench_accent()
@@ -2336,6 +2421,7 @@ class ModernCodeEditor(QWidget):
     def stop_busy_indicator(self, ready_message: str = "Готово"):
         """Остановка анимации и показ сообщения готовности в центре строки редактора"""
         if hasattr(self, 'editor_spinner') and self.editor_spinner:
+            self._busy_spinner_delay.stop()
             self.editor_spinner.stop()
             self.editor_spinner.hide()
         if hasattr(self, 'center_status_label') and self.center_status_label:
@@ -2519,6 +2605,9 @@ class ModernCodeEditor(QWidget):
         from core.text_file import TextFileFormat
 
         self.last_save_error = ""
+        if getattr(self, "_large_load_active", False):
+            self.last_save_error = "Дождитесь окончания загрузки файла."
+            return False
         try:
             if not self.file_path:
                 return False
@@ -2631,6 +2720,53 @@ class ModernCodeEditor(QWidget):
             self.editor._apply_font_size(desired)
         if hasattr(self.editor, "document") and self.editor.document():
             self.editor.document().setModified(False)
+
+    def load_large_file(self, content: str, file_path: str, *, snapshot, text_format):
+        """Insert large text in small GUI batches so timers and repaint keep running."""
+        self._large_load_active = True
+        self.file_path = Path(file_path)
+        self._disk_snapshot = snapshot
+        self._text_file_format = text_format
+        self.editor.setReadOnly(True)
+        undo_enabled = self.editor.isUndoRedoEnabled()
+        self.editor.setUndoRedoEnabled(False)
+        self.editor.set_syntax_highlighting_enabled(False)
+        self.editor.blockSignals(True)
+        self.start_busy_indicator(f"Загрузка {self.file_path.name}…")
+        timer = QTimer(self)
+        timer.setInterval(0)
+        self._large_load_timer = timer
+        position = 0
+
+        def append_chunk():
+            nonlocal position
+            end = min(len(content), position + 32_768)
+            cursor = QTextCursor(self.editor.document())
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            cursor.insertText(content[position:end])
+            position = end
+            if position < len(content):
+                self.center_status_label.setText(
+                    f"Загрузка {self.file_path.name}: {position * 100 // len(content)}%")
+                return
+            timer.stop()
+            timer.deleteLater()
+            self._large_load_timer = None
+            self.editor.blockSignals(False)
+            self.editor.document().setModified(False)
+            self.editor.setUndoRedoEnabled(undo_enabled)
+            self.editor.setReadOnly(False)
+            self._large_load_active = False
+            self.stop_busy_indicator("Готово · подсветка отключена для большого файла")
+            try:
+                from core.code_analysis.service import UnifiedCodeAnalysisService
+                UnifiedCodeAnalysisService.get_instance().on_document_opened(
+                    str(self.file_path), content)
+            except Exception:
+                pass
+
+        timer.timeout.connect(append_chunk)
+        timer.start()
 
     def is_modified(self) -> bool:
         if hasattr(self.editor, "document") and self.editor.document():

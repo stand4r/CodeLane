@@ -1,4 +1,4 @@
-"""In-process MCP tools endpoint for the active CodeLane workspace."""
+"""In-process MCP tools endpoint for the active Kvelyra workspace."""
 
 import json
 
@@ -37,4 +37,4 @@ class IDEMCP:
         if "imageResult" in result:
             return result["imageResult"]
         text = result["content"][0]["text"]
-        return f"Ошибка MCP CodeLane: {text}" if result.get("isError") else text
+        return f"Ошибка MCP Kvelyra: {text}" if result.get("isError") else text

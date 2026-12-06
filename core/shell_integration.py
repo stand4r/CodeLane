@@ -6,15 +6,15 @@ desktop file, icon, KDE service menu and Nautilus script instead.
 Everything is registered under ``HKCU\\Software\\Classes`` — per-user, no
 administrator rights, easy to remove:
 
-* ``Applications\\PyScribe`` makes CodeLane appear in the system **«Открыть с
+* ``Applications\\Kvelyra`` makes Kvelyra appear in the system **«Открыть с
   помощью»** dialog (``SupportedTypes`` lists the extensions);
-* ``*\\shell\\PyScribe`` adds **«Открыть в CodeLane»** to the context menu of any
+* ``*\\shell\\Kvelyra`` adds **«Открыть в Kvelyra»** to the context menu of any
   file, ``Directory`` / ``Directory\\Background`` for folders;
-* ``PyScribe.File`` + ``*\\OpenWithProgids`` covers files whose extension is not
+* ``Kvelyra.File`` + ``*\\OpenWithProgids`` covers files whose extension is not
   associated with anything yet.
 
 The launcher for a source checkout is ``pythonw.exe main.py "%1"``; frozen
-builds point at ``CodeLane.exe`` directly.
+builds point at ``Kvelyra.exe`` directly.
 """
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ __all__ = [
     "unregister",
 ]
 
-APP_KEY_NAME = "PyScribe"
-PROGID = "PyScribe.File"
+APP_KEY_NAME = "Kvelyra"
+PROGID = "Kvelyra.File"
 CLASSES = r"Software\Classes"
 APPLICATIONS_KEY = rf"{CLASSES}\Applications\{APP_KEY_NAME}"
 FILE_PROGID_KEY = rf"{CLASSES}\{PROGID}"
@@ -60,7 +60,7 @@ def _quote(value: str) -> str:
 
 
 def launcher() -> Tuple[str, List[str]]:
-    """Executable and leading arguments that start CodeLane."""
+    """Executable and leading arguments that start Kvelyra."""
     if getattr(sys, "frozen", False):
         return sys.executable, []
     executable = Path(sys.executable)
@@ -87,7 +87,7 @@ def icon_value() -> str:
     """Icon spec accepted by the registry (``path`` or ``path,0``)."""
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}",0'
-    icon = app_root() / "src" / "PyScribe.ico"
+    icon = app_root() / "src" / "Kvelyra.ico"
     if icon.exists():
         return f'"{icon}"'
     return ""
@@ -98,7 +98,7 @@ def supported_types() -> Tuple[str, ...]:
 
 
 def registration_entries() -> List[dict]:
-    """Describe every registry value CodeLane owns (pure, no writes).
+    """Describe every registry value Kvelyra owns (pure, no writes).
 
     Each entry is ``{"key": <subkey under HKCU>, "name": <value name or "" >,
     "value": <data>}``. The tests check the generated commands and paths without
@@ -106,34 +106,34 @@ def registration_entries() -> List[dict]:
     """
     entries: List[dict] = [
         # --- "Open with" application entry -----------------------------
-        {"key": APPLICATIONS_KEY, "name": "ApplicationName", "value": "CodeLane"},
+        {"key": APPLICATIONS_KEY, "name": "ApplicationName", "value": "Kvelyra"},
         {"key": APPLICATIONS_KEY, "name": "ApplicationCompany",
-         "value": "CodeLane Development Team"},
+         "value": "Kvelyra Development Team"},
         {"key": rf"{APPLICATIONS_KEY}\shell\open\command",
          "name": "", "value": command_line()},
         {"key": rf"{APPLICATIONS_KEY}\shell\open", "name": "FriendlyAppName",
-         "value": "CodeLane"},
+         "value": "Kvelyra"},
         # --- ProgID used by OpenWithProgids ----------------------------
-        {"key": FILE_PROGID_KEY, "name": "FriendlyTypeName", "value": "Файл CodeLane"},
+        {"key": FILE_PROGID_KEY, "name": "FriendlyTypeName", "value": "Файл Kvelyra"},
         {"key": rf"{FILE_PROGID_KEY}\DefaultIcon", "name": "", "value": icon_value()},
         {"key": rf"{FILE_PROGID_KEY}\shell\open\command", "name": "",
          "value": command_line()},
         {"key": rf"{CLASSES}\*\OpenWithProgids", "name": PROGID, "value": ""},
         # --- Explorer context menu -------------------------------------
         {"key": rf"{CLASSES}\*\shell\{APP_KEY_NAME}", "name": "MUIVerb",
-         "value": "Открыть в CodeLane"},
+         "value": "Открыть в Kvelyra"},
         {"key": rf"{CLASSES}\*\shell\{APP_KEY_NAME}", "name": "Icon",
          "value": icon_value()},
         {"key": rf"{CLASSES}\*\shell\{APP_KEY_NAME}\command", "name": "",
          "value": command_line()},
         {"key": rf"{CLASSES}\Directory\shell\{APP_KEY_NAME}", "name": "MUIVerb",
-         "value": "Открыть папку в CodeLane"},
+         "value": "Открыть папку в Kvelyra"},
         {"key": rf"{CLASSES}\Directory\shell\{APP_KEY_NAME}", "name": "Icon",
          "value": icon_value()},
         {"key": rf"{CLASSES}\Directory\shell\{APP_KEY_NAME}\command", "name": "",
          "value": command_line()},
         {"key": rf"{CLASSES}\Directory\Background\shell\{APP_KEY_NAME}", "name": "MUIVerb",
-         "value": "Открыть в CodeLane"},
+         "value": "Открыть в Kvelyra"},
         {"key": rf"{CLASSES}\Directory\Background\shell\{APP_KEY_NAME}", "name": "Icon",
          "value": icon_value()},
         {"key": rf"{CLASSES}\Directory\Background\shell\{APP_KEY_NAME}\command",
@@ -160,60 +160,60 @@ def ui_copy() -> dict:
     if os.name != "nt":
         return {
             "dialog_title": "Интеграция с рабочим столом",
-            "dialog_heading": "Открывать файлы и папки в CodeLane",
+            "dialog_heading": "Открывать файлы и папки в Kvelyra",
             "dialog_description": (
-                "CodeLane появится в меню приложений, в списке «Открыть с помощью» "
+                "Kvelyra появится в меню приложений, в списке «Открыть с помощью» "
                 "и в контекстном меню файлового менеджера (Nautilus и KDE). "
                 "Записи создаются только для текущего пользователя и не требуют прав администратора."
             ),
-            "dialog_checkbox": "Добавить CodeLane в меню приложений и файлового менеджера",
+            "dialog_checkbox": "Добавить Kvelyra в меню приложений и файлового менеджера",
             "dialog_hint": (
                 "Файлы открываются в редакторе, папки — как проект.\n"
-                "Если CodeLane уже запущен, новый файл откроется в текущем окне."
+                "Если Kvelyra уже запущен, новый файл откроется в текущем окне."
             ),
             "status_on": "Интеграция включена.",
             "status_off": "Интеграция выключена.",
-            "added": "Готово: CodeLane добавлен в меню рабочего стола.",
+            "added": "Готово: Kvelyra добавлен в меню рабочего стола.",
             "removed": "Записи удалены.",
             "add_failed": "Не удалось добавить записи:",
             "remove_failed": "Не удалось удалить записи:",
             "settings_title": "Файловый менеджер",
-            "settings_checkbox": "Пункт «Открыть в CodeLane» в файловом менеджере",
+            "settings_checkbox": "Пункт «Открыть в Kvelyra» в файловом менеджере",
             "settings_hint": (
-                "CodeLane также появится в списке приложений и в окне «Открыть с помощью». "
+                "Kvelyra также появится в списке приложений и в окне «Открыть с помощью». "
                 "Файлы открываются в редакторе, папки — как проект. Записи создаются "
                 "только для текущего пользователя и не требуют прав администратора."
             ),
-            "settings_added": "Готово: CodeLane добавлен в меню файлов.",
+            "settings_added": "Готово: Kvelyra добавлен в меню файлов.",
         }
     return {
         "dialog_title": "Интеграция с проводником Windows",
-        "dialog_heading": "Открывать файлы и папки в CodeLane",
+        "dialog_heading": "Открывать файлы и папки в Kvelyra",
         "dialog_description": (
-            "CodeLane добавит в меню проводника пункт «Открыть в CodeLane» для "
+            "Kvelyra добавит в меню проводника пункт «Открыть в Kvelyra» для "
             "файлов и папок, а также появится в системном окне «Открыть с "
             "помощью». Записи создаются только для текущего пользователя "
             "(HKEY_CURRENT_USER) и не требуют прав администратора."
         ),
-        "dialog_checkbox": "Добавить CodeLane в контекстное меню и «Открыть с помощью»",
+        "dialog_checkbox": "Добавить Kvelyra в контекстное меню и «Открыть с помощью»",
         "dialog_hint": (
             "Файлы открываются в редакторе, папки — как проект.\n"
-            "Если CodeLane уже запущен, новый файл откроется в текущем окне."
+            "Если Kvelyra уже запущен, новый файл откроется в текущем окне."
         ),
         "status_on": "Интеграция включена.",
         "status_off": "Интеграция выключена.",
-        "added": "Готово: CodeLane добавлен в меню проводника.",
+        "added": "Готово: Kvelyra добавлен в меню проводника.",
         "removed": "Записи удалены.",
         "add_failed": "Не удалось добавить записи:",
         "remove_failed": "Не удалось удалить записи:",
         "settings_title": "Проводник Windows",
-        "settings_checkbox": "Пункт «Открыть в CodeLane» в проводнике",
+        "settings_checkbox": "Пункт «Открыть в Kvelyra» в проводнике",
         "settings_hint": (
-            "CodeLane также появится в системном окне «Открыть с помощью». "
+            "Kvelyra также появится в системном окне «Открыть с помощью». "
             "Файлы открываются в редакторе, папки — как проект. Записи создаются "
             "только для текущего пользователя и не требуют прав администратора."
         ),
-        "settings_added": "Готово: CodeLane добавлен в меню проводника.",
+        "settings_added": "Готово: Kvelyra добавлен в меню проводника.",
     }
 
 

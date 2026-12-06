@@ -1,4 +1,4 @@
-"""Пакет приложения CodeLane (точка сборки публичных API модулей app/)."""
+"""Пакет приложения Kvelyra (точка сборки публичных API модулей app/)."""
 from __future__ import annotations
 
 from app.application import ApplicationManager, main

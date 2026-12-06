@@ -427,7 +427,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             pass
 
         server_exe, _ = self.registry.resolve_lsp_server(spec, configured_path=configured_path)
-        server_found = bool(server_exe)
+        server_found = bool(server_exe and Path(server_exe).is_file())
 
         from importlib.util import find_spec
         from core.code_analysis.treesitter_pack import pack_has_language
@@ -450,6 +450,7 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             "server_found": server_found,
             "server_name": Path(server_exe).name if server_exe else None,
             "install_hint": spec.install_hint if not server_found else "",
+            "configured_path": configured_path or "",
         }
 
     # Helper: Tree-sitter symbol resolution

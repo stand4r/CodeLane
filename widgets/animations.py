@@ -26,6 +26,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 __all__ = [
     "DURATION",
+    "motion_duration",
     "EASING",
     "safe_call",
     "widget_alive",
@@ -48,6 +49,19 @@ DURATION = {
     "normal": 180,
     "slow": 260,
 }
+
+
+def motion_duration(duration: int) -> int:
+    """Apply the saved workbench motion speed to a base duration."""
+    if duration <= 0:
+        return 0
+    try:
+        from utils.settings_manager import get_settings_manager
+        speed = get_settings_manager().get_setting("animation_speed", "medium")
+    except RuntimeError:
+        speed = "medium"
+    factor = {"fast": 0.65, "medium": 1.0, "slow": 1.6}.get(speed, 1.0)
+    return max(1, round(int(duration) * factor))
 
 EASING = {
     "out": QtCore.QEasingCurve.Type.OutCubic,
@@ -109,7 +123,7 @@ def animate_property(
     """
     holder = owner if owner is not None else widget
     anim = QtCore.QVariantAnimation(holder if widget_alive(holder) else None)
-    anim.setDuration(max(0, int(duration)))
+    anim.setDuration(motion_duration(duration))
     anim.setEasingCurve(easing)
     anim.setStartValue(start)
     anim.setEndValue(end)
@@ -273,7 +287,7 @@ def fade_opacity(
             _release_opacity_effect(widget)
         safe_call(on_finished)
 
-    ramp = _OpacityRamp(widget, effect, start, float(target), duration, easing, _done)
+    ramp = _OpacityRamp(widget, effect, start, float(target), motion_duration(duration), easing, _done)
     ramp.start()
     return ramp
 
@@ -381,6 +395,7 @@ def pulse(widget: QtWidgets.QWidget, times: int = 2, duration: int = DURATION["s
     if not widget_alive(widget):
         safe_call(on_finished)
         return None
+    duration = motion_duration(duration)
     effect = _get_opacity_effect(widget)
     holder = widget
     seq = QtCore.QSequentialAnimationGroup(holder)
@@ -426,7 +441,7 @@ def flash(widget: QtWidgets.QWidget, color: str | None = None, alpha: int = 70,
     overlay.show()
     overlay.raise_()
     anim = QtCore.QVariantAnimation(overlay)
-    anim.setDuration(max(1, int(duration)))
+    anim.setDuration(motion_duration(duration))
     anim.setStartValue(alpha)
     anim.setEndValue(0)
     anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
@@ -481,7 +496,7 @@ def stagger(items: Sequence, delay_ms: int, fn: Callable, *, reverse: bool = Fal
         timer = QtCore.QTimer()
         timer.setSingleShot(True)
         timer.timeout.connect(lambda it=item: safe_call(fn, it))
-        timer.start(max(0, i * delay_ms))
+        timer.start(max(0, i * motion_duration(delay_ms)))
         timers.append(timer)
     return timers
 
@@ -540,7 +555,7 @@ class AnimatedSplitterHeight:
             return None
 
         anim = QtCore.QVariantAnimation(self.owner)
-        anim.setDuration(max(0, int(duration)))
+        anim.setDuration(motion_duration(duration))
         anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
         anim.setStartValue(start)
         anim.setEndValue(target)

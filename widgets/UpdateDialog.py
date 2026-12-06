@@ -5,7 +5,7 @@ dialog only renders state.
 Two paths are supported (see :mod:`services.updater`):
 
 * source checkout → ``git pull --ff-only`` then restart;
-* installed build → download ``CodeLane-Setup-*.exe``, verify SHA-256, start the
+* installed build → download ``Kvelyra-Setup-*.exe``, verify SHA-256, start the
   installer with silent flags (it closes and restarts the running app).
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ class UpdateDialog(QtWidgets.QDialog):
                  release: Optional[updater.ReleaseInfo] = None,
                  newer: Optional[bool] = None):
         super().__init__(parent)
-        self.setWindowTitle("Обновление CodeLane")
+        self.setWindowTitle("Обновление Kvelyra")
         self.setWindowModality(QtCore.Qt.WindowModality.NonModal if auto else QtCore.Qt.WindowModality.WindowModal)
         self.setMinimumWidth(580)
         self.setObjectName("updateDialog")
@@ -200,7 +200,7 @@ class UpdateDialog(QtWidgets.QDialog):
             if skipped and _same_version(skipped, release.version):
                 self.close()
                 return
-            self._notify_window(f"Доступно обновление CodeLane v{release.version} — "
+            self._notify_window(f"Доступно обновление Kvelyra v{release.version} — "
                                 "Справка → Проверить обновления")
             self.show()
 
@@ -288,7 +288,7 @@ class UpdateDialog(QtWidgets.QDialog):
             return
         self._set_busy(False)
         self.title_label.setText("Обновление загружено")
-        self._status("Перезапустите CodeLane, чтобы применить обновление.")
+        self._status("Перезапустите Kvelyra, чтобы применить обновление.")
         self.action_btn.setText("Перезапустить")
         self.action_btn.setEnabled(True)
         try:
@@ -344,7 +344,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self.progress.setVisible(False)
         self._set_busy(False)
         self.title_label.setText("Обновление скачано")
-        self._status("Файл проверен. Установить и перезапустить CodeLane?")
+        self._status("Файл проверен. Установить и перезапустить Kvelyra?")
         self.action_btn.setText("Установить и перезапустить")
         self.action_btn.setEnabled(True)
         try:
@@ -372,7 +372,7 @@ class UpdateDialog(QtWidgets.QDialog):
             return
         answer = QtWidgets.QMessageBox.question(
             self, "Установка обновления",
-            "CodeLane будет закрыт, установщик обновит файлы и запустит "
+            "Kvelyra будет закрыт, установщик обновит файлы и запустит "
             "приложение снова.\n\nПродолжить?",
             QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
             QtWidgets.QMessageBox.StandardButton.Yes)
@@ -385,9 +385,9 @@ class UpdateDialog(QtWidgets.QDialog):
             self._status(f"Не удалось запустить установщик: {exc}", error=True)
             return
         # Do NOT quit here: the installer receives /CLOSEAPPLICATIONS and will
-        # close CodeLane itself, then /RESTARTAPPLICATIONS brings it back after
+        # close Kvelyra itself, then /RESTARTAPPLICATIONS brings it back after
         # the files are replaced. Quitting first would leave nothing to restart.
-        self._status("Установщик запущен. CodeLane закроется и откроется снова.")
+        self._status("Установщик запущен. Kvelyra закроется и откроется снова.")
         self.action_btn.setEnabled(False)
 
     def _restart(self):

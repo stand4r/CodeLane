@@ -1,14 +1,10 @@
-"""Предпросмотр Markdown открывается в той же группе вкладок, где открыт файл.
-
-Run: py -3.14 -m pytest tests/test_markdown_preview_group.py
-"""
+"""Markdown preview stays inside the file's editor tab."""
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -29,22 +25,30 @@ def _app():
 
 
 class _EditorTab(QtWidgets.QWidget):
-    """Минимальный редактор: внешний виджет с вложенным .editor."""
-
     def __init__(self, file_path):
         super().__init__()
         self.file_path = str(file_path)
         self.editor = QtWidgets.QPlainTextEdit(self)
         QtWidgets.QVBoxLayout(self).addWidget(self.editor)
-        self.editor.setPlainText("# Заголовок\n")
+        self.preview = None
 
     def get_code(self):
         return self.editor.toPlainText()
 
+    def show_markdown_preview(self, file_path, *, toggle=False):
+        from widgets.MarkdownViewerWidget import MarkdownViewerWidget
+        if self.preview is None:
+            self.preview = MarkdownViewerWidget(file_path=file_path, parent=self)
+            self.layout().addWidget(self.preview)
+            self.preview.bind_source(self.editor)
+        elif toggle and self.preview.isVisible():
+            self.preview.hide()
+            return self.preview
+        self.preview.show()
+        return self.preview
+
 
 class _Window(QtWidgets.QWidget):
-    """Стенд ModernMainWindow с двумя группами вкладок (split-режим)."""
-
     def __init__(self):
         super().__init__()
         self.tabs = QtWidgets.QTabWidget()
@@ -63,25 +67,21 @@ class _Window(QtWidgets.QWidget):
         return [self.tabs, self.split_tabs]
 
     def _set_active_group(self, group):
-        if group in self.editor_groups():
-            self.active_tab_widget = group
-
-    def find_tab_for_widget(self, widget):
-        for group in self.editor_groups():
-            for index in range(group.count()):
-                tab = group.widget(index)
-                if tab is widget or getattr(tab, "editor", None) is widget:
-                    return group, index
-        return None, -1
+        self.active_tab_widget = group
 
     def close_special_tab(self, *_args, **_kwargs):
         return None
+
+    def create_editor_tab(self, content, file_path, **_kwargs):
+        tab = _EditorTab(file_path)
+        tab.editor.setPlainText(content)
+        index = self.active_tab_widget.addTab(tab, Path(file_path).name)
+        self.active_tab_widget.setCurrentIndex(index)
 
 
 @pytest.fixture
 def window(monkeypatch):
     _app()
-    # Не трогаем реальный список недавних файлов пользователя.
     monkeypatch.setattr("app.file_manager.saveRecent", lambda *a, **k: None)
     win = _Window()
     win.show()
@@ -91,57 +91,61 @@ def window(monkeypatch):
     _app().processEvents()
 
 
-def _preview_tabs(group):
-    return [
-        group.widget(i)
-        for i in range(group.count())
-        if "Просмотр" in group.tabText(i) or "Предпросмотр" in group.tabText(i)
-    ]
-
-
-def test_preview_opens_in_group_with_markdown_editor(window, tmp_path):
+def test_preview_stays_in_existing_markdown_tab(window, tmp_path):
     md = tmp_path / "readme.md"
-    md.write_text("# Заголовок\n", encoding="utf-8")
-
-    file_manager = FileManager(window)
+    md.write_text("# Title\n", encoding="utf-8")
+    manager = FileManager(window)
     tab = _EditorTab(md)
+    tab.editor.setPlainText("# Unsaved title\n")
     window.split_tabs.addTab(tab, md.name)
-    window.split_tabs.setCurrentWidget(tab)
-    # Активной остаётся левая группа — как при работе в другом окне редактора.
     window.active_tab_widget = window.tabs
 
-    file_manager.open_markdown_file(str(md), source=tab.editor)
+    manager.open_markdown_file(str(md), source=tab.editor)
 
-    assert not _preview_tabs(window.tabs), "предпросмотр не должен уходить в другую группу"
-    previews = _preview_tabs(window.split_tabs)
-    assert len(previews) == 1
-    assert window.split_tabs.currentWidget() is previews[0]
+    assert window.tabs.count() == 0
+    assert window.split_tabs.count() == 1
+    assert window.split_tabs.currentWidget() is tab
     assert window.active_tab_widget is window.split_tabs
+    assert tab.preview is not None
+    assert tab.preview._raw_content == "# Unsaved title\n"
+
+    tab.editor.setPlainText("# Updated\n")
+    tab.preview.reload()
+    assert tab.preview._raw_content == "# Updated\n"
 
 
-def test_preview_without_source_uses_group_of_open_file(window, tmp_path):
+def test_repeated_preview_reuses_same_widget(window, tmp_path):
     md = tmp_path / "guide.md"
-    md.write_text("текст\n", encoding="utf-8")
-
-    file_manager = FileManager(window)
+    md.write_text("Guide\n", encoding="utf-8")
+    manager = FileManager(window)
     tab = _EditorTab(md)
     window.split_tabs.addTab(tab, md.name)
-    window.active_tab_widget = window.tabs
 
-    file_manager.open_markdown_file(str(md))
+    manager.open_markdown_file(str(md))
+    preview = tab.preview
+    manager.open_markdown_file(str(md))
 
-    assert not _preview_tabs(window.tabs)
-    assert len(_preview_tabs(window.split_tabs)) == 1
+    assert tab.preview is preview
+    assert window.split_tabs.count() == 1
+    assert window.tabs.count() == 0
+
+    manager.open_markdown_file(str(md), toggle=True)
+    assert not preview.isVisible()
+    manager.open_markdown_file(str(md), toggle=True)
+    assert preview.isVisible()
+    assert window.split_tabs.count() == 1
 
 
-def test_preview_falls_back_to_active_group(window, tmp_path):
+def test_unopened_markdown_creates_only_editor_tab(window, tmp_path):
     md = tmp_path / "loose.md"
-    md.write_text("текст\n", encoding="utf-8")
+    md.write_text("Guide\n", encoding="utf-8")
+    manager = FileManager(window)
 
-    file_manager = FileManager(window)
-    window.active_tab_widget = window.tabs
+    manager.open_markdown_file(str(md))
 
-    file_manager.open_markdown_file(str(md))
-
-    assert len(_preview_tabs(window.tabs)) == 1
-    assert not _preview_tabs(window.split_tabs)
+    assert window.tabs.count() == 1
+    assert window.split_tabs.count() == 0
+    tab = window.tabs.currentWidget()
+    assert isinstance(tab, _EditorTab)
+    assert tab.preview is not None
+    assert tab.preview._raw_content == "Guide\n"

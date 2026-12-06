@@ -109,7 +109,7 @@ class ModernProjectCard(QFrame):
             self.parent_dialog or self,
             "Удалить проект",
             f"Вы уверены, что хотите удалить проект «{self.project.name}» из списка?\n\n"
-            "Примечание: проект будет удален только из списка PyScribe, файлы на диске останутся нетронутыми.",
+            "Примечание: проект будет удален только из списка Kvelyra, файлы на диске останутся нетронутыми.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )

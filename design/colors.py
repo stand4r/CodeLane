@@ -35,7 +35,10 @@ def workbench_accent(fallback: str | None = None) -> str:
     """Resolved accent for inline styles (respects theme preset + overrides)."""
     from utils.settings_manager import get_settings_manager
 
-    sm = get_settings_manager()
+    try:
+        sm = get_settings_manager()
+    except RuntimeError:
+        return fallback or COLORS["accent"]
     theme = str(sm.get_setting("theme", "midnight"))
     preset = THEMES.get(theme, THEMES["midnight"])
     default = fallback or preset.get("accent_color", "#5EA6FF")

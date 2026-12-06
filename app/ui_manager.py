@@ -83,6 +83,11 @@ class UIManager:
         self.main_window.todo_panel = TodoPanel(self.main_window, self.main_window.side_panel)
         self.main_window.todo_panel.hide()
         self.main_window.todo_panel.open_location_requested.connect(self.main_window.open_analysis_location)
+        self.main_window.todo_panel.task_count_changed.connect(
+            lambda count, urgent: self.main_window.activity_bar.set_badge(
+                "todo", count, "#D04A4A" if urgent else "#0078D4"
+            )
+        )
         side_layout.addWidget(self.main_window.todo_panel)
 
         self.main_window.intelligence_panel = ProjectIntelligenceDashboard(self.main_window)

@@ -1,4 +1,4 @@
-"""CodeLane application styling and visual design system integration."""
+"""Kvelyra application styling and visual design system integration."""
 from __future__ import annotations
 
 import os
@@ -17,7 +17,7 @@ logger = get_logger("styling")
 
 # Typography aligned with Cursor: Inter (UI) + JetBrains Mono (code), with sane fallbacks.
 DEFAULT_EDITOR_FONT = "Segoe UI"
-DEFAULT_EDITOR_FONT_SIZE = 14
+DEFAULT_EDITOR_FONT_SIZE = 12
 DEFAULT_UI_FONT_SIZE = 13
 
 UI_FONT_CANDIDATES = (
@@ -158,7 +158,7 @@ def ui_qfont(point_size: int = 9, weight=None, bold: bool = False) -> QFont:
 
 
 def _set_windows_app_identity():
-    """Give Windows a stable AppUserModelID so the taskbar uses CodeLane identity.
+    """Give Windows a stable AppUserModelID so the taskbar uses Kvelyra identity.
 
     When running from Python, Windows can otherwise group the window under the
     Python/Qt host and display the generic Python icon.
@@ -168,14 +168,14 @@ def _set_windows_app_identity():
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "PyScribe.PyScribe.1"
+            "Kvelyra.Kvelyra.1"
         )
     except Exception:
         pass
 
 
 def _load_design_qss(base_path: Path) -> str:
-    """Load the single source of truth for the CodeLane visual system."""
+    """Load the single source of truth for the Kvelyra visual system."""
     qss_path = base_path / "design" / "theme.qss"
     try:
         qss = qss_path.read_text(encoding="utf-8")
@@ -272,7 +272,7 @@ def _load_design_qss(base_path: Path) -> str:
         qss = qss.replace("@mono_font@", resolve_mono_font())
         return qss
     except OSError:
-        logger.exception("CodeLane operation failed")
+        logger.exception("Kvelyra operation failed")
         return ""
 
 
@@ -293,6 +293,7 @@ def user_appearance_qss(settings: dict, ui_font_size: int) -> str:
     ui_family = resolve_ui_font()
     editor_font = settings.get("editor_font", DEFAULT_EDITOR_FONT)
     editor_font_size = int(settings.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE) or DEFAULT_EDITOR_FONT_SIZE)
+    terminal_font_size = int(settings.get("terminal_font_size", 12) or 12)
     tab_height = int(settings.get('tab_height', 35) or 35)
     chip_px = max(12, ui_font_size)
     return f"""QWidget {{ font-family: '{ui_family}'; font-size: {ui_font_size}px; color: {text_primary}; }}
@@ -311,7 +312,7 @@ QPlainTextEdit, QTextEdit#codeEditor {{
     font-family: '{editor_font}';
     font-size: {editor_font_size}pt;
 }}
-QTextEdit#terminalScreen {{ font-family: '{ui_family}'; font-size: {ui_font_size}pt; }}
+QTextEdit#terminalScreen {{ font-family: '{ui_family}'; font-size: {terminal_font_size}pt; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {input_background}; color: {text_primary}; }}
 QTabWidget#editorGroupPrimary QTabBar::tab, QTabWidget#editorGroupSecondary QTabBar::tab {{
     min-height: {tab_height}px;
@@ -362,7 +363,7 @@ def setup_application_style(app: QApplication, base_path: Path):
     app.setStyleSheet(_load_design_qss(base_path))
     # Prefer the official mark (two slashes) for the window/taskbar icon.
     icon_candidates = [
-        base_path / "src" / "PyScribe.ico",
+        base_path / "src" / "Kvelyra.ico",
         base_path / "src" / "icon_app_256.png",
         base_path / "src" / "icon_app.png",
     ]
@@ -372,7 +373,7 @@ def setup_application_style(app: QApplication, base_path: Path):
 
 
 def _set_windows_app_id(icon_path=None):
-    """Group CodeLane under its own taskbar button on Windows.
+    """Group Kvelyra under its own taskbar button on Windows.
 
     Without an explicit AppUserModelID, Windows attributes the window to
     ``python.exe``/the launcher and shows *their* icon in the taskbar, even
@@ -384,6 +385,6 @@ def _set_windows_app_id(icon_path=None):
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "PyScribe.Workbench.1")
+            "Kvelyra.Workbench.1")
     except Exception:
         get_logger("styling").debug("AppUserModelID not set", exc_info=True)

@@ -106,7 +106,20 @@ class CodeRunner:
             window.status_bar.showMessage(f"Файл открыт системным приложением: {path.name}")
             return
 
+        if debug and suffix not in _PYTHON_SUFFIXES and suffix not in {".js", ".mjs", ".cjs"}:
+            window.status_bar.showMessage(
+                f"Для {suffix} нет встроенного отладчика. Запустите файл обычным способом или настройте команду профиля.",
+                8000,
+            )
+            return
+
         toolchains = get_settings_manager().get_setting("toolchains", {}) or {}
+        if debug and suffix in _PYTHON_SUFFIXES:
+            try:
+                window.start_python_debugger(str(path), str(cwd), toolchains, args)
+            except RuntimeError as exc:
+                CustomDialog(str(exc)).exec()
+            return
         try:
             command = self._build_target_command(path, (args or "").strip(), debug, toolchains)
         except RuntimeError as exc:

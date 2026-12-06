@@ -55,7 +55,7 @@ def check_mcp_servers(servers, report):
     return lines
 
 class SettingsWidget(QtWidgets.QWidget):
-    """Full CodeLane workbench settings editor.
+    """Full Kvelyra workbench settings editor.
 
     Settings are saved and applied from the footer.
     """
@@ -117,7 +117,7 @@ class SettingsWidget(QtWidgets.QWidget):
             )),
             ("Инструменты", (
                 ("ИИ-агент", "Подключение модели, ответы и разрешения.", self._ai_page),
-                ("Расширения", "Дополнительные инструменты CodeLane.", self._extensions_page),
+                ("Расширения", "Дополнительные инструменты Kvelyra.", self._extensions_page),
             )),
             ("Приложение", (
                 ("Система",
@@ -203,6 +203,9 @@ class SettingsWidget(QtWidgets.QWidget):
             self._pages.setCurrentIndex(index)
             self._navigation.setCurrentItem(self._nav_items[index])
             self._compact_navigation.setCurrentIndex(index)
+        if self.isVisible():
+            from widgets.animations import fade_in, DURATION
+            fade_in(self._pages.currentWidget(), duration=DURATION["fast"])
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -290,6 +293,13 @@ class SettingsWidget(QtWidgets.QWidget):
         # Accessibility: scales the entire workbench (icons, rows, menus, text),
         # not just the font — useful for users with low vision.
         l.addRow('Масштаб интерфейса', self._scale_row())
+        speed = QtWidgets.QComboBox()
+        for value, label in (("fast", "Быстро"), ("medium", "Средне"), ("slow", "Медленно")):
+            speed.addItem(label, value)
+        speed.setCurrentIndex(max(0, speed.findData(str(self._value("animation_speed")))))
+        speed.setToolTip("Скорость переходов панелей, вкладок и других виджетов")
+        self.controls["animation_speed"] = speed
+        l.addRow("Скорость анимаций", speed)
         self._section(l, "Шрифт")
         # Installed families only: a name the system does not have would
         # silently fall back to the Qt default and look like a broken setting.
@@ -369,11 +379,11 @@ class SettingsWidget(QtWidgets.QWidget):
             families.insert(0, current)
         font_combo = QtWidgets.QComboBox()
         for name in families:
-            label = f"{name}  ·  как в VS Code" if name == "Segoe UI" else name
+            label = f"{name}" if name == "Segoe UI" else name
             font_combo.addItem(label, name)
         font_combo.setCurrentIndex(max(0, font_combo.findData(current)))
         font_combo.setToolTip(
-            'Шрифты, установленные в системе. Segoe UI — обычный шрифт, как в VS Code.')
+            'Шрифты, установленные в системе. Segoe UI')
         self.controls['editor_font'] = font_combo
         font_combo.currentTextChanged.connect(self._live_apply)
         l.addRow('Шрифт редактора', font_combo)
@@ -388,12 +398,13 @@ class SettingsWidget(QtWidgets.QWidget):
 
     def _terminal_page(self):
         page, l = self._page()
+        l.addRow('Размер шрифта терминала', self._spin('terminal_font_size', 8, 32))
         l.addRow('Высота панели терминала', self._spin('terminal_panel_height', 120, 800))
         return page
 
     def _toolchains_page(self):
         page, l = self._page()
-        hint = QtWidgets.QLabel('Пустое поле означает автоматический поиск программы в PATH.')
+        hint = QtWidgets.QLabel('')
         hint.setWordWrap(True)
         hint.setObjectName('settingsHint')
         l.addRow(hint)
@@ -545,7 +556,7 @@ class SettingsWidget(QtWidgets.QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        title = QtWidgets.QLabel('Обновления CodeLane')
+        title = QtWidgets.QLabel('Обновления Kvelyra')
         title.setObjectName('settingsSectionTitle')
         layout.addWidget(title)
         version = QtWidgets.QLabel(
@@ -559,9 +570,9 @@ class SettingsWidget(QtWidgets.QWidget):
             lambda: self.main_window.action_check_updates() if self.main_window else None)
         layout.addWidget(check_now, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         updates_hint = QtWidgets.QLabel(
-            'Обновления берутся из GitHub-релизов stand4r/PyScribe. '
+            'Обновления берутся из GitHub-релизов stand4r/CodeLane. '
             'Для установленной версии скачивается установщик, для запуска из '
-            'исходников — git pull, после чего CodeLane перезапускается.')
+            'исходников — git pull, после чего Kvelyra перезапускается.')
         updates_hint.setWordWrap(True)
         updates_hint.setObjectName('settingsHint')
         layout.addWidget(updates_hint)
@@ -622,7 +633,7 @@ class SettingsWidget(QtWidgets.QWidget):
         layout.setSpacing(8)
 
         intro = QtWidgets.QLabel(
-            'ИИ-агент CodeLane работает через API чат-моделей. Поддерживаются '
+            'ИИ-агент Kvelyra работает через API чат-моделей. Поддерживаются '
             'DeepSeek, OpenAI, OpenRouter, Tokenator (один ключ на каталог моделей, '
             'из России без VPN), Grok API (Grok 4.7, текст и фото), Cursor API '
             '(Composer 2.5, текст и до пяти фото) и свой OpenAI-совместимый сервер.'
@@ -715,7 +726,7 @@ class SettingsWidget(QtWidgets.QWidget):
         form.addRow('Сертификат CA', ca_row)
 
         ca_hint = QtWidgets.QLabel(
-            'CodeLane доверяет системному хранилищу и полному набору корневых '
+            'Kvelyra доверяет системному хранилищу и полному набору корневых '
             'сертификатов Mozilla (certifi). Если сеть перехватывает HTTPS, укажите '
             'корневой сертификат прокси или антивируса в этом поле.')
         ca_hint.setWordWrap(True)
@@ -831,7 +842,7 @@ class SettingsWidget(QtWidgets.QWidget):
         idx = reasoning.findData(str(self._value('ai_reasoning_effort') or 'auto'))
         reasoning.setCurrentIndex(max(0, idx))
         reasoning.setToolTip('Сколько «думать» перед ответом. Для моделей, которые не '
-                             'поддерживают параметр, CodeLane один раз повторит запрос без него.')
+                             'поддерживают параметр, Kvelyra один раз повторит запрос без него.')
         self.controls['ai_reasoning_effort'] = reasoning
         form.addRow('Уровень размышлений', reasoning)
 
@@ -1050,22 +1061,22 @@ class SettingsWidget(QtWidgets.QWidget):
         access.setCurrentIndex(access.findData(normalize_access_mode(self._value('ai_access_mode'))))
         access.setToolTip(
             'Только чтение: просмотр и поиск в проекте. Только запись: создание файлов проекта с подтверждением. '
-            + ('Полный доступ: файлы всего компьютера, CMD, PowerShell и приложения без подтверждений CodeLane. '
+            + ('Полный доступ: файлы всего компьютера, CMD, PowerShell и приложения без подтверждений Kvelyra. '
                'Повышение прав всё ещё требует согласия Windows UAC. Применяется со следующего запроса.'
                if os.name == 'nt' else
-               'Полный доступ: файлы всего компьютера, bash и приложения без подтверждений CodeLane. '
+               'Полный доступ: файлы всего компьютера, bash и приложения без подтверждений Kvelyra. '
                'Применяется со следующего запроса.'))
         self.controls['ai_access_mode'] = access
         tools_layout.addWidget(QtWidgets.QLabel('Разрешения агента'))
         tools_layout.addWidget(access)
         allow_edits = QtWidgets.QCheckBox('Разрешить агенту изменять файлы')
         allow_edits.setChecked(bool(self._value('ai_allow_file_edits')))
-        allow_edits.setToolTip('В полном режиме доступны файлы всего компьютера без отдельных подтверждений CodeLane')
+        allow_edits.setToolTip('В полном режиме доступны файлы всего компьютера без отдельных подтверждений Kvelyra')
         self.controls['ai_allow_file_edits'] = allow_edits
         tools_layout.addWidget(allow_edits)
         allow_cmds = QtWidgets.QCheckBox('Разрешить команды в терминале и запуск приложений')
         allow_cmds.setChecked(bool(self._value('ai_allow_commands')))
-        allow_cmds.setToolTip('В полном режиме команды CMD и PowerShell выполняются без отдельных подтверждений CodeLane')
+        allow_cmds.setToolTip('В полном режиме команды CMD и PowerShell выполняются без отдельных подтверждений Kvelyra')
         self.controls['ai_allow_commands'] = allow_cmds
         tools_layout.addWidget(allow_cmds)
         layout.addWidget(tools_box)

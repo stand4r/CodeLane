@@ -1,4 +1,4 @@
-"""Copy a CodeLane checkout into an install prefix and write the Linux entry."""
+"""Copy a Kvelyra checkout into an install prefix and write the Linux entry."""
 from __future__ import annotations
 
 import argparse
@@ -60,14 +60,14 @@ def desktop_file(executable: str) -> str:
         "[Desktop Entry]\n"
         "Version=1.0\n"
         "Type=Application\n"
-        "Name=CodeLane\n"
+        "Name=Kvelyra\n"
         "GenericName=Редактор кода\n"
-        "Comment=Открыть файл или папку в CodeLane\n"
+        "Comment=Открыть файл или папку в Kvelyra\n"
         f"Exec={executable} %F\n"
-        "Icon=codelane\n"
+        "Icon=kvelyra\n"
         "Terminal=false\n"
         "Categories=Development;IDE;TextEditor;\n"
-        "StartupWMClass=CodeLane\n"
+        "StartupWMClass=Kvelyra\n"
         "MimeType=inode/directory;text/plain;text/x-python;text/x-script.python;"
         "application/json;application/xml;text/markdown;text/html;"
         "application/javascript;text/x-shellscript;\n"
@@ -76,7 +76,7 @@ def desktop_file(executable: str) -> str:
 
 def install_entry(executable: str, applications: Path, icons: Path, icon_source: Path) -> None:
     applications.mkdir(parents=True, exist_ok=True)
-    (applications / "codelane.desktop").write_text(
+    (applications / "kvelyra.desktop").write_text(
         desktop_file(executable), encoding="utf-8", newline="\n")
     for size, filename in ICON_SIZES.items():
         source = icon_source / filename
@@ -84,11 +84,11 @@ def install_entry(executable: str, applications: Path, icons: Path, icon_source:
             continue
         dest = icons / f"{size}x{size}" / "apps"
         dest.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, dest / "codelane.png")
+        shutil.copyfile(source, dest / "kvelyra.png")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Подготовить файлы CodeLane для Linux.")
+    parser = argparse.ArgumentParser(description="Подготовить файлы Kvelyra для Linux.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     stage_cmd = sub.add_parser("stage")
     stage_cmd.add_argument("source")

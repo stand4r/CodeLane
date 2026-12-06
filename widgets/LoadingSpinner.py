@@ -21,7 +21,6 @@ class LoadingSpinner(QtWidgets.QWidget):
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(speed_ms)
         self._timer.timeout.connect(self._rotate)
-        self._timer.start()
 
     def set_color(self, color):
         self.color = QtGui.QColor(color)
@@ -154,7 +153,7 @@ class LoadingOverlay(QtWidgets.QWidget):
         self.spinner = LoadingSpinner(self.card, radius=16, stroke_width=3.5, color="#58A6FF")
         card_layout.addWidget(self.spinner, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
 
-        self.title_label = QtWidgets.QLabel("Загрузка...")
+        self.title_label = QtWidgets.QLabel("Загрузка…")
         self.title_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         self.title_label.setStyleSheet("font-size: 13px; font-weight: bold; color: #FFFFFF; background: transparent;")
         card_layout.addWidget(self.title_label)
@@ -186,6 +185,10 @@ class LoadingOverlay(QtWidgets.QWidget):
         card_layout.addWidget(self.progress_bar, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
 
         layout.addWidget(self.card)
+        self._show_timer = QtCore.QTimer(self)
+        self._show_timer.setSingleShot(True)
+        self._show_timer.timeout.connect(self._show_pending)
+        self._pending = False
 
     def eventFilter(self, watched, event):
         if watched == self.parent() and event.type() in (QtCore.QEvent.Type.Resize, QtCore.QEvent.Type.Move):
@@ -197,7 +200,7 @@ class LoadingOverlay(QtWidgets.QWidget):
         # Semi-transparent dark glassmorphism backdrop
         painter.fillRect(self.rect(), QtGui.QColor(18, 22, 28, 215))
 
-    def start(self, title="Загрузка...", status="", show_progress=False):
+    def start(self, title="Загрузка…", status="", show_progress=False, delay_ms=150):
         if self.parent():
             self.setGeometry(self.parent().rect())
         self.title_label.setText(title)
@@ -206,9 +209,14 @@ class LoadingOverlay(QtWidgets.QWidget):
         self.progress_bar.setVisible(show_progress)
         if show_progress:
             self.progress_bar.setValue(0)
-        self.spinner.start()
-        self.show()
-        self.raise_()
+        self._pending = True
+        self._show_timer.start(max(0, int(delay_ms)))
+
+    def _show_pending(self):
+        if self._pending:
+            self.spinner.start()
+            self.show()
+            self.raise_()
 
     def update_progress(self, current: int, total: int, status=""):
         if total > 0:
@@ -220,5 +228,7 @@ class LoadingOverlay(QtWidgets.QWidget):
             self.status_label.show()
 
     def stop(self):
+        self._pending = False
+        self._show_timer.stop()
         self.spinner.stop()
         self.hide()

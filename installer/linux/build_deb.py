@@ -1,4 +1,4 @@
-"""Build a Debian package that installs CodeLane and creates its virtualenv.
+"""Build a Debian package that installs Kvelyra and creates its virtualenv.
 
 Run this on the machine that has the source tree. The resulting ``.deb`` is
 installed on Linux with ``sudo dpkg -i``; its postinst script creates the
@@ -49,24 +49,26 @@ def _ar_member(name: str, payload: bytes) -> bytes:
 
 def _control(version: str) -> str:
     return (
-        "Package: codelane\n"
+        "Package: kvelyra\n"
         f"Version: {version}\n"
         "Section: devel\n"
         "Priority: optional\n"
         "Architecture: all\n"
         "Depends: python3 (>= 3.11), python3-venv, python3-pip\n"
+        "Conflicts: codelane\n"
+        "Replaces: codelane\n"
         "Recommends: git, fonts-liberation, fonts-dejavu-core\n"
-        "Maintainer: CodeLane <codelane@localhost>\n"
-        "Description: CodeLane — среда разработки для Linux\n"
+        "Maintainer: Kvelyra <kvelyra@localhost>\n"
+        "Description: Kvelyra — среда разработки для Linux\n"
         " Тёмный редактор на Python и PyQt6: терминал, Git и ИИ-агент.\n"
-        " Пакет ставит исходники в /opt/codelane и создаёт окружение при установке.\n"
+        " Пакет ставит исходники в /opt/kvelyra и создаёт окружение при установке.\n"
     )
 
 
 def _postinst() -> str:
     return """#!/bin/sh
 set -eu
-APP=/opt/codelane
+APP=/opt/kvelyra
 python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install --disable-pip-version-check -r "$APP/requirements.txt"
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -81,7 +83,7 @@ fi
 def _prerm() -> str:
     return """#!/bin/sh
 set -eu
-rm -rf /opt/codelane/.venv
+rm -rf /opt/kvelyra/.venv
 """
 
 
@@ -96,31 +98,31 @@ fi
 
 def _launcher() -> str:
     return """#!/bin/sh
-exec /opt/codelane/.venv/bin/python /opt/codelane/main.py "$@"
+exec /opt/kvelyra/.venv/bin/python /opt/kvelyra/main.py "$@"
 """
 
 
 def build_deb(source: Path | None = None, output: Path | None = None) -> Path:
-    """Stage the tree and write ``codelane_<version>_all.deb``."""
+    """Stage the tree and write ``kvelyra_<version>_all.deb``."""
     root = (source or app_root()).resolve()
     version = current_version()
-    destination = output or (root / "installer_output" / f"codelane_{version}_all.deb")
+    destination = output or (root / "installer_output" / f"kvelyra_{version}_all.deb")
     stage_root = destination.parent / f".codelane-stage-{version}"
     if stage_root.exists():
         import shutil
         shutil.rmtree(stage_root)
     try:
-        stage(root, stage_root / "opt" / "codelane")
+        stage(root, stage_root / "opt" / "kvelyra")
         members: dict[str, tuple[bytes, int]] = {}
-        opt = stage_root / "opt" / "codelane"
+        opt = stage_root / "opt" / "kvelyra"
         for path in opt.rglob("*"):
             if not path.is_file():
                 continue
-            relative = Path("opt") / "codelane" / path.relative_to(opt)
+            relative = Path("opt") / "kvelyra" / path.relative_to(opt)
             members[relative.as_posix()] = (path.read_bytes(), 0o644)
-        members["usr/bin/codelane"] = (_launcher().encode("utf-8"), 0o755)
-        members["usr/share/applications/codelane.desktop"] = (
-            desktop_file("/usr/bin/codelane").encode("utf-8"), 0o644)
+        members["usr/bin/kvelyra"] = (_launcher().encode("utf-8"), 0o755)
+        members["usr/share/applications/kvelyra.desktop"] = (
+            desktop_file("/usr/bin/kvelyra").encode("utf-8"), 0o644)
         icon_root = root / "src"
         for size, filename in (
             (16, "icon_app_16.png"), (32, "icon_app_32.png"), (64, "icon_app_64.png"),
@@ -128,7 +130,7 @@ def build_deb(source: Path | None = None, output: Path | None = None) -> Path:
         ):
             icon = icon_root / filename
             if icon.is_file():
-                members[f"usr/share/icons/hicolor/{size}x{size}/apps/codelane.png"] = (
+                members[f"usr/share/icons/hicolor/{size}x{size}/apps/kvelyra.png"] = (
                     icon.read_bytes(), 0o644)
         control = {
             "./control": (_control(version).encode("utf-8"), 0o644),

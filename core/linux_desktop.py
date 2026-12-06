@@ -24,9 +24,9 @@ __all__ = [
     "unregister",
 ]
 
-APP_ID = "codelane"
-DESKTOP_NAME = "codelane.desktop"
-SCRIPT_NAME = "Открыть в CodeLane"
+APP_ID = "kvelyra"
+DESKTOP_NAME = "kvelyra.desktop"
+SCRIPT_NAME = "Открыть в Kvelyra"
 ICON_SIZES = {
     16: "icon_app_16.png",
     32: "icon_app_32.png",
@@ -54,14 +54,14 @@ def desktop_entry(command: str | None = None) -> str:
         "[Desktop Entry]\n"
         "Version=1.0\n"
         "Type=Application\n"
-        "Name=CodeLane\n"
+        "Name=Kvelyra\n"
         "GenericName=Редактор кода\n"
-        "Comment=Открыть файл или папку в CodeLane\n"
+        "Comment=Открыть файл или папку в Kvelyra\n"
         f"Exec={exec_line} %F\n"
-        "Icon=codelane\n"
+        "Icon=kvelyra\n"
         "Terminal=false\n"
         "Categories=Development;IDE;TextEditor;\n"
-        "StartupWMClass=CodeLane\n"
+        "StartupWMClass=Kvelyra\n"
         "MimeType=inode/directory;text/plain;text/x-python;text/x-script.python;"
         "application/json;application/xml;text/markdown;text/x-csrc;text/x-c++src;"
         "text/html;application/javascript;text/x-shellscript;\n"
@@ -74,12 +74,12 @@ def kde_service(command: str | None = None) -> str:
         "[Desktop Entry]\n"
         "Type=Service\n"
         "MimeType=all/allfiles;inode/directory;\n"
-        "Actions=openInCodeLane;\n"
+        "Actions=openInKvelyra;\n"
         "X-KDE-Priority=TopLevel\n"
         "\n"
-        "[Desktop Action openInCodeLane]\n"
-        "Name=Открыть в CodeLane\n"
-        "Icon=codelane\n"
+        "[Desktop Action openInKvelyra]\n"
+        "Name=Открыть в Kvelyra\n"
+        "Icon=kvelyra\n"
         f"Exec={exec_line} %F\n"
     )
 
@@ -173,6 +173,7 @@ def _refresh_caches(root: Path) -> None:
     )
     for command in commands:
         try:
-            subprocess.run(command, timeout=10, capture_output=True, check=False)
+            from core.subprocess_utils import run_hidden
+            run_hidden(command, timeout=10, capture_output=True, check=False)
         except (OSError, subprocess.SubprocessError):
             continue

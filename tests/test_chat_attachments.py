@@ -105,14 +105,81 @@ def test_documents_and_photo_reach_the_provider_payload(tmp_path, monkeypatch, a
     optimized.close()
 
 
-def test_image_only_pdf_is_sent_as_page_images(tmp_path):
+def test_pdf_pages_are_sent_as_one_offline_4k_image(tmp_path):
     pdf = tmp_path / "scan.pdf"
     with pymupdf.open() as doc:
-        doc.new_page(width=72, height=72)
+        for _ in range(5):
+            doc.new_page(width=72, height=72)
         doc.save(pdf)
     content = build_attachment_content("Read", [pdf])
-    assert content[1]["text"].startswith("scan.pdf, страница 1")
+    assert len(content) == 3
+    assert "страницы 1, 2, 3 из 5" in content[1]["text"]
+    assert "offset=4" in content[1]["text"]
     assert content[2]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    image = QtGui.QImage.fromData(base64.b64decode(content[2]["image_url"]["url"].split(",", 1)[1]))
+    assert (image.width(), image.height()) == (3840, 2160)
+
+
+def test_agent_can_request_next_pdf_group_and_word_pages(tmp_path, monkeypatch):
+    from services.agent_tools import LocalToolbox
+    from services import document_montage
+
+    pdf = tmp_path / "long.pdf"
+    with pymupdf.open() as doc:
+        for number in range(5):
+            doc.new_page().insert_text((30, 30), f"Page {number + 1}")
+        doc.save(pdf)
+    box = LocalToolbox(str(tmp_path), access_mode="read_only")
+    first = box.view_document_pages("long.pdf")
+    assert first["media_type"] == "image/jpeg"
+    assert json.loads(first["description"])["next_offset"] == 4
+    later = box.view_document_pages("long.pdf", offset=4)
+    assert json.loads(later["description"])["pages"] == [4, 5]
+
+    monkeypatch.setattr(document_montage.shutil, "which", lambda _: None)
+    word = tmp_path / "local.docx"
+    doc = Document()
+    doc.add_paragraph("Offline Word page")
+    doc.save(word)
+    result = box.view_document_pages("local.docx")
+    assert json.loads(result["description"])["pages"] == [1]
+    assert QtGui.QImage.fromData(base64.b64decode(result["__image__"])).width() == 3840
+
+
+def test_montage_keeps_page_order_left_to_right(tmp_path):
+    from services.document_montage import render_document_pages
+
+    pdf = tmp_path / "colors.pdf"
+    with pymupdf.open() as doc:
+        for color in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            page = doc.new_page(width=100, height=100)
+            page.draw_rect(page.rect, color=color, fill=color)
+        doc.save(pdf)
+    result = render_document_pages(pdf)
+    image = QtGui.QImage.fromData(result["jpeg"])
+    centers = [image.pixelColor(x, 1000) for x in (650, 1900, 3170)]
+    assert centers[0].red() > 200 and centers[0].green() < 50
+    assert centers[1].green() > 200 and centers[1].blue() < 50
+    assert centers[2].blue() > 200 and centers[2].red() < 50
+
+
+def test_word_montage_preserves_embedded_images(tmp_path, monkeypatch):
+    from services import document_montage
+
+    monkeypatch.setattr(document_montage.shutil, "which", lambda _: None)
+    picture = tmp_path / "red.png"
+    source = QtGui.QImage(80, 80, QtGui.QImage.Format.Format_RGB32)
+    source.fill(QtGui.QColor("red"))
+    assert source.save(str(picture))
+    word = tmp_path / "illustrated.docx"
+    doc = Document()
+    doc.add_paragraph("Illustration")
+    doc.add_picture(str(picture))
+    doc.save(word)
+    result = document_montage.render_document_pages(word)
+    image = QtGui.QImage.fromData(result["jpeg"])
+    assert any((pixel := image.pixelColor(x, y)).red() > 180 and pixel.green() < 80
+               for y in range(100, 1200, 40) for x in range(100, 1900, 40))
 
 
 def test_large_document_is_locally_retrievable_without_repeating_it_in_prompt(tmp_path):

@@ -103,6 +103,13 @@ class ConsoleWidget(QtWidgets.QWidget):
         self._problem_badge.setObjectName("consoleBadge")
         self._problem_badge.setVisible(False)
         corner_layout.addWidget(self._problem_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        from widgets.LoadingSpinner import MiniSpinner
+        self._terminal_spinner = MiniSpinner(corner)
+        self._terminal_spinner.hide()
+        corner_layout.addWidget(self._terminal_spinner, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self._terminal_spinner_delay = QtCore.QTimer(self)
+        self._terminal_spinner_delay.setSingleShot(True)
+        self._terminal_spinner_delay.timeout.connect(self._terminal_spinner.start)
 
         self.tab_widget.setCornerWidget(corner, QtCore.Qt.Corner.TopRightCorner)
 
@@ -147,6 +154,11 @@ class ConsoleWidget(QtWidgets.QWidget):
     # Panel animations
     def _set_terminal_busy(self, busy: bool):
         """Animated '● process running' indicator on the Терминал tab."""
+        if busy:
+            self._terminal_spinner_delay.start(150)
+        else:
+            self._terminal_spinner_delay.stop()
+            self._terminal_spinner.stop()
         index = self.tab_widget.indexOf(self.terminal_widget)
         if index < 0:
             return
@@ -310,7 +322,7 @@ class ConsoleWidget(QtWidgets.QWidget):
                 md_lines = [
                     f"# Отчёт о проблемах в коде проекта",
                     f"",
-                    f"> Сформировано в CodeLane IDE. Всего замечаний: **{len(items_data)}**.",
+                    f"> Сформировано в Kvelyra IDE. Всего замечаний: **{len(items_data)}**.",
                     f"",
                     f"| # | Тип и описание | Файл | Строка |",
                     f"| :--- | :--- | :--- | :--- |",

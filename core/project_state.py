@@ -1,4 +1,4 @@
-"""Project-local CodeLane configuration and legacy state migration."""
+"""Project-local Kvelyra configuration and legacy state migration."""
 
 import json
 from pathlib import Path

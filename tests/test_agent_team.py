@@ -210,6 +210,34 @@ def test_team_tab_displays_worker_updates(monkeypatch, tmp_path, qtbot):
     assert not tab._pending
 
 
+def test_team_attachment_keeps_current_file_context(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from PyQt6 import QtWidgets
+    from widgets.AgentTeamTab import AgentTeamTab
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr("widgets.AgentPlanner.AgentPlanner.cache_dir", staticmethod(lambda: tmp_path))
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    captured = []
+    monkeypatch.setattr("widgets.AgentTeamTab.run_async", lambda job, **kwargs: captured.append(job))
+    panel = QtWidgets.QWidget()
+    panel.input = QtWidgets.QPlainTextEdit(panel)
+    panel._project_root = lambda: str(tmp_path)
+    panel._service = lambda: SimpleNamespace(configuration_problem=lambda: None)
+    panel._build_local_tools = lambda *_args, **_kwargs: SimpleNamespace(
+        definitions=lambda: [{"function": {"name": "read_file"}}])
+    panel._team_file_context = lambda: {"initial_context": "Current file: viewer.py"}
+    panel._record_team_message = lambda *_args: None
+    panel._append_notice = lambda *_args: None
+    group = QtWidgets.QTabWidget()
+    tab = AgentTeamTab(panel, group)
+    group.addTab(tab, "Agent")
+
+    assert tab.submit("Fix screenshot", attachment_paths=(tmp_path / "screen.png",))
+    assert captured[0].keywords["attachment_paths"] == (tmp_path / "screen.png",)
+    assert captured[0].keywords["initial_context"] == "Current file: viewer.py"
+
+
 def test_chat_header_menu_opens_team_archives(monkeypatch, tmp_path):
     global _MENU_TEST_APP
     from pathlib import Path
@@ -288,7 +316,8 @@ def test_team_finish_accounts_usage_in_chat_session(monkeypatch):
     cancel.set()
     tab._cancel = cancel
     tab._finish(TeamResult(answer="Отчёт", usage={"total_tokens": 7}))
-    assert calls == [("usage", {"total_tokens": 7}), ("save",)]
+    assert calls == [("usage", {"total_tokens": 7}), ("message", "assistant")]
+    assert "Запрос остановлен" in tab._last_result
 
     calls.clear()
     tab._cancel = Event()
@@ -749,7 +778,7 @@ def test_reports_missing_test_runner_as_a_failed_attempt():
     from services.task_evidence import TaskEvidence
 
     evidence = TaskEvidence("Сделай 3 лабу")
-    evidence.observe("run_project_tests", {}, "Ошибка MCP CodeLane: Конфигурация тестов проекта не обнаружена.")
+    evidence.observe("run_project_tests", {}, "Ошибка MCP Kvelyra: Конфигурация тестов проекта не обнаружена.")
     assert "запуск не выполнен" in evidence.report()
     assert evidence.unconfirmed_test_claim("Запустил тесты.")
     assert evidence.blocking_reason("Готово", ())

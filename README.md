@@ -1,23 +1,23 @@
-# CodeLane
+# Kvelyra
 
-**CodeLane** — десктопная IDE для Windows и Linux на **Python 3.15** и **PyQt6**: тёмный workbench в духе VS Code, встроенный терминал, Git, ИИ-агент и анализ проекта — в одном окне.
+**Kvelyra** — десктопная IDE для Windows и Linux на **Python 3.15** и **PyQt6**: тёмный workbench в духе VS Code, встроенный терминал, Git, ИИ-агент и анализ проекта — в одном окне.
 
-Текущая версия: **1.3.31**
+Текущая версия: **1.3.34**
 
 Подробные сценарии и все горячие клавиши — в [USER_GUIDE.md](USER_GUIDE.md).
 
 ---
 
-## Зачем CodeLane
+## Зачем Kvelyra_
 
 | Направление | Что даёт |
 | --- | --- |
-| Редактор | Подсветка 20+ языков, split, поиск, символы по проекту, автосохранение |
-| Запуск | Автопоиск toolchain, `F5`, профили в `.codelane/run.json`, pytest в панели |
+| Редактор | Подсветка 20+ языков, split, поиск, символы по проекту, автосохранение; безопасное переименование в текущем Python-файле |
+| Запуск | Автопоиск toolchain, `F5`, профили в `.codelane/run.json`, pytest в панели; интерактивная отладка Python-файла |
 | Проект | Explorer, шаблоны файлов, задачи в `.codelane/tasks.json`, анализ графа |
 | Git | Ветки, индекс, коммиты, GitHub с токеном |
 | ИИ | Чат-агент с инструментами, журнал правок и откат по сессии |
-| Документы | Markdown, PDF, Hex, таблицы, офисные форматы |
+| Документы | Markdown и Hex; PDF, таблицы и офисные форматы после установки дополнительных зависимостей |
 
 ---
 
@@ -32,17 +32,19 @@
 **Нужно:** 64-bit Windows, **Python 3.15.2** (для сборки и разработки).
 
 ```powershell
-git clone https://github.com/stand4r/CodeLane.git
-cd CodeLane
+git clone https://github.com/stand4r/CodeLane.git Kvelyra
+cd Kvelyra
 py -3.15-64 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-Тихий запуск без консоли: `CodeLane.vbs`.
+`requirements.txt` содержит базовые зависимости. Для PDF, Office, баз данных и расширенного анализа установите `requirements-optional.txt`; для разработки и полного набора тестов — `requirements-dev.txt`.
 
-При открытии папки проекта CodeLane создаёт каталог `.codelane` (сессии, задачи, чаты, шаблоны, профили запуска).
+Тихий запуск без консоли: `Kvelyra.vbs`.
+
+При открытии папки проекта Kvelyra создаёт каталог `.codelane` (сессии, задачи, чаты, шаблоны, профили запуска).
 
 ---
 
@@ -56,7 +58,12 @@ python main.py
 | `Ctrl+\` | Разделить редактор |
 | `Ctrl+`` ` | Терминал |
 | `Ctrl+S` / `Ctrl+Shift+S` | Сохранить / сохранить как |
-| `F5` / `Shift+F5` | Запуск / отладка по профилю |
+| `F5` / `Shift+F5` | Запуск / команда отладки по профилю |
+| `F9` | Добавить или убрать точку останова в Python-файле |
+
+Отладка Python-файла с кнопками продолжения, шагов и остановки доступна в контекстном меню редактора и в панели «Отладка Python». Профили `.codelane/run.json` выполняют указанную в них команду отладки в терминале.
+
+Состояние языкового сервера и доступные виды навигации показаны в пункте контекстного меню редактора «Возможности языка и LSP…». Серверы LSP устанавливаются отдельно; без них доступен синтаксический или текстовый поиск.
 
 Полный список — в [USER_GUIDE.md](USER_GUIDE.md) и диалоге «Горячие клавиши».
 
@@ -68,7 +75,7 @@ python main.py
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Для UI-тестов нужны `pytest-qt` и offscreen-платформа (настроено в `tests/conftest.py`).
+Перед полным прогоном установите `requirements-dev.txt`. Для UI-тестов нужны `pytest-qt` и offscreen-платформа (настроено в `tests/conftest.py`).
 
 ---
 
@@ -80,7 +87,7 @@ python main.py
 build_exe.bat
 ```
 
-Результат: `dist\CodeLane\CodeLane.exe`.
+Результат: `dist\Kvelyra\Kvelyra.exe`.
 
 Установщик (Inno Setup 6):
 
@@ -88,39 +95,41 @@ build_exe.bat
 installer\build_installer.bat
 ```
 
-Артефакт: `installer_output\CodeLane-Setup-v<версия>.exe` (версия из файла `VERSION`).
+Артефакт: `installer_output\Kvelyra-Setup-v<версия>.exe` (версия из файла `VERSION`).
+
+Перед установкой Kvelyra установщик находит зарегистрированные копии PyScribe и CodeLane, запускает их деинсталляторы и удаляет старые пункты проводника. Пользовательские настройки и данные проектов сохраняются.
 
 ---
 
 ## Linux
 
-Та же кодовая база, с отдельной установкой под Linux: настройки в `~/.config/CodeLane`, меню приложений, пункт «Открыть в CodeLane» для Nautilus и KDE, оболочка агента — bash.
+Та же кодовая база, с отдельной установкой под Linux: настройки в `~/.config/Kvelyra`, меню приложений, пункт «Открыть в Kvelyra» для Nautilus и KDE, оболочка агента — bash.
 
 На Linux, из каталога исходников:
 
 ```bash
 chmod +x installer/linux/install.sh installer/linux/uninstall.sh
 ./installer/linux/install.sh
-codelane
+kvelyra
 ```
 
-Системная установка: `sudo ./installer/linux/install.sh --system` (файлы в `/opt/codelane`, команда `/usr/bin/codelane`). Удаление: `./installer/linux/uninstall.sh` или `sudo ./installer/linux/uninstall.sh --system`.
+Системная установка: `sudo ./installer/linux/install.sh --system` (файлы в `/opt/kvelyra`, команда `/usr/bin/kvelyra`). Удаление: `./installer/linux/uninstall.sh` или `sudo ./installer/linux/uninstall.sh --system`.
 
 Пакет Debian собирается там, где лежат исходники, и ставится на Linux:
 
 ```bash
 python3 installer/linux/build_deb.py
-sudo dpkg -i installer_output/codelane_<версия>_all.deb
+sudo dpkg -i installer_output/kvelyra_<версия>_all.deb
 ```
 
-`postinst` создаёт виртуальное окружение в `/opt/codelane/.venv` и ставит зависимости из `requirements.txt`. Нужны `python3`, `python3-venv` и `python3-pip`. Пункт в файловом менеджере включается в настройках CodeLane, раздел «Система».
+`postinst` создаёт виртуальное окружение в `/opt/kvelyra/.venv` и ставит базовые зависимости из `requirements.txt`. Дополнительные возможности включаются установкой `requirements-optional.txt` в это окружение. Нужны `python3`, `python3-venv` и `python3-pip`. Пункт в файловом менеджере включается в настройках Kvelyra, раздел «Система».
 
 ---
 
 ## Структура репозитория
 
 ```text
-CodeLane/
+Kvelyra/
 ├── app/            # Окно, жизненный цикл, раннер, стили
 ├── widgets/        # Редактор, терминал, Git, агент, браузер…
 ├── services/       # ИИ, MCP, браузер, GitHub

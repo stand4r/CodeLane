@@ -36,7 +36,7 @@ def test_search_cancels_and_reports_invalid_patterns(tmp_path):
     with pytest.raises(ToolError, match="регулярное"):
         box.search_in_project("[", regex=True)
     with pytest.raises(ToolError, match="массивом"):
-        box.search_in_project(queries="abc")
+        box.search_in_project(queries={"bad": "shape"})
 
 
 def test_exact_path_cannot_leave_project(tmp_path):

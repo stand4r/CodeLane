@@ -1,4 +1,4 @@
-"""In-process coordination for a CodeLane agent team."""
+"""In-process coordination for a Kvelyra agent team."""
 
 from copy import copy
 from dataclasses import dataclass, field
@@ -453,7 +453,8 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
         unconfirmed_answer = ((evidence.change_requested and not evidence.revision)
                               or (evidence.terminal_requested and not evidence.terminal_launch)
                               or evidence.unconfirmed_test_claim(answer))
-        if answer.strip() and not error and not unconfirmed_answer and reason not in {"empty", "stalled"}:
+        if (answer.strip() and not error and not unconfirmed_answer
+                and reason != "empty" and answer.strip() != STALLED_NOTICE):
             lines.append(answer)
         for number, result in sorted(completed.items()):
             title = ROLES[result["role"]][0]

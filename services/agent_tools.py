@@ -79,7 +79,7 @@ def _launch_shell(shell: str, command: str):
 ACCESS_MODES = {
     "read_only": "Только чтение",
     "write_only": "Только запись (с подтверждением)",
-    "full": "Полный доступ к компьютеру (без подтверждений CodeLane)",
+    "full": "Полный доступ к компьютеру (без подтверждений Kvelyra)",
 }
 # Compact labels for the header chip; the full text stays in the menu/tooltip.
 ACCESS_SHORT = {
@@ -118,6 +118,10 @@ _CONFIRM_POLICY = {
     "edit_file": True,
     "computer_control": True,
     "process_monitor": False,
+    "installed_apps": False,
+    "default_apps": False,
+    "process_control": True,
+    "view_document_pages": False,
 }
 
 
@@ -156,23 +160,24 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
            "terminate": {"type": "boolean"}}, ["session_id"]),
     _tool("view_image", "Передать локальное изображение PNG, JPEG, GIF или WebP модели для визуальной проверки.",
           {"path": {"type": "string"}}, ["path"]),
-    _tool("workspace_state", "Получить актуальное состояние проводника, браузера и анализатора CodeLane. Вызывай повторно после действий пользователя и перед решениями.", {}, []),
+    _tool("workspace_state", "Получить актуальное состояние проводника, браузера и анализатора Kvelyra. Вызывай повторно после действий пользователя и перед решениями.", {}, []),
     _tool("browser_navigate", _BROWSER_HINT, {"url": {"type": "string"}}, ["url"]),
     _tool("analysis_refresh", "Запустить обновление встроенного анализатора проекта. Результат читать через workspace_state.", {}, []),
     _tool(
         "editor_state",
-        "Получить активный файл, позицию курсора, выделенный текст и список открытых вкладок CodeLane.",
+        "Получить активный файл, позицию курсора, выделенный текст и список открытых вкладок Kvelyra.",
         {}, [],
     ),
     _tool(
         "editor_cursor",
-        "Перейти к строке и столбцу активного редактора CodeLane. Нумерация с 1.",
+        "Перейти к строке и столбцу активного редактора Kvelyra. Нумерация с 1.",
         {"line": {"type": "integer"}, "column": {"type": "integer"}},
         ["line"],
     ),
     _tool(
         "read_file",
-        "Чтение строк кода после search_in_project. Для PDF, DOCX, ODT и XLSX сразу используй read_document. "
+        "Чтение строк кода после search_in_project. Для текста PDF, DOCX, ODT и XLSX используй read_document; "
+        "для страниц документа или скана — view_document_pages. "
         "offset — строка от 1, limit — число строк (по умолчанию 200), "
         "0 — без лимита строк в пределах страницы, column — позиция продолжения длинной строки из ответа.",
         {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"},
@@ -187,9 +192,14 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
          "limit": {"type": "integer", "minimum": 1}},
         ["path"],
     ),
+    _tool("view_document_pages", "Офлайн собрать несколько страниц PDF, Word, ODT, Excel или презентации в одно фото JPEG до 4K. "
+          "Страницы стоят в ряд слева направо. По умолчанию 3 страницы; next_offset указывает следующую группу. "
+          "Используй для визуального чтения и сканов; для точного текста доступен read_document.",
+          {"path": {"type": "string"}, "offset": {"type": "integer", "minimum": 1},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 4}}, ["path"]),
     _tool(
         "open_file",
-        "Открыть файл проекта в редакторе CodeLane; внешний файл доступен для фонового чтения.",
+        "Открыть файл проекта в редакторе Kvelyra; внешний файл доступен для фонового чтения.",
         {"path": {"type": "string", "description": "Путь к файлу относительно корня проекта"}},
         ["path"],
     ),
@@ -296,16 +306,30 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     _tool(
         "process_monitor",
         "Живые метрики ПК: загрузка CPU/RAM, топ процессов, поиск процессов по имени и наблюдение "
-        "за стартом/остановкой процессов. action=snapshot|find|watch.",
+        "за стартом/остановкой процессов. action=list возвращает все процессы постранично.",
         {
-            "action": {"type": "string", "enum": ["snapshot", "find", "watch"]},
+            "action": {"type": "string", "enum": ["snapshot", "find", "watch", "list"]},
             "pattern": {"type": "string", "description": "Регулярное выражение по имени/exe/cmdline"},
             "top": {"type": "integer", "minimum": 1, "maximum": 50},
             "duration_sec": {"type": "number", "minimum": 0.5, "maximum": 30},
             "interval_sec": {"type": "number", "minimum": 0.2, "maximum": 5},
+            "offset": {"type": "integer", "minimum": 0},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
         },
         ["action"],
     ),
+    _tool("installed_apps", "Список установленных приложений системы с поиском и постраничным выводом.",
+          {"query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, []),
+    _tool("default_apps", "Приложения по умолчанию для файлов и ссылок текущего пользователя.",
+          {"query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
+           "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, []),
+    _tool("process_control", "Управлять системным процессом через встроенный диспетчер задач. "
+          "Сначала получи PID и create_time через process_monitor(action=list). "
+          "Действия: terminate, kill, suspend, resume. Доступно с правами текущего пользователя ОС.",
+          {"pid": {"type": "integer"}, "create_time": {"type": "number"},
+           "action": {"type": "string", "enum": ["terminate", "kill", "suspend", "resume"]}},
+          ["pid", "create_time", "action"]),
     _tool("run_admin_command", "Запустить CMD или PowerShell с правами администратора через Windows UAC. Вывод не перехватывается.",
           {"command": {"type": "string"}, "shell": {"type": "string", "enum": ["cmd", "powershell"]}}, ["command"]),
     _tool("run_executable", "Запустить исполняемый файл проекта без оболочки. Требует подтверждения пользователя.",
@@ -419,7 +443,7 @@ class LocalToolbox:
             return self.access_mode != "write_only"
         if name in ("browser_navigate", "analysis_refresh"):
             return self.access_mode == "full"
-        if name in ("read_file", "read_document", "list_directory", "search_in_project", "find_files", "view_image",
+        if name in ("read_file", "read_document", "view_document_pages", "list_directory", "search_in_project", "find_files", "view_image",
                     "open_file", "editor_state", "editor_cursor"):
             return self.access_mode != "write_only"
         if name in ("write_file", "edit_file", "apply_patch"):
@@ -432,9 +456,11 @@ class LocalToolbox:
             return self.allow_commands and self.access_mode == "full" and os.name == "nt"
         if name == "desktop_state":
             return self.access_mode == "full" and os.name == "nt"
-        if name == "process_monitor":
+        if name in ("process_monitor", "installed_apps", "default_apps"):
             # Только чтение метрик: разрешено в любом режиме доступа.
             return True
+        if name == "process_control":
+            return self.allow_commands and self.access_mode == "full"
         if name in ("screenshot", "desktop_stream"):
             # Съёмка экрана компьютера и сохранение файлов — только полный доступ.
             return self.access_mode == "full" and os.name == "nt"
@@ -657,6 +683,23 @@ class LocalToolbox:
         page = read_document(target, offset=offset, limit=limit, check_cancelled=self._check_read_cancelled)
         return json.dumps(page, ensure_ascii=False)
 
+    def view_document_pages(self, path: str, offset: int = 1, limit: int = 3) -> dict:
+        from services.document_montage import render_document_pages
+
+        if not self._allowed("view_document_pages"):
+            raise ToolError("Просмотр документов запрещён настройками доступа агента.")
+        target = self._resolve(path)
+        try:
+            result = render_document_pages(target, offset=offset, limit=limit,
+                                           check_cancelled=self._check_read_cancelled)
+        except (OSError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
+        return {"__image__": base64.b64encode(result["jpeg"]).decode("ascii"),
+                "media_type": "image/jpeg",
+                "description": json.dumps({"path": str(target), "pages": result["pages"],
+                                           "total": result["total"], "next_offset": result["next_offset"],
+                                           "size": [result["width"], result["height"]]}, ensure_ascii=False)}
+
     def open_file(self, path: str) -> str:
         target = self._resolve(path)
         if not target.is_file():
@@ -664,7 +707,7 @@ class LocalToolbox:
         if self.background or self._outside_project(target):
             return f"Файл доступен для фоновой работы: {target}. Используй read_file для чтения."
         if self.ui_action is None:
-            raise ToolError("Открытие вкладки CodeLane недоступно в текущем режиме.")
+            raise ToolError("Открытие вкладки Kvelyra недоступно в текущем режиме.")
         return self.ui_action("open_file", {"path": str(target)})
 
     def list_directory(self, path: str = ".") -> str:
@@ -1108,7 +1151,7 @@ class LocalToolbox:
         started = time.monotonic()
         report: List[Dict[str, Any]] = []
         frames: List[str] = []
-        frame_dir = Path(tempfile.gettempdir()) / "CodeLane" / "control"
+        frame_dir = Path(tempfile.gettempdir()) / "Kvelyra" / "control"
         for index, step in enumerate(steps, start=1):
             if self.should_stop is not None and self.should_stop():
                 report.append({"step": index, "type": step["type"], "status": "остановлено"})
@@ -1181,7 +1224,8 @@ class LocalToolbox:
         }, ensure_ascii=False)
 
     def process_monitor(self, action: str, pattern: str = "", top: int = 10,
-                        duration_sec: float = 3.0, interval_sec: float = 1.0) -> str:
+                        duration_sec: float = 3.0, interval_sec: float = 1.0,
+                        offset: int = 0, limit: int = 100) -> str:
         """Снимок метрик, поиск процессов или наблюдение в реальном времени."""
         from core import system_monitor
 
@@ -1195,9 +1239,27 @@ class LocalToolbox:
                                                  interval_sec=interval_sec,
                                                  top=int(top or 5),
                                                  pattern=pattern or None)
+        elif kind == "list":
+            data = system_monitor.list_processes(offset=offset, limit=limit, pattern=pattern or None)
         else:
-            raise ToolError("action должен быть snapshot, find или watch.")
+            raise ToolError("action должен быть snapshot, find, watch или list.")
         return json.dumps(data, ensure_ascii=False)
+
+    def installed_apps(self, query: str = "", offset: int = 0, limit: int = 100) -> str:
+        from core.system_apps import installed_apps
+        return json.dumps(installed_apps(offset=offset, limit=limit, query=query), ensure_ascii=False)
+
+    def default_apps(self, query: str = "", offset: int = 0, limit: int = 100) -> str:
+        from core.system_apps import default_apps
+        return json.dumps(default_apps(offset=offset, limit=limit, query=query), ensure_ascii=False)
+
+    def process_control(self, pid: int, create_time: float, action: str) -> str:
+        from core.system_monitor import MonitorError, control_process
+        self._ask("process_control", f"{action}: PID {pid}", "Управление системным процессом")
+        try:
+            return json.dumps(control_process(pid, create_time, action), ensure_ascii=False)
+        except MonitorError as exc:
+            raise ToolError(str(exc)) from exc
 
     def open_application(self, program: str, args: str = "") -> str:
         if not self.allow_commands:
@@ -1228,7 +1290,7 @@ class LocalToolbox:
 
     def capture_screen(self):
         if self.ui_action is None:
-            raise ToolError("Снимок экрана доступен только в окне CodeLane.")
+            raise ToolError("Снимок экрана доступен только в окне Kvelyra.")
         self._explicit_approval("capture_screen", "Сделать снимок экрана?",
                                 "Агент получит изображение всего экрана, включая другие приложения.")
         return json.loads(self.ui_action("capture_screen", {}))
@@ -1348,7 +1410,7 @@ class LocalToolbox:
                                                        arguments, str(self.root or Path.cwd()), 0)
         if result <= 32:
             raise ToolError(f"Команда не запущена (UAC или ShellExecute: {result}).")
-        return "Команда администратора запущена. Вывод и код завершения недоступны в CodeLane."
+        return "Команда администратора запущена. Вывод и код завершения недоступны в Kvelyra."
 
     def run_executable(self, path: str, args: str = ""):
         target = self._resolve(path)
@@ -1494,7 +1556,7 @@ class LocalToolbox:
     # -- dispatch ------------------------------------------------------
     def workspace_state(self):
         if self.ui_action is None:
-            raise ToolError("Интерфейс CodeLane недоступен.")
+            raise ToolError("Интерфейс Kvelyra недоступен.")
         return self.ui_action("workspace_state", {})
 
     def browser_navigate(self, url: str):
@@ -1505,7 +1567,7 @@ class LocalToolbox:
 
     def analysis_refresh(self):
         if self.ui_action is None:
-            raise ToolError("Анализатор CodeLane недоступен.")
+            raise ToolError("Анализатор Kvelyra недоступен.")
         return self.ui_action("analysis_refresh", {})
 
     def editor_state(self):
@@ -1536,6 +1598,7 @@ class LocalToolbox:
             "editor_cursor": self.editor_cursor,
             "read_file": self.read_file,
             "read_document": self.read_document,
+            "view_document_pages": self.view_document_pages,
             "open_file": self.open_file,
             "list_directory": self.list_directory,
             "search_in_project": self.search_in_project,
@@ -1549,6 +1612,9 @@ class LocalToolbox:
             "computer_control": self.computer_control,
             "desktop_state": self.desktop_state,
             "process_monitor": self.process_monitor,
+            "installed_apps": self.installed_apps,
+            "default_apps": self.default_apps,
+            "process_control": self.process_control,
             "run_admin_command": self.run_admin_command,
             "run_executable": self.run_executable,
             "run_project_tests": self.run_project_tests,

@@ -139,7 +139,7 @@ class AgentPlanner(QtWidgets.QWidget):
             self, "Отложенные задачи",
             "Задача запускается один раз, когда наступит указанное время. Если задан файл-условие, "
             "агент дождётся, пока этот файл появится в открытом проекте.\n\n"
-            "CodeLane должен оставаться открытым, проект — открытым, а ИИ-агент — настроенным. "
+            "Kvelyra должен оставаться открытым, проект — открытым, а ИИ-агент — настроенным. "
             "Задача ждёт, пока агент занят. При закрытом приложении работа не выполняется; "
             "после следующего запуска просроченная задача будет проверена снова.\n\n"
             "Например: завтра проверить тесты после ночной сборки или подготовить обзор "
@@ -196,7 +196,7 @@ class AgentPlanner(QtWidgets.QWidget):
         form = QtWidgets.QFormLayout(dialog)
         help_text = QtWidgets.QLabel(
             "ИИ-агент выполнит задачу один раз, когда наступит время и открыт этот проект. "
-            "CodeLane должен оставаться запущенным. Результат появится в чате агента.")
+            "Kvelyra должен оставаться запущенным. Результат появится в чате агента.")
         help_text.setWordWrap(True)
         form.addRow(help_text)
         title = QtWidgets.QLineEdit()
@@ -246,7 +246,7 @@ class AgentPlanner(QtWidgets.QWidget):
         if job and job["state"] == "running" and owner_alive:
             # Чужое активное задание нельзя перезапустить: перезапись вернула бы его в очередь.
             save_button.setEnabled(False)
-            save_button.setToolTip("Задание выполняется в другом экземпляре CodeLane" if foreign_live
+            save_button.setToolTip("Задание выполняется в другом экземпляре Kvelyra" if foreign_live
                                    else "Задание выполняется — дождитесь завершения")
         removed = False
         if job:
@@ -256,7 +256,7 @@ class AgentPlanner(QtWidgets.QWidget):
             remove.setAutoDefault(False)
             remove.setEnabled(not busy)
             remove.setStyleSheet(f"color: {COLORS['danger']};")
-            remove.setToolTip("Задание выполняется в другом экземпляре CodeLane" if foreign_live
+            remove.setToolTip("Задание выполняется в другом экземпляре Kvelyra" if foreign_live
                               else ("Задание выполняется — удалить нельзя. Дождитесь завершения задания." if busy
                                     else "Удалить задание из списка отложенных (журналы и снимки сохранятся)"))
             def delete():

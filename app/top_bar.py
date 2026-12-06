@@ -1,12 +1,11 @@
-"""CodeLane top title bar, menu strip, and explorer header components."""
+"""Kvelyra top title bar, menu strip, and explorer header components."""
 from __future__ import annotations
 
 from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, QSize
 from design import icons as codicons
-from design.brand_mark import CodeLaneMark
-from widgets.RunProfileSelector import RunProfileSelector
+from design.brand_mark import KvelyraMark
 
 # VS Code-like custom title bar. The menu strip inside it uses 24px hit areas
 # and 13px text, matching the rest of the chrome typography.
@@ -68,9 +67,12 @@ class OmniSearchPill(QtWidgets.QFrame):
         self.refresh_palette()
 
     def refresh_palette(self):
-        from utils.settings_manager import get_settings_manager
+        from utils.settings_manager import DEFAULT_SETTINGS, get_settings_manager
 
-        settings = get_settings_manager().get_all_settings()
+        try:
+            settings = get_settings_manager().get_all_settings()
+        except RuntimeError:
+            settings = DEFAULT_SETTINGS
         bar = QtGui.QColor(settings.get("app_background", "#0F141A"))
         fill = QtGui.QColor(settings.get("input_background", "#1A2430"))
         if abs(fill.lightness() - bar.lightness()) < 12:
@@ -181,7 +183,8 @@ class AgentTopButton(QtWidgets.QToolButton):
         self._glow.setColor(self.ACCENT_COLOR)
         self.setGraphicsEffect(self._glow)
         self._animation = QtCore.QVariantAnimation(self)
-        self._animation.setDuration(360)
+        from widgets.animations import motion_duration
+        self._animation.setDuration(motion_duration(360))
         self._animation.valueChanged.connect(self._apply_level)
         self._animation.finished.connect(self._on_animation_finished)
         self._apply_level(0.0)
@@ -224,7 +227,8 @@ class AgentTopButton(QtWidgets.QToolButton):
             else "Открыть вкладку агента (Ctrl+Shift+I)"
         )
         if busy:
-            self._animation.setDuration(1200)
+            from widgets.animations import motion_duration
+            self._animation.setDuration(motion_duration(1200))
             self._animation.setLoopCount(-1)
             self._animation.setStartValue(0.55)
             self._animation.setKeyValueAt(0.5, 1.0)
@@ -265,11 +269,11 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self._base_path = Path(base_path)
 
         # Drawn as vectors: the bitmap glyph goes soft at title-bar size.
-        brand = CodeLaneMark(self.menu_group, height=16)
+        brand = KvelyraMark(self.menu_group, height=16)
         brand.setObjectName("appBrandIcon")
         menu_layout.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        title = QtWidgets.QLabel("CodeLane")
+        title = QtWidgets.QLabel("Kvelyra")
         title.setObjectName("appTitle")
         menu_layout.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
         menu_layout.addSpacing(10)
@@ -296,6 +300,14 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         menu_layout.addWidget(self.compact_menu)
         self.compact_menu.hide()
 
+        from widgets.LoadingSpinner import MiniSpinner
+        self.operation_spinner = MiniSpinner(self.menu_group)
+        self.operation_spinner.hide()
+        self._operation_spinner_delay = QtCore.QTimer(self)
+        self._operation_spinner_delay.setSingleShot(True)
+        self._operation_spinner_delay.timeout.connect(self.operation_spinner.start)
+        menu_layout.addWidget(self.operation_spinner, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
         self.agent_button = AgentTopButton(self.menu_group)
         self.agent_button.setObjectName("topAgentToggle")
         self.agent_button.setText("Агент")
@@ -304,16 +316,6 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self.agent_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.agent_button.clicked.connect(self.window.show_ai_agent)
         menu_layout.addWidget(self.agent_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-
-        # Выбор профиля запуска из .codelane/run.json: F5 использует его.
-        self.run_profile_selector = RunProfileSelector(self.menu_group)
-        self.run_profile_selector.run_requested.connect(lambda: self._run_profile(False))
-        self.run_profile_selector.debug_requested.connect(lambda: self._run_profile(True))
-        self.run_profile_selector.profile_changed.connect(self._run_profile_changed)
-        self.run_profile_selector.hide()
-        menu_layout.addWidget(
-            self.run_profile_selector, 0, QtCore.Qt.AlignmentFlag.AlignVCenter
-        )
 
         layout.addSpacing(MENU_SEARCH_SPACING)
 
@@ -481,6 +483,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             "Проект": (
                 ("Рабочая папка", (
                     ("Открыть проект…", "Ctrl+Shift+O", w.action_open_project),
+                    ("Центр проекта", None, w.show_project_center),
                     ("Настройки проекта…", None, w.action_project_settings),
                     ("Закрыть проект", None, w.action_close_project),
                 )),
@@ -544,7 +547,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                     ("Горячие клавиши", None, w.show_keyboard_shortcuts),
                     ("Палитра команд", "Ctrl+Shift+P", w.show_command_palette),
                 )),
-                ("О CodeLane", (
+                ("О Kvelyra", (
                     ("О программе", None, w.action_about),
                     ("Проверить обновления…", None, w.action_check_updates),
                     ("Сообщить о проблеме на GitHub", None, w.action_github_issues),
@@ -578,18 +581,6 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 menu.addAction(action)
         return menu
 
-    def _run_profile(self, debug=False):
-        """Запустить выбранный профиль через главное окно (если метод доступен)."""
-        handler = getattr(self.window, "action_run_profile", None)
-        if callable(handler):
-            handler(debug=debug)
-
-    def _run_profile_changed(self, name):
-        """Сообщить главному окну о смене профиля в тулбаре."""
-        handler = getattr(self.window, "on_run_profile_changed", None)
-        if callable(handler) and name:
-            handler(name)
-
     def _fit_menu_strip(self):
         if not hasattr(self, "window_controls"):
             return
@@ -610,6 +601,14 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         setter = getattr(getattr(self, "agent_button", None), "set_busy", None)
         if callable(setter):
             setter(busy)
+
+    def set_operation_busy(self, busy: bool, message: str = ""):
+        if busy:
+            self.operation_spinner.setToolTip(message)
+            self._operation_spinner_delay.start(150)
+        else:
+            self._operation_spinner_delay.stop()
+            self.operation_spinner.stop()
 
     def _center_search(self):
         layout = self._chrome_layout
@@ -661,9 +660,6 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             self._refresh_window_icon(button)
         self.agent_button.setIconSize(QtCore.QSize(scale_px(17), scale_px(17)))
         self.agent_button.set_base_size(scale_px(17))
-        selector = getattr(self, "run_profile_selector", None)
-        if selector is not None and hasattr(selector, "on_ui_scale_changed"):
-            selector.on_ui_scale_changed(percent)
         self._fit_menu_strip()
 
 

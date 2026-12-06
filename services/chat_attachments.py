@@ -7,6 +7,7 @@ import re
 
 from core.text_file import decode_text_file
 from services.workbench_documents import DOCUMENT_SUFFIXES, document_text
+from services.document_montage import SUPPORTED_SUFFIXES, render_document_pages
 
 
 IMAGE_TYPES = {
@@ -72,6 +73,11 @@ def _scanned_pages(path, limit=None):
 
 def build_attachment_content(prompt, paths, *, anthropic=False, stopped=None, evidence=None):
     documents, images, seen = [], [], set()
+
+    def check_cancelled():
+        if stopped and stopped():
+            raise RuntimeError("Запрос остановлен.")
+
     for filename in paths:
         if stopped and stopped():
             return prompt
@@ -82,32 +88,24 @@ def build_attachment_content(prompt, paths, *, anthropic=False, stopped=None, ev
         suffix = path.suffix.lower()
         try:
             if suffix in IMAGE_TYPES:
-                images.extend(_image_blocks(f"Фото: {path.name}", _optimized_image(path.read_bytes()),
+                images.extend(_image_blocks(
+                    f"Фото: {path.name}. Локальный путь: {path}. "
+                    "Если понадобится рассмотреть его снова, вызови view_image с этим путём.",
+                    _optimized_image(path.read_bytes()),
                                             "image/jpeg", anthropic))
                 continue
-            if suffix == ".pdf":
-                import pymupdf
-                parts = []
-                with pymupdf.open(path) as pdf:
-                    for page in pdf:
-                        if stopped and stopped():
-                            return prompt
-                        text = page.get_text(sort=True).strip()
-                        if not text:
-                            try:
-                                text = page.get_text(textpage=page.get_textpage_ocr(language="rus+eng", full=True)).strip()
-                            except RuntimeError:
-                                text = ""
-                        if text:
-                            parts.append(f"[Страница {page.number + 1}]\n{text}")
-                        else:
-                            raw = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False).tobytes("png")
-                            images.extend(_image_blocks(
-                                f"{path.name}, страница {page.number + 1}; локальное OCR недоступно или не нашло текст",
-                                _optimized_image(raw), "image/jpeg", anthropic))
-                content = "\n\n".join(parts)
-            elif suffix in DOCUMENT_SUFFIXES:
-                content = document_text(path)
+            if suffix in SUPPORTED_SUFFIXES:
+                montage = render_document_pages(path, check_cancelled=check_cancelled)
+                pages = ", ".join(map(str, montage["pages"]))
+                continuation = (f" Следующая группа: view_document_pages(path={str(path)!r}, "
+                                f"offset={montage['next_offset']}).") if montage["next_offset"] else ""
+                images.extend(_image_blocks(
+                    f"Документ {path.name} (локальный путь: {path}): страницы {pages} из {montage['total']} собраны офлайн "
+                    f"в одно изображение 3840×2160.{continuation}",
+                    montage["jpeg"], "image/jpeg", anthropic))
+                content = document_text(path) if suffix in DOCUMENT_SUFFIXES else ""
+                if content:
+                    content = content[:DOCUMENT_PREVIEW_CHARS]
             else:
                 content, _ = decode_text_file(path.read_bytes())
                 if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", content):
@@ -158,17 +156,25 @@ def cursor_turn(prompt, paths, *, stopped=None):
                     "mimeType": "image/jpeg",
                 })
                 continue
-            if suffix == ".pdf" or suffix in DOCUMENT_SUFFIXES:
-                content = document_text(path) if suffix in DOCUMENT_SUFFIXES else ""
-                if suffix == ".pdf":
-                    import pymupdf
-                    parts = []
-                    with pymupdf.open(path) as pdf:
-                        for page in pdf:
-                            text = page.get_text(sort=True).strip()
-                            if text:
-                                parts.append(f"[Страница {page.number + 1}]\n{text}")
-                    content = "\n\n".join(parts)
+            if suffix in SUPPORTED_SUFFIXES:
+                content = document_text(path)[:DOCUMENT_PREVIEW_CHARS] if suffix in DOCUMENT_SUFFIXES else ""
+                offset = 1
+                groups = []
+                while len(images) < CURSOR_IMAGE_LIMIT:
+                    montage = render_document_pages(path, offset=offset)
+                    images.append({"data": base64.b64encode(montage["jpeg"]).decode("ascii"),
+                                   "mimeType": "image/jpeg"})
+                    groups.append(f"{montage['pages'][0]}–{montage['pages'][-1]}")
+                    offset = montage["next_offset"]
+                    if offset is None:
+                        break
+                if groups:
+                    note = f"Офлайн изображения страниц {', '.join(groups)} из {montage['total']} (3840×2160)."
+                    if offset is not None:
+                        note += f" Остались страницы с {offset}; лимит Cursor — {CURSOR_IMAGE_LIMIT} изображений."
+                    documents.append({"name": path.name, "text": note})
+                if offset is not None:
+                    skipped.append(path.name)
             else:
                 content, _ = decode_text_file(path.read_bytes())
                 if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", content):

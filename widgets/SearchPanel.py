@@ -61,6 +61,13 @@ class SearchPanel(QtWidgets.QWidget):
         title_row.addStretch()
         self.result_count = QtWidgets.QLabel('')
         self.result_count.setStyleSheet('color:#858585; font-size:11px;')
+        from widgets.LoadingSpinner import MiniSpinner
+        self.search_spinner = MiniSpinner(self)
+        self.search_spinner.hide()
+        title_row.addWidget(self.search_spinner)
+        self._spinner_delay = QtCore.QTimer(self)
+        self._spinner_delay.setSingleShot(True)
+        self._spinner_delay.timeout.connect(self.search_spinner.start)
         title_row.addWidget(self.result_count)
         layout.addLayout(title_row)
 
@@ -141,6 +148,14 @@ class SearchPanel(QtWidgets.QWidget):
         self.results.setTextElideMode(QtCore.Qt.TextElideMode.ElideMiddle)
         layout.addWidget(self.results, 1)
 
+    def _start_loading(self):
+        self.search_spinner.stop()
+        self._spinner_delay.start(150)
+
+    def _stop_loading(self):
+        self._spinner_delay.stop()
+        self.search_spinner.stop()
+
     def set_root(self, path):
         root = Path(path) if path else Path.cwd()
         if self._replacement is not None and (path is None or root != self.root_path):
@@ -148,6 +163,7 @@ class SearchPanel(QtWidgets.QWidget):
             self.stop_replace()
         if root != self.root_path:
             self._search_cancel.set()
+            self._stop_loading()
             self.root_path = root
             self._last_request = None
             self._pending_results = None
@@ -228,6 +244,7 @@ class SearchPanel(QtWidgets.QWidget):
         if self._replacement is not None:
             return
         self._search_cancel.set()
+        self._stop_loading()
         self._last_request = self._request()
         self._pending_results = None
         self.results.clear()
@@ -245,14 +262,17 @@ class SearchPanel(QtWidgets.QWidget):
         root = self.root_path
         cancel = self._search_cancel = Event()
         self.result_count.setText('Поиск…')
+        self._start_loading()
 
         def ready(result):
             if not cancel.is_set():
+                self._stop_loading()
                 self._pending_results = result
                 self._render_pending()
 
         def failed(message):
             if not cancel.is_set():
+                self._stop_loading()
                 self.result_count.setText('Ошибка поиска')
                 self.results.addTopLevelItem(QtWidgets.QTreeWidgetItem([message]))
 
@@ -337,6 +357,7 @@ class SearchPanel(QtWidgets.QWidget):
         self._preview_cancel = cancelled
         self.preview_button.setEnabled(False)
         self.result_count.setText("Готовим предпросмотр замены…")
+        self._start_loading()
 
         def build():
             return plan_replacements(
@@ -348,6 +369,7 @@ class SearchPanel(QtWidgets.QWidget):
         def ready(plan):
             if cancelled.is_set():
                 return
+            self._stop_loading()
             self.preview_button.setEnabled(True)
             self.result_count.setText(plan.summary())
             if plan.is_empty:
@@ -363,6 +385,9 @@ class SearchPanel(QtWidgets.QWidget):
             self._apply_preview(plan)
 
         def failed(error):
+            if cancelled.is_set():
+                return
+            self._stop_loading()
             self.preview_button.setEnabled(True)
             self.result_count.clear()
             if isinstance(error, ReplacementError):
@@ -382,8 +407,10 @@ class SearchPanel(QtWidgets.QWidget):
         self.preview_button.setEnabled(False)
         self.replace_button.setEnabled(False)
         self.result_count.setText("Применяем замену…")
+        self._start_loading()
 
         def ok(result):
+            self._stop_loading()
             self.preview_button.setEnabled(True)
             self.replace_button.setEnabled(True)
             self.result_count.setText(
@@ -395,6 +422,7 @@ class SearchPanel(QtWidgets.QWidget):
             self.search()
 
         def error(exc):
+            self._stop_loading()
             self.preview_button.setEnabled(True)
             self.replace_button.setEnabled(True)
             QtWidgets.QMessageBox.warning(self, 'Замена по предпросмотру', str(exc))
@@ -433,6 +461,7 @@ class SearchPanel(QtWidgets.QWidget):
         self.cancel_replace_button.setEnabled(True)
         self.cancel_replace_button.show()
         self.result_count.setText("Замена по проекту…")
+        self._start_loading()
         work = self._replace_in_files
         run_async(lambda: work(job, pattern, substitute),
                   on_done=lambda result: self._finish_replacement(job, result),
@@ -446,6 +475,7 @@ class SearchPanel(QtWidgets.QWidget):
 
     def cancel_background(self):
         self._search_cancel.set()
+        self._stop_loading()
         if self._preview_cancel is not None:
             self._preview_cancel.set()
             self._preview_cancel = None
@@ -499,6 +529,7 @@ class SearchPanel(QtWidgets.QWidget):
     def _finish_replacement(self, job, result):
         if self._replacement is not job:
             return
+        self._stop_loading()
         self._replacement = None
         self.replace_button.setEnabled(True)
         self.cancel_replace_button.hide()

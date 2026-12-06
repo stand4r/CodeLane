@@ -11,7 +11,7 @@ from PyQt6 import QtCore, QtNetwork
 class SingleInstance(QtCore.QObject):
     message_received = QtCore.pyqtSignal(list)
 
-    def __init__(self, name="PyScribe", parent=None):
+    def __init__(self, name="Kvelyra", parent=None):
         super().__init__(parent)
         safe_name = "_".join(ch if ch.isalnum() else "_" for ch in name)
         self.server_name = f"{safe_name}_single_instance_v1"

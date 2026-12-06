@@ -1,4 +1,4 @@
-"""CodeLane entry point.
+"""Kvelyra entry point.
 
 Initializes the IDE environment and launches the main application window.
 All core subsystems are modularized under the `app` package:
@@ -12,6 +12,7 @@ All core subsystems are modularized under the `app` package:
 - `app.code_runner`: CodeRunner
 - `app.styling`: theme loading and design tokens
 """
+
 from __future__ import annotations
 
 import sys

@@ -10,7 +10,7 @@ class LogShareDialog(QtWidgets.QDialog):
     def __init__(self, directory: Path, parent=None):
         super().__init__(parent)
         self.directory = directory
-        self.setWindowTitle("Журналы CodeLane")
+        self.setWindowTitle("Журналы Kvelyra")
         self.resize(980, 620)
         layout = QtWidgets.QVBoxLayout(self)
         hint = QtWidgets.QLabel(

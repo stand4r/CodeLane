@@ -1,4 +1,4 @@
-"""CodeLane AI agent panel 
+"""Kvelyra AI agent panel
 
 Layout reference:
 
@@ -765,7 +765,7 @@ class _ContextChip(QtWidgets.QToolButton):
 
 
 class AIAgentPanel(QtWidgets.QWidget):
-    """Chat panel for the CodeLane AI agent (DeepSeek Harness style)."""
+    """Chat panel for the Kvelyra AI agent (DeepSeek Harness style)."""
 
     # Emitted (tool name, short arguments) whenever the model calls an MCP tool.
     _tool_called = QtCore.pyqtSignal(str, str)
@@ -2794,7 +2794,6 @@ class AIAgentPanel(QtWidgets.QWidget):
         body = AssistantMessage(text)
         bubble = _UserBubble(text, side="in", grouped=grouped, body_widget=body)
         bubble.copy_requested.connect(self._copy_bubble_text)
-        bubble.regenerate_requested.connect(self._regenerate_from_bubble)
         self._insert_bubble(bubble, 0 if grouped else 6)
         # Subtle entrance: fade the assistant response in without affecting layout.
         try:
@@ -2802,7 +2801,8 @@ class AIAgentPanel(QtWidgets.QWidget):
             bubble.setGraphicsEffect(effect)
             effect.setOpacity(0.0)
             animation = QtCore.QPropertyAnimation(effect, b"opacity", bubble)
-            animation.setDuration(220)
+            from widgets.animations import motion_duration
+            animation.setDuration(motion_duration(220))
             animation.setStartValue(0.0)
             animation.setEndValue(1.0)
             animation.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
@@ -2837,13 +2837,6 @@ class AIAgentPanel(QtWidgets.QWidget):
             self._append_step("Скопировано в буфер обмена", "⧉")
         except Exception:
             logger.exception("Не удалось скопировать ответ")
-
-    def _regenerate_from_bubble(self, _bubble=None):
-        """Ask the model to answer the last request again."""
-        try:
-            self.regenerate_last()
-        except Exception:
-            logger.exception("Не удалось повторить запрос")
 
     def _drop_thinking(self):
         """Remove every "thinking" bubble (reasoning) once the answer is known.
@@ -3473,7 +3466,7 @@ class AIAgentPanel(QtWidgets.QWidget):
     def _choose_attachments(self):
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self, "Прикрепить файлы", "",
-            "Фото и документы (*.jpg *.jpeg *.png *.webp *.gif *.pdf *.md *.markdown *.docx *.xlsx *.odt);;Все файлы (*)",
+            "Фото и документы (*.jpg *.jpeg *.png *.webp *.gif *.pdf *.tif *.tiff *.xps *.epub *.md *.markdown *.doc *.docx *.odt *.rtf *.xls *.xlsx *.ods *.ppt *.pptx *.odp);;Все файлы (*)",
         )
         self._attach_files(paths)
 
@@ -3583,7 +3576,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         self._pending_project_context = None
         self._defer_project_context = True
         try:
-            context = self._context_for(mentions) if mentions or not attachments else ""
+            context = self._context_for(mentions)
         finally:
             self._defer_project_context = False
         if self._pending_project_context is not None:
@@ -3786,7 +3779,7 @@ class AIAgentPanel(QtWidgets.QWidget):
         menu.setObjectName("aiContextMenu")
         menu.setToolTipsVisible(True)
         built_in = IDEMCP(self._build_local_tools()).list_tools()
-        ide = menu.addMenu(f"CodeLane · {len(built_in)}")
+        ide = menu.addMenu(f"Kvelyra · {len(built_in)}")
         ide.setToolTipsVisible(True)
         for tool in built_in:
             row = ide.addAction(tool["name"])
@@ -4413,7 +4406,7 @@ class AIAgentPanel(QtWidgets.QWidget):
 
     def conversation_markdown(self) -> str:
         """The whole dialog as Markdown, for export."""
-        lines = ["# Диалог с ИИ-агентом CodeLane", ""]
+        lines = ["# Диалог с ИИ-агентом Kvelyra", ""]
         model = self._service().model
         lines.append(f"Модель: `{model}`")
         lines.append(f"Контекст: {SCOPE_LABELS.get(self._scope(), self._scope())}")
@@ -4472,13 +4465,12 @@ class _UserBubble(QtWidgets.QWidget):
     """One chat message.
 
     Assistant messages render as a flat block of markdown with a quiet action
-    row that appears on hover (copy / regenerate). The user's message is a
+    row that appears on hover (copy). The user's message is a
     compact right-aligned pill. This follows the layout used by modern IDE
     chats instead of a messenger-style bubble thread.
     """
 
     copy_requested = QtCore.pyqtSignal(object)
-    regenerate_requested = QtCore.pyqtSignal(object)
 
     def __init__(self, text: str, parent=None, side: str = "out", grouped: bool = False,
                  body_html: Optional[str] = None, body_widget=None):
@@ -4548,7 +4540,7 @@ class _UserBubble(QtWidgets.QWidget):
         # Push the content to the top and keep the pill height content-driven.
         pill_layout.addStretch(1)
 
-        # Hover actions for assistant messages (copy / regenerate).
+        # Hover action for assistant messages (copy).
         self.actions = None
         if side == "in":
             self.actions = QtWidgets.QWidget(self.pill)
@@ -4563,13 +4555,6 @@ class _UserBubble(QtWidgets.QWidget):
             self.copy_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
             self.copy_btn.clicked.connect(lambda: self.copy_requested.emit(self))
             row.addWidget(self.copy_btn)
-            self.retry_btn = QtWidgets.QToolButton(self.actions)
-            self.retry_btn.setObjectName("aiMessageAction")
-            self.retry_btn.setText("Повторить")
-            self.retry_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-            self.retry_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-            self.retry_btn.clicked.connect(lambda: self.regenerate_requested.emit(self))
-            row.addWidget(self.retry_btn)
             row.addStretch(1)
             # The action row is always part of the layout and keeps a constant
             # height: hovering only toggles the buttons themselves. Showing the
@@ -4589,7 +4574,7 @@ class _UserBubble(QtWidgets.QWidget):
     def _actions_height(self) -> int:
         """Constant height reserved for the hover action row."""
         height = 0
-        for button in (getattr(self, "copy_btn", None), getattr(self, "retry_btn", None)):
+        for button in (getattr(self, "copy_btn", None),):
             if button is not None:
                 height = max(height, button.sizeHint().height())
         if not height:
@@ -4598,7 +4583,7 @@ class _UserBubble(QtWidgets.QWidget):
 
     def set_actions_visible(self, visible: bool) -> None:
         """Show/hide only the buttons — the reserved row keeps its height."""
-        for button in (getattr(self, "copy_btn", None), getattr(self, "retry_btn", None)):
+        for button in (getattr(self, "copy_btn", None),):
             if button is not None:
                 button.setVisible(bool(visible))
 

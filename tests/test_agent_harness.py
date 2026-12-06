@@ -557,7 +557,7 @@ def test_actions_invalidate_read_cache_even_on_failure(action):
 def test_read_errors_are_retried_and_cache_is_reset_for_new_request():
     read = ToolCall("read", "read_file", {"path": "a.py"})
     service = ScriptedService([("", [read, read]), ("done", []), ("", [read]), ("done", [])])
-    outputs = iter(["Ошибка MCP CodeLane: temporarily unavailable", "first", "updated"])
+    outputs = iter(["Ошибка MCP Kvelyra: temporarily unavailable", "first", "updated"])
     harness = AgentHarness(service, tools=[{}], tool_runner=lambda *_: next(outputs))
     first = harness.run(_user_messages())
     assert not first.tool_runs[0].ok
@@ -577,6 +577,208 @@ def test_invalid_read_arguments_are_reported_as_tool_errors():
                           tool_runner=lambda name, args: getattr(box, name)(**args)).run(_user_messages())
     assert not result.tool_runs[0].ok
     assert "Ошибка инструмента" in result.tool_runs[0].output
+
+
+def test_desktop_tools_are_visible_and_found_by_combined_queries():
+    from services.agent_tools import LocalToolbox
+
+    box = LocalToolbox(str(ROOT), ui_action=lambda *_: "{}")
+    service = ScriptedService([
+        ("", [ToolCall("lookup", "lookup_tools", {"query": "computer_control и скриншоты браузера"})]),
+        ("", [ToolCall("direct", "call_tool", {"name": "desktop_state", "arguments": {}})]),
+        ("Готово", []),
+    ])
+    calls = []
+    harness = AgentHarness(service, tools=box.definitions(),
+                           tool_runner=lambda name, args: calls.append(name) or "{}")
+    names = {tool["function"]["name"] for tool in harness.tools}
+    assert {"computer_control", "desktop_state", "capture_screen", "screenshot"} <= names
+    result = harness.run(_user_messages())
+    assert "computer_control" in result.tool_runs[0].output
+    assert "screenshot" in result.tool_runs[0].output
+    assert calls == ["desktop_state"]
+
+
+def test_every_available_mcp_tool_is_discoverable_by_exact_name():
+    from services.agent_tools import LocalToolbox
+    from services.ide_mcp import IDEMCP
+    from services.mcp_client import MCPTool
+    from services.tool_discovery import match_tools
+
+    box = LocalToolbox(str(ROOT), ui_action=lambda *_: "{}")
+    local = box.definitions()
+    external = MCPTool("example-server", "read_binary", "Read an external file").as_openai_tool()
+    harness = AgentHarness(ScriptedService([]), tools=[*local, external])
+    names = {definition["function"]["name"] for definition in local}
+    assert names == {tool["name"] for tool in IDEMCP(box).list_tools()}
+    assert len(names) == len(local)
+    assert set(harness._catalog) == names | {external["function"]["name"]}
+    for name in harness._catalog:
+        assert match_tools(harness._catalog, name) == [name]
+    assert "view_document_pages" in match_tools(harness._catalog, "страницы документа")
+
+
+def test_old_photo_is_not_resent_on_every_tool_round():
+    from services.ai_budget import request_size
+
+    image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + "a" * 100_000}}
+    initial = [{"role": "user", "content": [{"type": "text", "text": "Фото: demo.png; view_image(path='demo.png')"}, image]}]
+    first = AgentHarness._request_messages(initial, [], 1, turn_starts=[])
+    assert first[0]["content"][1] is image
+    third = AgentHarness._request_messages(initial, [], 3, turn_starts=[1, 3])
+    assert third[0]["content"][1]["type"] == "text"
+    assert initial[0]["content"][1] is image
+    assert request_size(third) < request_size(first)
+
+
+def test_provider_sees_photo_only_in_first_two_tool_rounds():
+    calls = [("", [ToolCall(str(i), "find_files", {"pattern": str(i)})]) for i in range(3)]
+    service = ScriptedService([*calls, ("Done", [])])
+    user = {"role": "user", "content": [{"type": "text", "text": "Фото: demo.png"},
+                                           {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]}
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "find_files"}}],
+                          tool_runner=lambda _name, args: args["pattern"]).run([user])
+    assert result.text == "Done"
+    assert service.seen[0][0]["content"][1]["type"] == "image_url"
+    assert service.seen[1][0]["content"][1]["type"] == "image_url"
+    assert service.seen[2][0]["content"][1]["type"] == "text"
+
+
+def test_visual_request_without_edit_finishes_instead_of_running_forever():
+    from services.agent_harness import VISUAL_NO_EDIT_FINAL_ROUNDS
+
+    rounds = [("", [ToolCall(str(i), "find_files", {"pattern": f"file-{i}"})])
+              for i in range(VISUAL_NO_EDIT_FINAL_ROUNDS + 5)]
+    rounds.append(("No more tools", []))
+    service = ScriptedService(rounds)
+    offered = []
+    original = service._openai_tool_round
+
+    def observe(messages, tools, *callbacks):
+        offered.append([tool.get("function", {}).get("name") for tool in tools])
+        if not tools:
+            return "No edit was made", []
+        return original(messages, tools, *callbacks)
+
+    service._openai_tool_round = observe
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "find_files"}}],
+                          tool_runner=lambda name, args: args["pattern"]).run([
+                              {"role": "user", "content": [{"type": "text", "text": "Edit this UI"},
+                                                         {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]}
+                          ])
+    assert result.rounds == VISUAL_NO_EDIT_FINAL_ROUNDS + 1
+    assert result.stop_reason == "stalled"
+    assert result.text == "No edit was made"
+    assert offered[-1] == []
+
+
+def test_visual_focus_keeps_original_system_instructions():
+    messages = [{"role": "system", "content": "Original safety and project instructions"},
+                {"role": "user", "content": "Edit UI"}]
+    focused = AgentHarness._focus_request(messages, "Finish this task")
+    assert focused[0]["content"] == "Original safety and project instructions\n\nFinish this task"
+    assert messages[0]["content"] == "Original safety and project instructions"
+
+
+def test_visual_guard_waits_for_active_command_session():
+    from services.agent_harness import VISUAL_NO_EDIT_FINAL_ROUNDS
+
+    session = "session-123"
+    rounds = [("", [ToolCall(str(i), "find_files", {"pattern": str(i)})])
+              for i in range(VISUAL_NO_EDIT_FINAL_ROUNDS - 1)]
+    rounds.extend([
+        ("", [ToolCall("start", "exec_command", {"cmd": "long task"})]),
+        ("", [ToolCall("poll", "write_stdin", {"session_id": session})]),
+        ("", [ToolCall("edit", "edit_file", {"path": "a.py"})]),
+        ("Done", []),
+    ])
+    used = []
+
+    def runner(name, args):
+        used.append(name)
+        if name == "exec_command":
+            return json.dumps({"session_id": session, "completed": False, "has_more_output": False})
+        if name == "write_stdin":
+            return json.dumps({"session_id": session, "completed": True, "has_more_output": False})
+        return "Edited" if name == "edit_file" else args["pattern"]
+
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}
+    result = AgentHarness(ScriptedService(rounds), tools=[{"type": "function", "function": {"name": "find_files"}}],
+                          tool_runner=runner).run([{"role": "user", "content": [{"type": "text", "text": "Edit"}, image]}])
+    assert result.text == "Done" and result.stop_reason == "answer"
+    assert "write_stdin" in used and "edit_file" in used
+
+
+def test_completed_commands_do_not_restart_visual_discovery_budget():
+    from services.agent_harness import VISUAL_NO_EDIT_FINAL_ROUNDS
+
+    calls = [("", [ToolCall(str(i), "exec_command", {"cmd": f"search {i}"})])
+             for i in range(VISUAL_NO_EDIT_FINAL_ROUNDS + 5)]
+    service = ScriptedService(calls)
+    original = service._openai_tool_round
+
+    def respond(messages, tools, *callbacks):
+        return ("No edit was made", []) if not tools else original(messages, tools, *callbacks)
+
+    service._openai_tool_round = respond
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "exec_command"}}],
+                          tool_runner=lambda _name, args: json.dumps({
+                              "session_id": f"session-{args['cmd']}", "completed": True,
+                              "has_more_output": False,
+                          })).run([{"role": "user", "content": [
+                              {"type": "text", "text": "Edit this UI"},
+                              {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}},
+                          ]}])
+    assert result.rounds == VISUAL_NO_EDIT_FINAL_ROUNDS + 1
+    assert result.stop_reason == "stalled"
+
+
+def test_dsml_text_is_retried_as_real_tool_call():
+    markup = ('<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="write_stdin">'
+              '<｜｜DSML｜｜ parameter name="session_id" string="true">abc</｜｜DSML｜｜ parameter>'
+              '</｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>')
+    service = ScriptedService([
+        (markup, []),
+        ("", [ToolCall("poll", "write_stdin", {"session_id": "abc"})]),
+        ("Done", []),
+    ])
+    used = []
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "write_stdin"}}],
+                          tool_runner=lambda name, args: used.append((name, args)) or "complete").run(_user_messages())
+    assert result.text == "Done"
+    assert used == [("write_stdin", {"session_id": "abc"})]
+
+
+def test_repeated_dsml_is_replaced_with_clear_failure():
+    markup = '<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="write_stdin"></｜｜DSML｜｜ calls>'
+    service = ScriptedService([(markup, []), (markup, [])])
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "write_stdin"}}],
+                          tool_runner=lambda *_: "unused").run(_user_messages())
+    assert result.stop_reason == "stalled"
+    assert "DSML" not in result.text
+    assert "Действие не выполнено" in result.text
+
+
+def test_visual_finalization_never_exposes_dsml_markup():
+    from services.agent_harness import VISUAL_NO_EDIT_FINAL_ROUNDS
+
+    markup = '<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="write_stdin"></｜｜DSML｜｜ calls>'
+    service = ScriptedService([("", [ToolCall(str(i), "find_files", {"pattern": str(i)})])
+                               for i in range(VISUAL_NO_EDIT_FINAL_ROUNDS)])
+    original = service._openai_tool_round
+
+    def respond(messages, tools, *callbacks):
+        return (markup, []) if not tools else original(messages, tools, *callbacks)
+
+    service._openai_tool_round = respond
+    result = AgentHarness(service, tools=[{"type": "function", "function": {"name": "find_files"}}],
+                          tool_runner=lambda _name, args: args["pattern"]).run([
+                              {"role": "user", "content": [{"type": "text", "text": "Edit UI"},
+                                                         {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]}
+                          ])
+    assert result.stop_reason == "stalled"
+    assert "DSML" not in result.text
+    assert "Задача не завершена" in result.text
 
 
 def test_long_tool_task_compacts_observations_without_a_request_or_token_limit():

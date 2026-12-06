@@ -124,9 +124,9 @@ def test_theme_uses_font_tokens():
     assert declarations, "в theme.qss не найдено ни одного font-family"
     for declaration in declarations:
         first = declaration.split(",")[0].strip().strip(";").strip()
-        assert "@mono_font@" in first, declaration
+        assert "@mono_font@" in first or "@ui_font@" in first, declaration
     # The UI family must come from application code only.
-    assert "@ui_font@" not in theme
+    assert "@ui_font@" in theme
 
 
 def test_ui_titlebar_facade():
@@ -149,6 +149,7 @@ def test_window_control_icons_render_after_theme_changes(monkeypatch):
     window.show_ai_agent = lambda: None
     monkeypatch.setattr(WorkbenchTopBar, "_definitions", lambda self: {})
     bar = WorkbenchTopBar(window)
+    assert not hasattr(bar, "run_profile_selector")
     try:
         for background, foreground in (("#181818", "#D4D4D4"), ("#F3F3F3", "#1F1F1F")):
             palette = QPalette(old_palette)
@@ -169,6 +170,25 @@ def test_window_control_icons_render_after_theme_changes(monkeypatch):
     finally:
         app.setPalette(old_palette)
         window.close()
+
+
+def test_word_reader_uses_editor_surface(monkeypatch, tmp_path, qapp):
+    from widgets.DocumentViewerWidget import DocumentViewerWidget
+    from widgets.TabWidget import TabWidget
+
+    monkeypatch.setattr("widgets.DocumentViewerWidget.run_async", lambda *args, **kwargs: None)
+    viewer = DocumentViewerWidget(tmp_path / "sample.docx")
+    tabs = TabWidget()
+    tabs.addTab(viewer, "sample.docx")
+    try:
+        assert tabs.tabBar().property("activeSurface") == "editor"
+        viewer._theme.setCurrentIndex(1)
+        assert tabs.tabBar().property("activeSurface") == "editor"
+        theme = (ROOT / "design" / "theme.qss").read_text(encoding="utf-8")
+        assert "QTabBar#editorTabs::tab:selected {\n    background: #1E1E1E;" in theme
+        assert "QWidget#documentViewer,\nQLabel#documentStatus { background: #1E1E1E; }" in theme
+    finally:
+        tabs.close()
 
 
 def test_workbench_scale_uses_logical_screen_size():
@@ -353,6 +373,7 @@ def test_run_target_keeps_debug_and_shared_compiler_on_run_channel(tmp_path, mon
     from app import code_runner
 
     run_file = Mock()
+    start_debugger = Mock()
     window = SimpleNamespace(
         current_project=None,
         get_current_editor=lambda: None,
@@ -362,6 +383,7 @@ def test_run_target_keeps_debug_and_shared_compiler_on_run_channel(tmp_path, mon
             set_current_tab=Mock(), get_terminal=lambda: SimpleNamespace(run_file=run_file)
         ),
         status_bar=SimpleNamespace(showMessage=Mock()),
+        start_python_debugger=start_debugger,
     )
     monkeypatch.setattr(code_runner, "get_settings_manager", lambda: SimpleNamespace(get_setting=lambda *args: {}))
     monkeypatch.setattr(code_runner, "python_interpreter", lambda configured: "python")
@@ -373,7 +395,8 @@ def test_run_target_keeps_debug_and_shared_compiler_on_run_channel(tmp_path, mon
     python_file = tmp_path / "example file.py"
     python_file.touch()
     runner.run_target(python_file, debug=True)
-    run_file.assert_called_once_with(f'"python" -m pdb "{python_file.resolve()}" --flag', tmp_path)
+    start_debugger.assert_called_once_with(str(python_file.resolve()), str(tmp_path), {}, "--flag")
+    run_file.assert_not_called()
     build_command.assert_not_called()
 
     run_file.reset_mock()

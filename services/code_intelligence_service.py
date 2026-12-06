@@ -1,4 +1,4 @@
-"""Code Intelligence & Architecture Audit service for CodeLane IDE."""
+"""Code Intelligence & Architecture Audit service for Kvelyra IDE."""
 import ast
 import re
 from pathlib import Path
@@ -361,7 +361,7 @@ class CodeIntelligenceService:
 
 ### Проект: **{project_name}**
 
-> **Сформировано автоматически в CodeLane IDE** для технической документации, Code Review и системного анализа.
+> **Сформировано автоматически в Kvelyra IDE** для технической документации, Code Review и системного анализа.
 
 ---
 
@@ -483,7 +483,7 @@ class CodeIntelligenceService:
 
 ---
 
-> *Сформировано в CodeLane IDE · Project Intelligence & Quality Assurance*
+> *Сформировано в Kvelyra IDE · Project Intelligence & Quality Assurance*
 """
         return guide
 

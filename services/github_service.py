@@ -1,4 +1,4 @@
-"""GitHub integration and authentication service for CodeLane."""
+"""GitHub integration and authentication service for Kvelyra."""
 import base64
 import json
 import os
@@ -76,7 +76,7 @@ class GitHubService:
             headers={
                 "Authorization": f"token {token}",
                 "Accept": "application/vnd.github.v3+json",
-                "User-Agent": "CodeLane-IDE-Client"
+                "User-Agent": "Kvelyra-IDE-Client"
             }
         )
 
@@ -120,7 +120,7 @@ class GitHubService:
             headers={
                 "Authorization": f"token {token}",
                 "Accept": "application/vnd.github.v3+json",
-                "User-Agent": "CodeLane-IDE-Client"
+                "User-Agent": "Kvelyra-IDE-Client"
             }
         )
 
@@ -170,7 +170,7 @@ class GitHubService:
                 "Authorization": f"token {token}",
                 "Content-Type": "application/json",
                 "Accept": "application/vnd.github.v3+json",
-                "User-Agent": "CodeLane-IDE-Client"
+                "User-Agent": "Kvelyra-IDE-Client"
             },
             method="POST"
         )

@@ -494,11 +494,10 @@ class AgentTeamTab(QtWidgets.QWidget):
         self._agent_panel._record_team_message("user", text)
         self._update_agent(0, "ИИ-агент", self._goal, "Запуск")
         options = {"attachment_paths": attachment_paths} if attachment_paths else {}
-        if not attachment_paths:
-            collect_file_context = getattr(self._agent_panel, "_team_file_context", None)
-            if file_context is None and callable(collect_file_context):
-                file_context = collect_file_context()
-            options.update(file_context or {})
+        collect_file_context = getattr(self._agent_panel, "_team_file_context", None)
+        if file_context is None and callable(collect_file_context):
+            file_context = collect_file_context()
+        options.update(file_context or {})
         from services.ai_service import AIService
         if isinstance(service, AIService):
             service.config["ai_team_strategy"] = "single"  # three-stage team is paused
@@ -739,8 +738,10 @@ class AgentTeamTab(QtWidgets.QWidget):
         if cancelled:
             self._set_phase("Остановлено")
             self._archive()
-            if usage_recorded:
-                self._persist_chat_session()
+            self._agent_panel._record_team_message(
+                "assistant", "Запрос остановлен до завершения. Выполненные шаги сохранены в журнале; "
+                "правка ещё не подтверждена.")
+            self._last_result = self._goal + "\nЗапрос остановлен до завершения."
             return
         if isinstance(result, str):
             if 0 in self._roles:

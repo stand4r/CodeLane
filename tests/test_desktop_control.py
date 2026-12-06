@@ -196,6 +196,51 @@ def test_process_monitor_find_and_watch(tmp_path):
         box.process_monitor("explode")
 
 
+def test_system_catalog_and_process_list_tools(tmp_path, monkeypatch):
+    from core import system_apps
+    monkeypatch.setattr(system_apps, "installed_apps", lambda **kwargs: {
+        "count": 1, "apps": [{"name": "Editor"}], "next_offset": None})
+    monkeypatch.setattr(system_apps, "default_apps", lambda **kwargs: {
+        "count": 1, "defaults": [{"association": ".txt"}], "next_offset": None})
+    box = _toolbox(tmp_path, access_mode="read_only")
+    assert json.loads(box.installed_apps())["apps"][0]["name"] == "Editor"
+    assert json.loads(box.default_apps())["defaults"][0]["association"] == ".txt"
+    listed = json.loads(box.process_monitor("list", limit=5))
+    assert listed["count"] >= 1
+    assert len(listed["processes"]) <= 5
+    assert all("create_time" in row for row in listed["processes"])
+    assert box._allowed("process_control") is False
+    assert _toolbox(tmp_path, access_mode="full")._allowed("process_control") is True
+
+
+def test_process_control_validates_identity(tmp_path, monkeypatch):
+    box = _toolbox(tmp_path)
+    with pytest.raises(ToolError):
+        box.process_control(os.getpid(), 0, "kill")
+    with pytest.raises(ToolError):
+        box.process_control(99999999, 0, "terminate")
+
+
+def test_process_control_terminates_selected_child():
+    import psutil
+    from core.subprocess_utils import popen_hidden
+    from core.system_monitor import MonitorError, control_process
+
+    child = popen_hidden([sys.executable, "-c", "import time; time.sleep(20)"])
+    try:
+        started = psutil.Process(child.pid).create_time()
+        with pytest.raises(MonitorError):
+            control_process(child.pid, started - 10, "terminate")
+        assert child.poll() is None
+        result = control_process(child.pid, started, "terminate")
+        assert result["ok"] and result["pid"] == child.pid
+        child.wait(timeout=5)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
 def test_screenshot_saves_to_project(tmp_path, monkeypatch):
     saved = {}
     monkeypatch.setattr(desktop_control, "IS_WINDOWS", True)

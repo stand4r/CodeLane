@@ -221,7 +221,7 @@ def _goto_editor_line(window, line: int) -> None:
 
 
 def _control_workbench(window, action, payload=None):
-    """Invoke a small, explicit set of live CodeLane UI actions on the Qt thread."""
+    """Invoke a small, explicit set of live Kvelyra UI actions on the Qt thread."""
     activities = {
         "show_explorer": "explorer",
         "show_search": "search",
@@ -303,7 +303,7 @@ def _control_workbench(window, action, payload=None):
         }
         method = methods.get(action)
         if method is None:
-            raise RuntimeError(f"Неизвестное действие CodeLane: {action}")
+            raise RuntimeError(f"Неизвестное действие Kvelyra: {action}")
         getattr(window, method)()
     return {
         "action": action,
@@ -539,7 +539,7 @@ def run_workbench(window, name, payload, complete):
     if name == "read_log":
         base_path = window.app_manager.base_path
         return _background(lambda: _log_tail(base_path, payload), complete)
-    raise RuntimeError(f"Неизвестная операция CodeLane: {name}")
+    raise RuntimeError(f"Неизвестная операция Kvelyra: {name}")
 
 
 PENDING = object()

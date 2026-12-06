@@ -351,7 +351,7 @@ PROVIDERS: Dict[str, ProviderSpec] = {
         default_model_id="claude-opus-5.5",
         models=_tokenator_models(),
         hint="Тот же ключ через Claude API. Базовый URL: "
-             "https://api.tokenator.top/anthropic (сегмент /v1 добавляет CodeLane).",
+             "https://api.tokenator.top/anthropic (сегмент /v1 добавляет Kvelyra).",
     ),
     "tokenator-vpn": ProviderSpec(
         key="tokenator-vpn",

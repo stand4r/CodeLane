@@ -16,16 +16,16 @@ def test_linux_desktop_register_and_remove(tmp_path, monkeypatch):
     assert linux_desktop.is_registered() is False
     ok, errors = linux_desktop.register()
     assert ok and errors == []
-    desktop = (tmp_path / "applications" / "codelane.desktop").read_text(encoding="utf-8")
-    assert "Name=CodeLane" in desktop
+    desktop = (tmp_path / "applications" / "kvelyra.desktop").read_text(encoding="utf-8")
+    assert "Name=Kvelyra" in desktop
     assert "inode/directory" in desktop
-    assert (tmp_path / "kio" / "servicemenus" / "codelane.desktop").is_file()
-    script = tmp_path / "nautilus" / "scripts" / "Открыть в CodeLane"
+    assert (tmp_path / "kio" / "servicemenus" / "kvelyra.desktop").is_file()
+    script = tmp_path / "nautilus" / "scripts" / "Открыть в Kvelyra"
     assert script.is_file()
     assert script.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
     if os.name != "nt":
         assert script.stat().st_mode & 0o111
-    assert (tmp_path / "icons" / "hicolor" / "256x256" / "apps" / "codelane.png").is_file()
+    assert (tmp_path / "icons" / "hicolor" / "256x256" / "apps" / "kvelyra.png").is_file()
     assert linux_desktop.is_registered() is True
     removed, remove_errors = linux_desktop.unregister()
     assert removed and remove_errors == []
@@ -84,26 +84,26 @@ def _ar_members(payload: bytes) -> dict[str, bytes]:
 def test_deb_contains_launcher_and_desktop_entry(tmp_path):
     source = tmp_path / "app"
     source.mkdir()
-    (source / "main.py").write_text("print('codelane')\n", encoding="utf-8")
+    (source / "main.py").write_text("print('kvelyra')\n", encoding="utf-8")
     (source / "requirements.txt").write_text("PyQt6==6.12.1\n", encoding="utf-8")
     (source / "src").mkdir()
     (source / "src" / "icon_app_16.png").write_bytes(b"\x89PNG\r\n")
-    package = build_deb(source, tmp_path / "codelane_test.deb")
+    package = build_deb(source, tmp_path / "kvelyra_test.deb")
     members = _ar_members(package.read_bytes())
     assert set(members) >= {"debian-binary", "control.tar.gz", "data.tar.gz"}
     assert members["debian-binary"] == b"2.0\n"
     control = tarfile.open(fileobj=io.BytesIO(members["control.tar.gz"]), mode="r:gz")
     text = control.extractfile("./control").read().decode("utf-8")
-    assert text.startswith("Package: codelane\n")
+    assert text.startswith("Package: kvelyra\n")
     assert "python3-venv" in text
     postinst = control.extractfile("./postinst").read().decode("utf-8")
     assert 'python3 -m venv "$APP/.venv"' in postinst
     data = tarfile.open(fileobj=io.BytesIO(members["data.tar.gz"]), mode="r:gz")
     names = set(data.getnames())
-    assert "opt/codelane/main.py" in names
-    assert "usr/bin/codelane" in names
-    assert "usr/share/applications/codelane.desktop" in names
-    desktop = data.extractfile("usr/share/applications/codelane.desktop").read().decode("utf-8")
-    assert "Exec=/usr/bin/codelane %F" in desktop
-    launcher = data.extractfile("usr/bin/codelane").read().decode("utf-8")
-    assert "/opt/codelane/.venv/bin/python" in launcher
+    assert "opt/kvelyra/main.py" in names
+    assert "usr/bin/kvelyra" in names
+    assert "usr/share/applications/kvelyra.desktop" in names
+    desktop = data.extractfile("usr/share/applications/kvelyra.desktop").read().decode("utf-8")
+    assert "Exec=/usr/bin/kvelyra %F" in desktop
+    launcher = data.extractfile("usr/bin/kvelyra").read().decode("utf-8")
+    assert "/opt/kvelyra/.venv/bin/python" in launcher

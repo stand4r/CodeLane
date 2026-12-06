@@ -30,7 +30,7 @@ class ExtensionContext:
 
 
 class Extension:
-    """Base class for PyScribe extensions.
+    """Base class for Kvelyra extensions.
 
     Extensions implement activate(context) and may contribute commands,
     completion providers, language providers, or UI integrations through the
@@ -39,7 +39,7 @@ class Extension:
     """
 
     id = "extension"
-    name = "PyScribe Extension"
+    name = "Kvelyra Extension"
     version = "0.1.0"
 
     def activate(self, context: ExtensionContext) -> None:

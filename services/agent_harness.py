@@ -28,6 +28,7 @@ from core.logging_config import get_logger
 from services.ai_budget import CONTEXT_COMPACTION_BYTES, input_tokens, request_size, total_tokens
 from services.ai_service import AIError, AIService, ToolCall
 from services.local_evidence import MAX_EVIDENCE_PAGE, LocalEvidence
+from services.tool_discovery import match_tools
 from services.agent_context import AgentContext, CONTEXT_TOOLS, CONTEXT_TOOL_NAMES
 
 logger = get_logger("ai_agent")
@@ -61,6 +62,8 @@ MAX_TOOL_RESULT_CHARS = 2_000_000
 # answers with the cached result and asks the model to continue.
 SAME_CALL_LIMIT = 8
 STALLED_ROUND_LIMIT = 20
+VISUAL_NO_EDIT_NUDGE_ROUNDS = 4
+VISUAL_NO_EDIT_FINAL_ROUNDS = 12
 STALLED_NOTICE = "Работа остановлена. Несколько раундов подряд не дали новых результатов или изменений."
 RECENT_TOOL_CHARS = 60_000
 DISCOVERY_PREVIEW_CHARS = 800
@@ -70,6 +73,7 @@ STATE_CHANGING_TOOLS = frozenset({
     "run_terminal_command", "terminal_execute", "terminal_control", "git_change",
     "python", "git", "pytest", "pip",
     "assign_team", "delegate_task", "browser_control", "browser_navigate",
+    "computer_control", "process_control",
 })
 FILE_READ_TOOLS = frozenset({"read_file", "read_document"})
 # These actions may modify files even when they fail or return no output.
@@ -79,7 +83,7 @@ FILE_READ_INVALIDATORS = STATE_CHANGING_TOOLS | frozenset({
     "exec_command", "write_stdin",
 })
 LOOKUP_TOOL = {"type": "function", "function": {
-    "name": "lookup_tools", "description": "Схемы дополнительных инструментов по имени или описанию. Для вызова используй call_tool.",
+    "name": "lookup_tools", "description": "Найти доступные инструменты по имени, словам или описанию. Вызывай найденный инструмент по имени либо через call_tool.",
     "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}}
 CALL_TOOL = {"type": "function", "function": {
     "name": "call_tool", "description": "Вызвать дополнительный инструмент по схеме из lookup_tools.",
@@ -208,11 +212,14 @@ class AgentHarness:
     ):
         self.service = service
         self.tools = list(tools or [])
+        self._catalog = {t["function"]["name"]: t for t in self.tools
+                         if isinstance(t.get("function"), dict) and t["function"].get("name")}
         self._deferred = {}
         names = {t.get("function", {}).get("name") for t in self.tools}
         if len(names) > 18 and names.isdisjoint({"lookup_tools", "call_tool"}):
-            common = {"read_file", "read_document", "search_in_project", "list_directory", "edit_file", "write_file",
+            common = {"read_file", "read_document", "view_document_pages", "search_in_project", "list_directory", "edit_file", "write_file",
                       "find_files", "apply_patch", "exec_command", "write_stdin", "view_image",
+                      "computer_control", "desktop_state", "capture_screen", "screenshot",
                       "run_terminal_command", "terminal_execute", "terminal_output", "terminal_control", "run_project_tests",
                       "assign_team", "ask_user",
                       "delegate_task", "accept_proposal", "optimize_team", "read_local_evidence",
@@ -268,6 +275,12 @@ class AgentHarness:
         # unreadable paragraphs and looked like reasoning left in the chat.
         narration = ""
         answer = ""
+        visual_request = any(self._has_image_block(message.get("content"))
+                             for message in messages if message.get("role") == "user")
+        file_edit_done = False
+        visual_no_edit_rounds = 0
+        active_sessions: set[str] = set()
+        session_unpolled_rounds = 0
 
         while True:
             if self.should_stop():
@@ -277,6 +290,34 @@ class AgentHarness:
                 messages, tool_results, rounds + 1, self.evidence, turn_starts, self.tools, previews,
                 context=self.context,
             )
+            if active_sessions and session_unpolled_rounds >= 3:
+                request = self._focus_request(request,
+                    "Есть незавершённая команда. Получи её вывод через write_stdin для session_id: "
+                    + ", ".join(sorted(active_sessions)) + ".")
+            if visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_NUDGE_ROUNDS:
+                request = self._focus_request(request,
+                    "Ты уже изучил изображение и инструменты. Сейчас внеси конкретное изменение "
+                    "для задачи пользователя или честно объясни препятствие. Не продолжай обзор без цели.")
+            if visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_FINAL_ROUNDS:
+                request = self._focus_request(request,
+                    "Заверши текущий ответ сейчас. Инструменты в этом раунде недоступны. "
+                    "Скажи, что реально сделано и что осталось; не утверждай, что правка выполнена без проверки.")
+                text, _ = self._one_round(request, usage, tools_override=[])
+                rounds += 1
+                if self._tool_markup_as_text(text):
+                    retry = self._focus_request(request,
+                        "Предыдущий ответ содержал разметку вызова инструмента вместо ответа. "
+                        "Напиши только обычный текст по-русски, без DSML и без вызовов инструментов.")
+                    text, _ = self._one_round(retry, usage, tools_override=[])
+                    rounds += 1
+                answer = text.strip() or (
+                    "Запрос остановлен после длительного цикла инструментов без изменения файлов. "
+                    "Попробуйте уточнить задачу или продолжить её отдельным сообщением.")
+                if self._tool_markup_as_text(answer):
+                    answer = ("Провайдер вывел служебный вызов инструмента как текст. "
+                              "Задача не завершена; повторите запрос или смените модель.")
+                stop_reason = "stalled"
+                break
             self.context.request_bytes = request_size(request, self.tools)
             text, calls = self._one_round(request, usage)
             rounds += 1
@@ -287,6 +328,18 @@ class AgentHarness:
 
             if self.service.truncated and calls:
                 raise AIError("Ответ достиг лимита токенов. Неполные команды пропущены.")
+
+            if not calls and self._tool_markup_as_text(text):
+                retry = self._focus_request(request,
+                    "Ты вывел DSML-разметку вызова инструмента как текст. "
+                    "Используй настоящий вызов доступной функции или ответь обычным текстом без служебной разметки.")
+                text, calls = self._one_round(retry, usage)
+                rounds += 1
+                if not calls and self._tool_markup_as_text(text):
+                    answer = ("Провайдер повторно вывел вызов инструмента как текст. "
+                              "Действие не выполнено; повторите запрос или смените модель.")
+                    stop_reason = "stalled"
+                    break
 
             if not calls:
                 answer = text
@@ -306,12 +359,29 @@ class AgentHarness:
             messages = self._append_assistant_turn(messages, text, calls)
             images = []
             progressed = False
+            polled_session = False
+            had_active_session = bool(active_sessions)
             for call in calls:
                 if self.should_stop():
                     break
                 resolved = self._resolve_call(call)
                 result_index = len(messages)
                 signature, run = self._handle_call(messages, resolved, runs, seen_calls)
+                if run.ok and resolved.name in {"exec_command", "write_stdin"}:
+                    try:
+                        state = json.loads(run.output)
+                    except (ValueError, TypeError):
+                        state = {}
+                    session_id = state.get("session_id") if isinstance(state, dict) else None
+                    if isinstance(session_id, str) and session_id:
+                        polled_session = True
+                        if state.get("completed") and not state.get("has_more_output"):
+                            active_sessions.discard(session_id)
+                        else:
+                            active_sessions.add(session_id)
+                if run.ok and resolved.name in {"apply_patch", "edit_file", "write_file", "editor_save",
+                                                "explorer_edit"}:
+                    file_edit_done = True
                 if len(messages) > result_index + 1:
                     images.append(messages.pop())
                 tool_results.append((result_index, rounds))
@@ -334,6 +404,16 @@ class AgentHarness:
                         seen_calls.clear()
                         observations = {item for item in observations if item[0] in STATE_CHANGING_TOOLS}
             messages.extend(images)
+            if polled_session:
+                session_unpolled_rounds = 0
+            elif active_sessions:
+                session_unpolled_rounds += 1
+                if session_unpolled_rounds >= 8:
+                    active_sessions.clear()
+            if file_edit_done:
+                visual_no_edit_rounds = 0
+            elif not active_sessions and not (had_active_session and polled_session):
+                visual_no_edit_rounds += 1
             stalled_rounds = 0 if progressed else stalled_rounds + 1
             if stalled_rounds >= STALLED_ROUND_LIMIT and not self.should_stop():
                 stop_reason = "stalled"
@@ -350,6 +430,9 @@ class AgentHarness:
         logger.info("AI task: rounds=%d input_tokens=%s cached_tokens=%s cache_hit_rate=%s total_tokens=%s stop=%s",
                     rounds, incoming, cached, f"{cached / incoming:.1%}" if incoming and cached is not None else None,
                     total_tokens(measured), stop_reason)
+        if stop_reason in {"stopped", "stalled"}:
+            logger.info("AI task last tools: %s", ", ".join(
+                f"{run.name}({'ok' if run.ok else 'error'}, {run.duration_ms}ms)" for run in runs[-12:]))
         if not answer.strip() and stop_reason == "answer":
             stop_reason = "empty"
         return AgentResult(
@@ -370,6 +453,15 @@ class AgentHarness:
         previews = previews if previews is not None else {}
         context = context if context is not None else AgentContext()
         force = context.force_compaction
+        # A user attachment (or an old screenshot) used to be sent again on
+        # every tool round. Keep it for two rounds, then let the agent reopen
+        # the local file or capture a fresh frame if it needs another look.
+        if len(turn_starts) >= 2:
+            for index in range(min(turn_starts[-2], len(request))):
+                content = request[index].get("content")
+                archived = AgentHarness._archive_image_blocks(content)
+                if archived is not content:
+                    request[index] = {**request[index], "content": archived}
         # Keep the first observation and reference it in later identical results.
         # File reads are reused within a run until an action invalidates them.
         first_observation = {}
@@ -436,6 +528,47 @@ class AgentHarness:
         return compact
 
     @staticmethod
+    def _archive_image_blocks(value):
+        if isinstance(value, dict):
+            if value.get("type") in {"image", "image_url"}:
+                return {"type": "text", "text": "Изображение уже было показано. "
+                        "Если нужен повторный просмотр, вызови view_image или инструмент снимка экрана."}
+            content = value.get("content")
+            if isinstance(content, (dict, list)):
+                archived = AgentHarness._archive_image_blocks(content)
+                if archived is not content:
+                    return {**value, "content": archived}
+        elif isinstance(value, list):
+            archived = [AgentHarness._archive_image_blocks(item) for item in value]
+            if any(new is not old for new, old in zip(archived, value)):
+                return archived
+        return value
+
+    @staticmethod
+    def _has_image_block(value):
+        if isinstance(value, dict):
+            return value.get("type") in {"image", "image_url"} or any(
+                AgentHarness._has_image_block(item) for item in value.values()
+                if isinstance(item, (dict, list)))
+        if isinstance(value, list):
+            return any(AgentHarness._has_image_block(item) for item in value)
+        return False
+
+    @staticmethod
+    def _tool_markup_as_text(value):
+        text = str(value or "")
+        return "<｜｜DSML｜｜" in text or "<||DSML||" in text
+
+    @staticmethod
+    def _focus_request(messages, instruction):
+        focused = list(messages)
+        for index, message in enumerate(focused):
+            if message.get("role") == "system":
+                focused[index] = {**message, "content": str(message.get("content") or "") + "\n\n" + instruction}
+                return focused
+        return [{"role": "system", "content": instruction}, *focused]
+
+    @staticmethod
     def _archive_completed_edits(messages, evidence):
         """Keep exact patches locally once acknowledged and preserve tool-call groups."""
         turns = [i for i, message in enumerate(messages) if message.get("tool_calls")]
@@ -477,7 +610,7 @@ class AgentHarness:
 
     # One request + transient-error retries
     def _one_round(self, messages: List[Dict[str, Any]],
-                   usage: AgentUsage) -> tuple[str, List[ToolCall]]:
+                   usage: AgentUsage, tools_override=None) -> tuple[str, List[ToolCall]]:
         for attempt in range(RETRY_ATTEMPTS):
             if self.should_stop():
                 return "", []
@@ -487,9 +620,10 @@ class AgentHarness:
             if self.on_request:
                 self.on_request()
             try:
+                offered_tools = self.tools if tools_override is None else tools_override
                 if self.service.is_anthropic:
                     blocks, calls = self.service._anthropic_tool_round(
-                        messages, self.tools, self._text_callback, self._reasoning_callback)
+                        messages, offered_tools, self._text_callback, self._reasoning_callback)
                     text = "".join(
                         str(block.get("text") or "")
                         for block in blocks
@@ -498,7 +632,7 @@ class AgentHarness:
                         self._pending_blocks = blocks
                 else:
                     text, calls = self.service._openai_tool_round(
-                        messages, self.tools, self._text_callback, self._reasoning_callback)
+                        messages, offered_tools, self._text_callback, self._reasoning_callback)
                 succeeded = True
                 return text, calls
             except (AIError, ConnectionError, IncompleteRead, TimeoutError) as exc:
@@ -526,7 +660,7 @@ class AgentHarness:
     def _resolve_call(self, call):
         if call.name == "call_tool" and isinstance(call.arguments, dict):
             name, args = call.arguments.get("name"), call.arguments.get("arguments")
-            if isinstance(name, str) and name in self._deferred and isinstance(args, dict):
+            if isinstance(name, str) and name in self._catalog and isinstance(args, dict):
                 return ToolCall(call.id, name, args)
         return call
 
@@ -653,15 +787,12 @@ class AgentHarness:
                 output = self.context.call(call.name, call.arguments, self.evidence)
             except (TypeError, ValueError) as exc:
                 output, ok = f"Ошибка контекста: {exc}", False
-        elif call.name == "lookup_tools" and self._deferred:
+        elif call.name == "lookup_tools" and self._catalog:
             query = str(call.arguments.get("query", "")).strip().casefold()
-            matches = [name for name, tool in self._deferred.items()
-                       if query in name.casefold() or query in tool["function"].get("description", "").casefold()]
-            if query in self._deferred:
-                matches = [query]
-            output = json.dumps([self._deferred[name]["function"] for name in matches]
+            matches = match_tools(self._catalog, query)
+            output = json.dumps([self._catalog[name]["function"] for name in matches]
                                 if query and len(matches) <= 5 else matches, ensure_ascii=False)
-            if not query or len(matches) > 5:
+            if len(matches) > 5:
                 output += " Уточни имя для получения схемы."
             ok = bool(matches)
         elif call.name == "call_tool":
@@ -686,7 +817,7 @@ class AgentHarness:
         image_data = output if isinstance(output, dict) and "__image__" in output else None
         text = (image_data.get("description", "Снимок экрана передан модели.") if image_data else
                 "" if output is None else str(output))
-        if text.startswith(("Ошибка MCP CodeLane:", "Ошибка:", "Ошибка правки:", "Неизвестный инструмент.")):
+        if text.startswith(("Ошибка MCP Kvelyra:", "Ошибка:", "Ошибка правки:", "Неизвестный инструмент.")):
             ok = False
         if call.name == "apply_patch" and ok:
             try:

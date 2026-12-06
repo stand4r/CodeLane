@@ -1,4 +1,4 @@
-"""Tool schemas and access requirements for CodeLane's workbench."""
+"""Tool schemas and access requirements for Kvelyra's workbench."""
 import os
 
 
@@ -25,7 +25,7 @@ TOOLS = {
                    {"action": choice("stage", "unstage", "commit"), "path": TEXT, "message": TEXT}, ["action"]),
     "explorer_reveal": ("read", "Выделить файл или папку в Проводнике проекта.",
                         {"path": TEXT}, ["path"]),
-    "explorer_open": ("read", "Открыть файл проекта в подходящей вкладке CodeLane.",
+    "explorer_open": ("read", "Открыть файл проекта в подходящей вкладке Kvelyra.",
                        {"path": TEXT}, ["path"]),
     "explorer_edit": ("write", "Создать папку, удалить, переименовать или переместить путь проекта. "
                                "move требует destination, для папки при delete нужен recursive=true.",
@@ -73,13 +73,13 @@ TOOLS = {
                          {"command": TEXT, "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 90}}, ["command"]),
     "workbench_control": (
         "command",
-        "Управлять интерфейсом CodeLane напрямую, без мыши и снимков экрана: "
+        "Управлять интерфейсом Kvelyra напрямую, без мыши и снимков экрана: "
         "панели, редактор, терминал, сохранение и запуск файла. "
         "Адрес и поиск открываются в "
         + ("браузере Windows по умолчанию. " if os.name == "nt" else "браузере по умолчанию. ")
         + "Файл с путём создавай через write_file. Вкладки — "
         "editor_control и terminal_control. "
-        "computer_control не используй для самого CodeLane.",
+        "computer_control не используй для самого Kvelyra.",
         {"action": choice(
             "show_explorer", "show_search", "show_git", "show_todo", "show_intelligence",
             "show_settings", "show_extensions", "show_browser", "show_documentation",
@@ -91,6 +91,6 @@ TOOLS = {
         ), "line": NUMBER},
         ["action"],
     ),
-    "read_log": ("read", "Прочитать хвост журнала CodeLane. Выбери application, activity или crash.",
+    "read_log": ("read", "Прочитать хвост журнала Kvelyra. Выбери application, activity или crash.",
                  {"kind": choice("application", "activity", "crash"), "lines": NUMBER}, ["kind"]),
 }

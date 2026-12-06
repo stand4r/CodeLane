@@ -1,4 +1,4 @@
-"""CodeLane application lifecycle, settings management, and bootstrap."""
+"""Kvelyra application lifecycle, settings management, and bootstrap."""
 from __future__ import annotations
 
 import os
@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import QApplication
 
 from app.styling import _set_windows_app_identity, setup_application_style
 from core.logging_config import configure_logging, get_logger
-from core.single_instance import SingleInstance
 from utils.programs import loadRecent, loadSession
 from utils.settings_manager import get_settings_manager, init_settings_manager
 
@@ -64,7 +63,7 @@ class ApplicationManager:
         if os.name != "nt":
             raw_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
             config_root = Path(raw_home) if raw_home else Path.home() / ".config"
-            config_path = config_root / "CodeLane" / "settings.json"
+            config_path = config_root / "Kvelyra" / "settings.json"
         elif getattr(sys, "frozen", False):
             user_root = Path(os.environ.get("APPDATA", Path.home())) / "PyScribe"
             config_path = user_root / "settings.json"
@@ -210,7 +209,7 @@ def _run_smoke_test(app, window, project, python):
 
 
 def main():
-    """CodeLane main entry function."""
+    """Kvelyra main entry function."""
     _set_windows_app_identity()
     smoke = sys.argv[2:] if sys.argv[1:2] == ["--smoke-test"] else None
     if smoke is not None and (len(smoke) != 2 or not Path(smoke[0]).is_dir()):
@@ -226,16 +225,11 @@ def main():
         base_path = Path(__file__).resolve().parent.parent
 
     app = QApplication(sys.argv)
-    app.setApplicationName("CodeLane")
+    app.setApplicationName("Kvelyra")
     if os.name != "nt":
-        app.setDesktopFileName("codelane")
+        app.setDesktopFileName("kvelyra")
     from utils.toolchain_detector import start_toolchain_detection
     start_toolchain_detection()
-
-    instance = SingleInstance("PyScribe")
-    if smoke is None and not instance.acquire(sys.argv[1:]):
-        return
-    app._pyscribe_instance = instance
 
     from core.logging_config import install_diagnostics
     install_diagnostics(base_path)
@@ -245,7 +239,7 @@ def main():
     install_activity_log(app, base_path)
     setup_application_style(app, base_path)
 
-    # Отложенные задания, чей экземпляр CodeLane закрылся аварийно, остаются
+    # Отложенные задания, чей экземпляр Kvelyra закрылся аварийно, остаются
     # в состоянии running и блокируют проект. Восстанавливаем их до первого
     # тика планировщика; сбой восстановления не должен ломать запуск.
     from core.job_recovery import recover_interrupted, start_heartbeat
@@ -291,7 +285,6 @@ def main():
             except Exception:  # noqa: BLE001 - never break the launch
                 logger.exception("Не удалось открыть %s", argument)
 
-    instance.message_received.connect(handle_external)
     app.aboutToQuit.connect(window.finalize_application)
     window.showMaximized()
     handle = window.windowHandle()

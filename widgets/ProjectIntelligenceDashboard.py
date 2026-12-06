@@ -612,10 +612,29 @@ class ProjectGraphEditorWidget(QtWidgets.QWidget):
         function_id = self.function_combo.currentData() or None
         if hasattr(self, 'loading_overlay'):
             self.loading_overlay.start('Построение графа зависимостей...', 'Расчёт связей и расположения узлов...')
-            QtWidgets.QApplication.processEvents()
-        nodes, edges = self.engine.graph_data(mode, file_path, function_id)
-        self.graph.set_graph(nodes, edges, mode)
-        if hasattr(self, 'loading_overlay'):
+        generation = getattr(self, '_graph_generation', 0) + 1
+        self._graph_generation = generation
+        engine = self.engine
+        run_async(
+            lambda: engine.graph_data(mode, file_path, function_id),
+            on_done=lambda data: self._graph_data_ready(generation, mode, data),
+            on_error=lambda error: self._graph_data_failed(generation, error),
+            parent=self,
+        )
+
+    def _graph_data_failed(self, generation, error):
+        if generation != self._graph_generation:
+            return
+        self.loading_overlay.stop()
+        self.status.setText(f'Ошибка построения графа: {error}')
+
+    def _graph_data_ready(self, generation, mode, data):
+        if generation != self._graph_generation:
+            return
+        nodes, edges = data
+        try:
+            self.graph.set_graph(nodes, edges, mode)
+        finally:
             self.loading_overlay.stop()
         self.file_combo.setEnabled(mode in {'classes', 'functions', 'variables'})
         self.function_combo.setEnabled(mode == 'variables')

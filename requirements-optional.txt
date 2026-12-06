@@ -1,0 +1,22 @@
+-r requirements.txt
+
+# PDF, Office, databases, remote terminal and advanced analysis.
+PyMuPDF
+pylint
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+PyMySQL[rsa]>=1.1,<2
+pyodbc>=5.2,<6; sys_platform == "win32"
+sqlparse>=0.5,<1
+python-dotenv>=1.0,<2
+ansi2html==1.7.0
+asyncssh==2.24.1
+tree-sitter-language-pack==1.9.1
+lief>=0.16
+capstone>=5.0
+radon>=6.0
+bandit>=1.7
+networkx>=3.2
+openpyxl>=3.1
+python-docx>=1.1
+defusedxml>=0.7.1

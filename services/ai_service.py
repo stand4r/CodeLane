@@ -1,4 +1,4 @@
-"""CodeLane AI assistant service.
+"""Kvelyra AI assistant service.
 
 Talks to LLM providers over two wire protocols, both implemented with the Python
 standard library only (no extra dependencies, works in the frozen executable):
@@ -100,24 +100,25 @@ REASONING_SHORT = {"auto": "Авто", "none": "Нет", "low": "Низк.",
 ANTHROPIC_THINKING_BUDGET = {"low": 2048, "medium": 8192, "high": 16000}
 
 PROJECT_SEARCH_PROMPT = (
-    "Код ищи через search_in_project(regex=true, glob, queries, context_lines=1–3); "
-    "read_file — для короткого диапазона. Пути: find_files; документы: read_document. "
-    "Не перечитывай неизменённые фрагменты; сокращённые результаты восстанавливай через read_local_evidence. "
-    "Сложную задачу веди через update_plan. Перед compact_context сохрани решения и следующий шаг. "
-    "Патчи: apply_patch. Команды: exec_command и write_stdin до completed=true; проверяй exit_code."
+    "Для малой правки: несколько search_in_project(regex=true, glob); "
+    "read_file — для короткого диапазона 1–3 файлов; затем apply_patch. Не повторяй поиск без причины. "
+    "Пути ищи через find_files, текст документов — read_document. "
+    "PDF/Word со сканами смотри через view_document_pages: офлайн до 3 страниц на 4K кадр, затем next_offset. "
+    "Длинный результат восстанови через read_local_evidence; сложную задачу планируй через update_plan. "
+    "Команды: exec_command, затем write_stdin до completed=true; проверяй exit_code."
 )
 
 SYSTEM_PROMPT = (
-    "Ты инженерный ассистент CodeLane. Отвечай по-русски. "
+    "Ты инженерный ассистент Kvelyra. Отвечай по-русски. "
     "Сначала итог в одном-двух предложениях, затем детали. "
     "Без приветствий и без пересказа вопроса. "
-    "Короткие абзацы; шаги — нумерованным списком; ## только если разделов несколько. "
+    "Короткие абзацы. "
     "Имена, пути и команды — в `обратных кавычках`, место в коде — как `путь:строка`. "
     "Код — блоком ```язык и только нужный фрагмент. "
     "Если правка уже внесена, напиши что изменилось и зачем, без дампа файла. "
     "Действуй доступными инструментами, сохраняй чужие правки. "
     "Открытые файлы правь в буфере; editor_save — по запросу. "
-    "Интерфейс CodeLane управляй напрямую: workbench_control, editor_control, "
+    "Интерфейс Kvelyra управляй напрямую: workbench_control, editor_control, "
     "terminal_control. Адреса открывай в "
     + ("браузере Windows по умолчанию. " if os.name == "nt" else "браузере по умолчанию. ")
     + "computer_control и снимки экрана — "
@@ -135,7 +136,7 @@ SYSTEM_PROMPT = (
 # Base prompt for teaching mode: same assistant identity, but WITHOUT the
 # "give ready-to-run code" instruction, which would fight the Socratic rules.
 PROMPT_FOR_TEACHING_BASE = (
-    "Ты — CodeLane AI, встроенный инженерный ассистент в IDE CodeLane. "
+    "Ты — Kvelyra AI, встроенный инженерный ассистент в IDE Kvelyra. "
     "Отвечай по-русски, кратко и по делу. "
     "Не выдумывай API: если данных не хватает, задай уточняющий вопрос. "
     "Если тебе доступны инструменты (MCP) — используй их, когда нужны файлы проекта "
@@ -253,7 +254,7 @@ class ToolCall:
 
 @dataclass
 class AIService:
-    """Provider-agnostic chat client for CodeLane."""
+    """Provider-agnostic chat client for Kvelyra."""
 
     config: Dict = field(default_factory=dict)
     timeout: int = DEFAULT_TIMEOUT
@@ -767,7 +768,7 @@ class AIService:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "CodeLane/1.0 AI",
+            "User-Agent": "Kvelyra/1.0 AI",
         }
         if self.is_anthropic:
             # Claude uses its own auth + version headers.

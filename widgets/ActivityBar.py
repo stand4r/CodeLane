@@ -17,9 +17,9 @@ class _ActivityIndicator(QtWidgets.QWidget):
         super().__init__(parent)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._accent = QtGui.QColor("#0078D4")
-        from widgets.animations import DURATION
+        from widgets.animations import DURATION, motion_duration
         self._anim = QtCore.QPropertyAnimation(self, b"geometry", self)
-        self._anim.setDuration(DURATION["fast"])
+        self._anim.setDuration(motion_duration(DURATION["fast"]))
         self._anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
 
     def set_accent(self, color: str):
@@ -32,6 +32,8 @@ class _ActivityIndicator(QtWidgets.QWidget):
                 return
         self._anim.stop()
         if self.isVisible() and self.geometry() != target_rect:
+            from widgets.animations import DURATION, motion_duration
+            self._anim.setDuration(motion_duration(DURATION["fast"]))
             self._anim.setStartValue(self.geometry())
             self._anim.setEndValue(target_rect)
             self._anim.start()

@@ -123,7 +123,7 @@ def test_table_viewer_widget_header_toggle():
         assert viewer.source_model.get_headers() == ["Колонка 1", "Колонка 2", "Колонка 3"]
 
 
-def test_table_viewer_widget_excel_multi_sheet():
+def test_table_viewer_widget_excel_multi_sheet(qtbot):
     _app()
     with tempfile.TemporaryDirectory() as td:
         xlsx_file = Path(td) / "workbook.xlsx"
@@ -142,6 +142,7 @@ def test_table_viewer_widget_excel_multi_sheet():
         wb.close()
 
         viewer = TableViewerWidget(str(xlsx_file))
+        qtbot.waitUntil(lambda: len(viewer.sheets_data) == 2, timeout=3000)
         assert len(viewer.sheets_data) == 2
         assert "Sales" in viewer.sheets_data
         assert "Costs" in viewer.sheets_data
@@ -152,6 +153,34 @@ def test_table_viewer_widget_excel_multi_sheet():
         viewer.sheet_tab_bar.setCurrentIndex(1)
         assert viewer.current_sheet == "Costs"
         assert viewer.source_model.rowCount() == 1
+
+
+def test_large_csv_load_keeps_event_loop_responsive(qtbot, tmp_path, monkeypatch):
+    from threading import Event
+
+    path = tmp_path / "large.csv"
+    path.write_text("name,value\n" + ("item," + "x" * 1000 + "\n") * 1100,
+                    encoding="utf-8")
+    started, release = Event(), Event()
+    original = TableViewerWidget._decode_bytes
+
+    def decode(data, encoding):
+        started.set()
+        assert release.wait(3)
+        return original(data, encoding)
+
+    monkeypatch.setattr(TableViewerWidget, "_decode_bytes", staticmethod(decode))
+    viewer = TableViewerWidget(str(path))
+    qtbot.addWidget(viewer)
+    try:
+        assert started.wait(1)
+        ticks = []
+        QtCore.QTimer.singleShot(0, lambda: ticks.append(True))
+        qtbot.waitUntil(lambda: bool(ticks), timeout=500)
+        assert viewer.source_model is None
+    finally:
+        release.set()
+    qtbot.waitUntil(lambda: viewer.source_model is not None, timeout=5000)
 
 
 def test_table_viewer_selection_statistics():

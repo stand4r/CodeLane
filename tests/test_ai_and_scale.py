@@ -596,10 +596,10 @@ def test_tokenator_provider_is_one_account_with_four_routes():
     # Russia without a VPN vs. the VPN route.
     assert get_provider("tokenator").base_url == "https://api.tokenator.top/v1"
     assert get_provider("tokenator-claude").base_url == \
-        "https://api.tokenator.top/anthropic/v1"
+        "https://api.tokenator.top/anthropic"
     assert get_provider("tokenator-vpn").base_url == "https://api.tokenator.cloud/v1"
     assert get_provider("tokenator-claude-vpn").base_url == \
-        "https://api.tokenator.cloud/anthropic/v1"
+        "https://api.tokenator.cloud/anthropic"
     # OpenAI-compatible vs. the native Claude wire protocol.
     assert get_provider("tokenator").kind == "openai"
     assert get_provider("tokenator-vpn").kind == "openai"
@@ -876,7 +876,7 @@ def test_tokenator_settings_share_one_key_between_routes():
     provider.setCurrentIndex(provider.findData("tokenator-claude"))
     assert widget.controls['ai_api_key'].text() == "sk-tkn-test"
     assert widget.controls['ai_base_url'].text() == \
-        "https://api.tokenator.top/anthropic/v1"
+            "https://api.tokenator.top/anthropic"
     values = widget._collect_ai_settings()
     assert values['ai_provider'] == "tokenator-claude"
     assert values['ai_model'] == "claude-opus-5.5"
@@ -1510,7 +1510,7 @@ def test_panel_reasoning_chip_reflects_setting():
             assert panel._reasoning_effort() == "high"
             assert "Выс" in panel.reasoning_btn.text(), panel.reasoning_btn.text()
             labels = [action.text() for action in panel._reasoning_menu.actions()]
-            assert len(labels) == 5, labels
+            assert len(labels) == 6, labels
         finally:
             panel.deleteLater()
     finally:
@@ -1754,6 +1754,7 @@ def test_ai_panel_typography_scale_matches_chat(monkeypatch):
         "editor_font_size": 15,
         "ui_font": "Segoe UI",
         "ui_font_size": 14,
+        "terminal_font_size": 14,
     }
     monkeypatch.setattr(settings_manager, "get_settings_manager", lambda: SimpleNamespace(get_setting=settings.get))
     monkeypatch.setattr(terminal_module, "get_settings_manager", settings_manager.get_settings_manager)
