@@ -302,12 +302,16 @@ class _Builtin:
         return None
 
     def call_tool(self, name: str, arguments: Optional[dict]) -> str:
+        if not isinstance(arguments, dict):
+            return "Ошибка: аргументы инструмента должны быть объектом."
         try:
-            return self._call(name, arguments or {})
+            return self._call(name, arguments)
         except ValueError as exc:
             return f"Ошибка: {exc}"
         except OSError as exc:
             return f"Ошибка: не удалось записать заметки — {exc}"
+        except Exception as exc:
+            return f"Ошибка: {type(exc).__name__}: {exc}"
 
     def _definitions(self) -> List[MCPTool]:
         raise NotImplementedError

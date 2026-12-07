@@ -11,6 +11,21 @@ from services.agent_tools import LocalToolbox, ToolError
 from services.ide_mcp import IDEMCP
 
 
+@pytest.mark.parametrize("filename", ["test_checkout.py", "checkout_test.py"])
+def test_project_tests_discover_root_tests_without_configuration(tmp_path, monkeypatch, filename):
+    (tmp_path / filename).write_text("def test_example():\n    assert True\n", encoding="utf-8")
+    box = LocalToolbox(str(tmp_path))
+    commands = []
+
+    def run(arguments, timeout):
+        commands.append(arguments)
+        return "Код возврата: 0\n1 passed"
+
+    monkeypatch.setattr(box, "_run_project_command", run)
+    assert "1 passed" in box.run_project_tests()
+    assert len(commands) == 1 and commands[0][1:] == ["-m", "pytest", "-q"]
+
+
 def test_patch_preflights_all_files_and_applies_add_update_move_delete(tmp_path):
     (tmp_path / "a.py").write_text("first\nold\nlast\n", encoding="utf-8")
     (tmp_path / "delete.txt").write_text("bye", encoding="utf-8")

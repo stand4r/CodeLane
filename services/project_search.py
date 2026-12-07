@@ -31,6 +31,14 @@ def search_project(root, *, query="", queries=None, glob="", regex=False,
         raise ToolError("context_lines должен быть от 0 до 10.")
     if type(max_results) is not int or not 1 <= max_results <= 500:
         raise ToolError("max_results должен быть от 1 до 500.")
+    if (output_mode == "content" and not regex and not glob
+            and not (should_stop and should_stop())):
+        # Names, issue codes and debt tags are answered from the project graph.
+        # A miss falls through to the text scan, which still finds assignments.
+        from core.project_graph import answer_identifiers
+        offline = answer_identifiers(root, terms, min(max_results, 12))
+        if offline:
+            return offline
     matchers = []
     if regex:
         if _stdlib_regex:

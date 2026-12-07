@@ -11,8 +11,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from PyQt6 import QtCore, QtWidgets
-from core.project_tasks import CodeTaskScanner, Task, TaskStore
-from widgets.TodoPanel import CheckCircleButton, StarButton, TaskCardWidget, TodoPanel
+from core.project_tasks import CodeTaskScanner, Task, TaskAnchor, TaskStore
+from widgets.TodoPanel import (
+    AnchorChip,
+    CheckCircleButton,
+    StarButton,
+    TaskCardWidget,
+    TodoPanel,
+)
 
 
 @pytest.fixture(scope="session")
@@ -86,6 +92,19 @@ class DummyMainWindow:
 
     def get_current_editor(self):
         return self._current_editor
+
+
+class AnchoredMainWindow(DummyMainWindow):
+    """Окно, которое «видит» место в проекте: объект кода под курсором."""
+
+    def __init__(self, anchor: TaskAnchor | None = None):
+        super().__init__()
+        self.anchor = anchor or TaskAnchor.for_symbol(
+            "src/app.py", "Widget.paint", 7, "method"
+        )
+
+    def capture_task_anchor(self):
+        return self.anchor
 
 
 def test_todo_panel_initialization(qapp):
@@ -237,3 +256,108 @@ def test_todo_panel_live_badge_signal(qapp):
         last_count, last_urgent = badges[-1]
         assert last_count == 2
         assert last_urgent is True
+
+
+# =============================================================================
+# 4. Метки задач по проекту
+# =============================================================================
+def test_todo_panel_anchor_hint_and_pin(qapp):
+    with tempfile.TemporaryDirectory() as td:
+        panel = TodoPanel(main_window=AnchoredMainWindow())
+        panel.set_project(td)
+
+        assert "Widget.paint" in panel.anchor_hint.text()
+        assert "app.py:7" in panel.anchor_hint.text()
+
+        panel.btn_pin.setChecked(False)
+        assert "Без привязки" in panel.anchor_hint.text()
+
+        panel.btn_pin.setChecked(True)
+        panel.input_task_title.setText("Починить отрисовку виджета")
+        panel._create_quick_task()
+
+        task = panel.task_store.tasks[0]
+        assert task.has_anchor
+        assert task.anchor.kind == "symbol"
+        assert task.anchor.symbol == "Widget.paint"
+        assert task.file == "src/app.py" and task.line == 7
+
+
+def test_todo_panel_without_pin_creates_task_without_mark(qapp):
+    with tempfile.TemporaryDirectory() as td:
+        panel = TodoPanel(main_window=AnchoredMainWindow())
+        panel.set_project(td)
+        panel.btn_pin.setChecked(False)
+        panel.input_task_title.setText("Задача без метки")
+        panel._create_quick_task()
+
+        task = panel.task_store.tasks[0]
+        assert not task.has_anchor
+        assert task.file == "" and task.line == 0
+
+
+def test_todo_panel_card_shows_anchor_chip(qapp):
+    with tempfile.TemporaryDirectory() as td:
+        panel = TodoPanel(main_window=AnchoredMainWindow())
+        panel.set_project(td)
+        panel.task_store.add(
+            "Задача с меткой",
+            anchor=TaskAnchor.for_symbol("src/app.py", "Widget.paint", 7, "method"),
+        )
+        panel._render_tasks()
+
+        card = panel.cards_container.findChildren(TaskCardWidget)[0]
+        chip = card.findChild(AnchorChip)
+        assert chip is not None
+        assert "Widget.paint" in chip.text()
+        assert "app.py:7" in chip.text()
+        assert not chip.isHidden()
+
+        jumped = []
+        panel.open_location_requested.connect(lambda f, l: jumped.append((f, l)))
+        chip.click()
+        assert jumped == [(str(Path(td).resolve() / "src" / "app.py"), 7)]
+
+
+def test_todo_panel_rebind_and_unanchor_task(qapp):
+    with tempfile.TemporaryDirectory() as td:
+        window = AnchoredMainWindow(
+            TaskAnchor.for_symbol("src/helper.py", "Helper.run", 3, "method")
+        )
+        panel = TodoPanel(main_window=window)
+        panel.set_project(td)
+        task = panel.task_store.add("Задача с кодом", file="src/old.py", line=4)
+        panel._render_tasks()
+
+        panel._on_task_rebind_requested(task.id)
+        rebound = panel.task_store.find(task.id)
+        assert rebound.anchor.kind == "symbol"
+        assert rebound.anchor.symbol == "Helper.run"
+        assert rebound.file == "src/helper.py" and rebound.line == 3
+
+        panel._on_task_unanchor_requested(task.id)
+        plain = panel.task_store.find(task.id)
+        assert not plain.has_anchor
+        assert plain.file == "" and plain.line == 0
+
+
+def test_todo_panel_refresh_follows_moved_symbol(qapp, tmp_path):
+    source = tmp_path / "app.py"
+    source.write_text("class Widget:\n    def paint(self):\n        return 1\n",
+                      encoding="utf-8")
+    panel = TodoPanel(main_window=AnchoredMainWindow())
+    panel.set_project(tmp_path)
+    task = panel.task_store.add(
+        "Доделать отрисовку",
+        anchor=TaskAnchor.for_symbol("app.py", "Widget.paint"),
+    )
+    assert task.anchor.line == 2
+
+    source.write_text("\n\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+    panel.refresh_tasks()
+
+    refreshed = panel.task_store.find(task.id)
+    assert refreshed.anchor.line == 4
+    assert getattr(refreshed, "anchor_state") == "moved"
+    chip = panel.cards_container.findChild(AnchorChip)
+    assert chip is not None and "перемещено" in chip.text()

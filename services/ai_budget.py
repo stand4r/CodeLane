@@ -8,14 +8,18 @@ def clip_utf8(text, limit):
     return text[:limit].encode("utf-8", errors="replace")[:limit].decode("utf-8", errors="ignore")
 
 
-def request_size(messages, tools=()):
-    """Size of model-visible text and schemas, with an allowance for images."""
+def request_size(messages, tools=(), limit=CONTEXT_COMPACTION_BYTES):
+    """Size of model-visible text and schemas, with an allowance for images.
+
+    Counting stops once ``limit`` is exceeded, so a caller checking "larger
+    than the budget" does not walk a multi-megabyte transcript.
+    """
     pending = [messages, tools]
     size = 0
-    while pending and size <= CONTEXT_COMPACTION_BYTES:
+    while pending and size <= limit:
         value = pending.pop()
         if isinstance(value, str):
-            remaining = CONTEXT_COMPACTION_BYTES - size + 1
+            remaining = limit - size + 1
             size += len(value[:remaining].encode("utf-8", errors="replace")) + 2
         elif isinstance(value, dict):
             if value.get("type") in ("image", "image_url"):

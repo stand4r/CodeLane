@@ -42,7 +42,7 @@ from widgets.HexViewer import HexViewer
 from widgets.CommandPalette import CommandPalette
 from widgets.QuickOpenDialog import QuickOpenDialog
 from core.activity_log import record_action
-from core.project_tasks import TaskAnchor, resolve_anchor_path
+from core.project_tasks import TaskAnchor, refresh_anchor, resolve_anchor_path
 from core.run_profiles import (
     RunProfileError,
     RunProfiles,
@@ -3590,7 +3590,7 @@ class ModernMainWindow(QMainWindow):
             return str(path).replace("\\", "/")
 
     def capture_task_anchor(self) -> TaskAnchor | None:
-        """Bind a new task to the active editor tab (code, document page, or asset)."""
+        """Bind a new task to the active editor tab: объект кода, строка, документ или ресурс."""
         root = self._project_root_path()
         if root is None:
             return None
@@ -3618,11 +3618,46 @@ class ModernMainWindow(QMainWindow):
         if not file_path:
             return None
         line, column = 1, 0
+        code = ""
         if editor is not None and hasattr(editor, "editor"):
             cursor = editor.editor.textCursor()
             line = cursor.blockNumber() + 1
             column = cursor.positionInBlock()
-        return TaskAnchor.for_code(self._relative_project_path(file_path), line, column)
+            try:
+                code = editor.editor.toPlainText()
+            except Exception:
+                code = ""
+        rel_path = self._relative_project_path(file_path)
+        symbol_anchor = self._symbol_anchor_at(rel_path, file_path, line, code)
+        if symbol_anchor is not None:
+            return symbol_anchor
+        return TaskAnchor.for_code(rel_path, line, column)
+
+    def _symbol_anchor_at(self, rel_path: str, abs_path: str | Path, line: int,
+                          code: str = "") -> TaskAnchor | None:
+        """Привязка к объекту кода под курсором (класс, функция, метод).
+
+        Номер строки сохраняется как подсказка, но восстанавливается по имени
+        объекта: задача не «слетает», если код выше сдвинулся.
+        """
+        from core.workspace_index import definitions_in_source, symbol_at_line
+
+        if not rel_path:
+            return None
+        if not code:
+            try:
+                code = Path(abs_path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+        try:
+            definitions = definitions_in_source(Path(abs_path), code)
+        except Exception:
+            return None
+        symbol = symbol_at_line(definitions, max(1, int(line or 1)))
+        if symbol is None:
+            return None
+        return TaskAnchor.for_symbol(rel_path, symbol.qualified_name,
+                                     symbol.line, symbol.kind)
 
     def _focus_document_viewer(self, abs_path: str, page: int = 1) -> bool:
         from widgets.DocumentViewerWidget import DocumentViewerWidget
@@ -3646,10 +3681,13 @@ class ModernMainWindow(QMainWindow):
         if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
             return
         root = Path(project_root).resolve() if project_root else self._project_root_path()
+        kind = anchor.kind or "code"
+        if kind == "symbol":
+            # Объект мог переехать: подтягиваем привязку по имени перед переходом.
+            _state, anchor = refresh_anchor(root, anchor)
         abs_path = resolve_anchor_path(root, anchor)
         if not abs_path:
             return
-        kind = anchor.kind or "code"
         if kind == "document":
             self.file_manager.open_document_file(abs_path)
             if anchor.page > 1:

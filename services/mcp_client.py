@@ -660,7 +660,14 @@ def prompt_tools(servers):
     ]
 
 
+def _object_payload(payload):
+    if not isinstance(payload, dict):
+        raise MCPError("Аргументы должны быть объектом.")
+    return payload
+
+
 def run_prompt_tool(servers, name, payload):
+    payload = _object_payload(payload)
     key = payload.get("server")
     client = servers.get(key) if isinstance(key, str) else None
     if client is None or "prompts" not in getattr(client, "capabilities", {}):
@@ -684,6 +691,7 @@ def run_prompt_tool(servers, name, payload):
 
 
 def run_resource_tool(servers, name, payload):
+    payload = _object_payload(payload)
     key = payload.get("server")
     client = servers.get(key) if isinstance(key, str) else None
     if client is None or "resources" not in getattr(client, "capabilities", {}):
@@ -714,6 +722,8 @@ def run_resource_tool(servers, name, payload):
 def run_tool(servers: Dict[str, MCPClient], tool_name: str,
              arguments: Dict[str, Any]) -> str:
     """Execute ``server__tool`` through the matching live client."""
+    if not isinstance(arguments, dict):
+        return f"Ошибка MCP-инструмента {tool_name}: аргументы должны быть объектом."
     for client in servers.values():
         for tool in client.tools:
             if tool.full_name == tool_name:

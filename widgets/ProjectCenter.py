@@ -84,8 +84,9 @@ class CenterTaskRow(QtWidgets.QFrame):
         layout.addWidget(title, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         if task.has_anchor and not task.is_done:
-            mark = QtWidgets.QLabel(task.anchor.mark)
+            mark = QtWidgets.QLabel(task.anchor.label)
             mark.setObjectName("centerTaskAnchorMark")
+            mark.setToolTip(task.anchor.describe)
             layout.addWidget(mark, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         if task.status == "doing" and not task.is_done:
@@ -241,17 +242,21 @@ class ProjectCenter(QtWidgets.QWidget):
 
     def _build_ui(self):
         self.setObjectName("projectCenter")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QtWidgets.QScrollArea()
         scroll.setObjectName("projectCenterScroll")
+        scroll.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         scroll.viewport().setObjectName("projectCenterViewport")
+        scroll.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
         body = QtWidgets.QWidget()
         body.setObjectName("projectCenterBody")
+        body.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         scroll.setWidget(body)
         page = QtWidgets.QVBoxLayout(body)
         page.setContentsMargins(16, 16, 16, 16)

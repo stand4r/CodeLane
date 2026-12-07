@@ -95,11 +95,14 @@ def _lsp_query(service, payload, source):
 
 
 def _todo_edit(panel, payload):
+    from core.project_tasks import TaskAnchor
+
     store = panel.task_store
     store.load()
     if store.error:
         raise RuntimeError(store.error)
     changes = {key: payload[key] for key in ("title", "details", "priority", "status", "line") if key in payload}
+    symbol = str(payload.get("symbol") or "").strip()
     if "path" in payload:
         changes["file"] = Path(payload["path"]).relative_to(panel.root_path).as_posix()
     action = payload["action"]
@@ -107,11 +110,19 @@ def _todo_edit(panel, payload):
         if not changes.get("title", "").strip():
             raise RuntimeError("Укажи заголовок задачи.")
         status = changes.pop("status", "todo")
-        task = store.add(**changes)
+        task = store.add(**changes, symbol=symbol)
         if not store.error and status != task.status:
             task = store.set_status(task.id, status)
     elif action == "update":
         task = store.update(payload.get("id"), **changes)
+        if task is not None and (symbol or "path" in payload):
+            file_rel = changes.get("file") or task.file
+            name = symbol or getattr(task.anchor, "symbol", "")
+            line = int(changes.get("line", task.line) or 0)
+            anchor = TaskAnchor.for_symbol(file_rel, name, line) if (
+                file_rel and name
+            ) else None
+            task = store.set_anchor(task.id, anchor)
     else:
         task = store.remove(payload.get("id"))
     if store.error:
@@ -240,7 +251,18 @@ def _control_workbench(window, action, payload=None):
     elif action == "toggle_sidebar":
         window.toggle_sidebar()
     elif action == "save_all":
+        groups_of = getattr(window, "editor_groups", None)
+        editors = [group.widget(i) for group in (groups_of() if groups_of else [])
+                   for i in range(group.count())]
         window.action_save_all_files()
+        saved, unsaved = [], []
+        for editor in editors:
+            path = getattr(editor, "file_path", None)
+            widget = getattr(editor, "editor", None)
+            if path and widget is not None and hasattr(widget, "document"):
+                (unsaved if widget.document().isModified() else saved).append(str(path))
+        return {"action": action, "saved_paths": saved, "unsaved_paths": unsaved,
+                "saved": not unsaved}
     elif action == "run_file":
         editor = window.get_current_editor()
         if editor is None or not getattr(editor, "file_path", None):
@@ -273,7 +295,11 @@ def _control_workbench(window, action, payload=None):
     elif action == "delete_line":
         window.action_delete_line()
     elif action == "save_file":
-        window.action_save_file()
+        editor = window.get_current_editor()
+        if not window.action_save_file():
+            raise RuntimeError("Не удалось сохранить текущую вкладку.")
+        path = getattr(editor, "file_path", None)
+        return {"action": action, "saved_paths": [str(path)] if path else [], "saved": True}
     elif action == "goto_symbol":
         window.action_goto_symbol()
     elif action == "quick_open":
@@ -406,7 +432,8 @@ def run_workbench(window, name, payload, complete):
                 group.setCurrentIndex(index)
                 if not window.action_save_file():
                     raise RuntimeError("Не удалось сохранить вкладку.")
-        return {"action": action}
+        return {"action": action, **({"saved": True, "path": str(payload["path"])}
+                                    if name == "editor_save" else {})}
     if name == "browser_navigate":
         from services.system_browser import open_default_browser
         raw = str(payload.get("url") or "").strip()

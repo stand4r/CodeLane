@@ -748,6 +748,74 @@ def test_disk_tests_do_not_verify_unsaved_editor_changes(tmp_path):
     assert not evidence.blocking_reason("Тесты прошли.", ())
 
 
+def test_team_requires_editor_save_before_running_disk_tests(tmp_path, monkeypatch):
+    from services.agent_tools import LocalToolbox
+
+    path = tmp_path / "main.py"
+    path.write_text("old", encoding="utf-8")
+    buffer = ["old"]
+    runs = []
+
+    def ui(name, args):
+        if name == "read_buffer":
+            return buffer[0]
+        if name == "edit_file":
+            buffer[0] = "new"
+            return "Правка применена во вкладке main.py; файл отмечен как изменённый."
+        if name == "editor_save":
+            path.write_text(buffer[0], encoding="utf-8")
+            return json.dumps({"action": "save", "saved": True})
+        raise AssertionError(name)
+
+    box = LocalToolbox(str(tmp_path), ui_action=ui)
+
+    def run_tests(**_kwargs):
+        runs.append(path.read_text(encoding="utf-8"))
+        return "Код возврата: 0\n1 passed"
+
+    monkeypatch.setattr(box, "run_project_tests", run_tests)
+
+    def script(route, _stopped):
+        route("edit_file", {"path": "main.py", "old_text": "old", "new_text": "new"})
+        for name, args in (("run_project_tests", {}), ("pytest", {}), ("exec_command", {"cmd": "python -m pytest"}),
+                           ("run_terminal_command", {"command": "python -m pytest"}),
+                           ("terminal_execute", {"command": "python -m pytest"})):
+            assert "editor_save" in route(name, args)
+        assert not runs and path.read_text(encoding="utf-8") == "old"
+        route("editor_save", {"path": "main.py"})
+        assert "1 passed" in route("run_project_tests", {})
+        return "Тесты прошли."
+
+    result = agent_team.run_team(Supervisor(script), box, "Исправь файл и запусти тесты",
+                                 lambda *_: None, Event().is_set)
+    assert result.complete, result.answer
+    assert runs == ["new"]
+
+
+def test_evidence_tracks_only_confirmed_saved_paths(tmp_path):
+    from services.task_evidence import TaskEvidence
+
+    evidence = TaskEvidence("Исправь файл и запусти тесты", tmp_path)
+    for path in ("a.py", "b.py"):
+        evidence.observe("edit_file", {"path": path, "old_text": "old", "new_text": "new"},
+                         "Правка применена во вкладке")
+    evidence.observe("workbench_control", {"action": "save_all"},
+                     json.dumps({"action": "save_all"}))
+    assert len(evidence.unsaved) == 2
+    evidence.observe("workbench_control", {"action": "save_all"},
+                     json.dumps({"saved_paths": [str(tmp_path / "a.py")],
+                                 "unsaved_paths": [str(tmp_path / "b.py")], "saved": False}))
+    assert evidence.unsaved == {evidence._path_key("b.py")}
+    evidence.observe("editor_save", {"path": "b.py"}, '{"saved":false}')
+    assert evidence.unsaved
+    evidence.observe("editor_save", {"path": "b.py"}, '{"saved":true}')
+    evidence.observe("run_project_tests", {}, "Код возврата: 0")
+    revision = evidence.revision
+    evidence.observe("editor_save", {"path": "b.py"}, '{"saved":true}')
+    assert evidence.revision == revision
+    assert not evidence.blocking_reason("Тесты прошли.", ())
+
+
 def test_open_document_context_is_available_before_first_model_round(tmp_path, monkeypatch):
     from docx import Document
 

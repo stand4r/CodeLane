@@ -12,6 +12,7 @@ from core.workspace_index import (
     SymbolDefinition,
     WorkspaceIndex,
     definitions_in_source,
+    symbol_at_line,
 )
 
 PY_SOURCE = '''
@@ -147,3 +148,30 @@ def test_symbol_definition_data_class_helpers():
     assert record.qualified_name == "Widget.paint"
     assert record.kind_label == "Метод"
     assert SymbolDefinition("build", SYMBOL_FUNCTION, "a.py", 1).qualified_name == "build"
+
+
+def test_definitions_keep_end_line_for_containment():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "app.py", "class A:\n    def one(self):\n        return 1\n")
+        index = WorkspaceIndex(str(root))
+        records = {item.qualified_name: item for item in index.symbol_definitions()}
+        assert records["A"].line == 1 and records["A"].end_line == 3
+        assert records["A.one"].line == 2 and records["A.one"].end_line == 3
+        assert records["A"].contains_line(3) is True
+        assert records["A"].contains_line(4) is False
+
+
+def test_symbol_at_line_picks_innermost_definition():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _write(root, "app.py",
+               "class A:\n    def one(self):\n        return 1\n\n"
+               "    def two(self):\n        return 2\n")
+        index = WorkspaceIndex(str(root))
+        definitions = index.symbol_definitions()
+        assert symbol_at_line(definitions, 1).qualified_name == "A"
+        assert symbol_at_line(definitions, 3).qualified_name == "A.one"
+        assert symbol_at_line(definitions, 6).qualified_name == "A.two"
+        assert symbol_at_line(definitions, 99) is None
+        assert symbol_at_line(definitions, 0) is None

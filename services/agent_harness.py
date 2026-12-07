@@ -5,6 +5,8 @@ This is the piece that turns a chat model into a working coding agent:
 * the loop keeps going until the model produces a final answer or the user stops it;
 * recent tool results retain more detail; large discovery results are
   shortened in provider requests while the transcript retains them;
+* DeepSeek's disk cache is prefix-exact, so once a request is sent its
+  bytes are repeated on the next round and new tool output is appended;
 * repeated identical tool calls are detected and the model
   is directed to earlier results;
 * transient provider errors (429/5xx/network) are retried with backoff;
@@ -16,6 +18,7 @@ and receives a plain :class:`AgentResult`, which keeps it testable.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import time
@@ -66,6 +69,11 @@ VISUAL_NO_EDIT_NUDGE_ROUNDS = 4
 VISUAL_NO_EDIT_FINAL_ROUNDS = 12
 STALLED_NOTICE = "Работа остановлена. Несколько раундов подряд не дали новых результатов или изменений."
 RECENT_TOOL_CHARS = 60_000
+# DeepSeek bills a repeated prefix at the cache-hit price. Folding history
+# at the small general budget would rewrite that prefix every round and
+# wipe the discount. Compact only near the long-context window, and leave
+# half the budget free so the following rounds can append.
+PREFIX_COMPACTION_BYTES = 1_200_000
 DISCOVERY_PREVIEW_CHARS = 800
 STATE_CHANGING_TOOLS = frozenset({
     "apply_patch", "exec_command", "write_stdin",
@@ -217,7 +225,7 @@ class AgentHarness:
         self._deferred = {}
         names = {t.get("function", {}).get("name") for t in self.tools}
         if len(names) > 18 and names.isdisjoint({"lookup_tools", "call_tool"}):
-            common = {"read_file", "read_document", "view_document_pages", "search_in_project", "list_directory", "edit_file", "write_file",
+            common = {"read_file", "read_document", "view_document_pages", "search_in_project", "project_map", "list_directory", "edit_file", "write_file",
                       "find_files", "apply_patch", "exec_command", "write_stdin", "view_image",
                       "computer_control", "desktop_state", "capture_screen", "screenshot",
                       "run_terminal_command", "terminal_execute", "terminal_output", "terminal_control", "run_project_tests",
@@ -250,6 +258,14 @@ class AgentHarness:
         self._file_reads = {}
         self.context = AgentContext()
         self.read_version = read_version
+        # DeepSeek hits only a byte-identical prefix. ``_sent_request`` is the
+        # exact message list of the previous provider call; the next call
+        # repeats it and appends. See ``_extend_cached_prefix``.
+        self._prefix_cache = False
+        self._sent_request = None
+        self._sent_length = 0
+        self._transcript_length = 0
+        self._prefix_compacted = False
 
     def enable_evidence_tool(self) -> None:
         from services.local_evidence import READ_EVIDENCE_TOOL
@@ -272,6 +288,10 @@ class AgentHarness:
         turn_starts = []
         rounds = 0
         stop_reason = "answer"
+        self._prefix_cache = bool(getattr(self.service, "uses_prefix_cache", False))
+        self._sent_request = None
+        self._sent_length = 0
+        self._prefix_compacted = False
         # Text said *before* a tool call is narration ("читаю файл, проверяю…"),
         # not part of the answer: joining it with the final text produced fused,
         # unreadable paragraphs and looked like reasoning left in the chat.
@@ -288,26 +308,30 @@ class AgentHarness:
             if self.should_stop():
                 stop_reason = "stopped"
                 break
-            request = self._request_messages(
-                messages, tool_results, rounds + 1, self.evidence, turn_starts, self.tools, previews,
-                context=self.context,
-            )
+            self._transcript_length = len(messages)
+            if self._prefix_cache and self._sent_request is not None:
+                request = self._extend_cached_prefix(messages)
+            else:
+                request = self._request_messages(
+                    messages, tool_results, rounds + 1, self.evidence, turn_starts, self.tools, previews,
+                    context=self.context,
+                )
             if active_sessions and session_unpolled_rounds >= 3:
-                request = self._focus_request(request,
+                request = self._with_focus(request,
                     "Есть незавершённая команда. Получи её вывод через write_stdin для session_id: "
                     + ", ".join(sorted(active_sessions)) + ".")
             if visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_NUDGE_ROUNDS:
-                request = self._focus_request(request,
+                request = self._with_focus(request,
                     "Ты уже изучил изображение и инструменты. Сейчас внеси конкретное изменение "
                     "для задачи пользователя или честно объясни препятствие. Не продолжай обзор без цели.")
             if visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_FINAL_ROUNDS:
-                request = self._focus_request(request,
+                request = self._with_focus(request,
                     "Заверши текущий ответ сейчас. Инструменты в этом раунде недоступны. "
                     "Скажи, что реально сделано и что осталось; не утверждай, что правка выполнена без проверки.")
                 text, _ = self._one_round(request, usage, tools_override=[])
                 rounds += 1
                 if self._tool_markup_as_text(text):
-                    retry = self._focus_request(request,
+                    retry = self._with_focus(request,
                         "Предыдущий ответ содержал разметку вызова инструмента вместо ответа. "
                         "Напиши только обычный текст по-русски, без DSML и без вызовов инструментов.")
                     text, _ = self._one_round(retry, usage, tools_override=[])
@@ -320,7 +344,8 @@ class AgentHarness:
                               "Задача не завершена; повторите запрос или смените модель.")
                 stop_reason = "stalled"
                 break
-            self.context.request_bytes = request_size(request, self.tools)
+            measured_limit = PREFIX_COMPACTION_BYTES if self._prefix_cache else CONTEXT_COMPACTION_BYTES
+            self.context.request_bytes = request_size(request, self.tools, measured_limit)
             text, calls = self._one_round(request, usage)
             rounds += 1
             if self.should_stop():
@@ -332,7 +357,7 @@ class AgentHarness:
                 raise AIError("Ответ достиг лимита токенов. Неполные команды пропущены.")
 
             if not calls and self._tool_markup_as_text(text):
-                retry = self._focus_request(request,
+                retry = self._with_focus(request,
                     "Ты вывел DSML-разметку вызова инструмента как текст. "
                     "Используй настоящий вызов доступной функции или ответь обычным текстом без служебной разметки.")
                 text, calls = self._one_round(retry, usage)
@@ -561,6 +586,127 @@ class AgentHarness:
         text = str(value or "")
         return "<｜｜DSML｜｜" in text or "<||DSML||" in text
 
+    def _with_focus(self, request, instruction):
+        """Steer the model without touching the cached head of the prompt.
+
+        Editing the system message changes byte 0 and wastes the whole prefix.
+        A trailing user line leaves every earlier token eligible for a hit.
+        """
+        if self._prefix_cache:
+            return [*request, {"role": "user", "content": instruction}]
+        return self._focus_request(request, instruction)
+
+    def _extend_cached_prefix(self, messages):
+        """Repeat the previous provider input and append only new turns.
+
+        Tool text is shortened once, on the round it first appears. Later
+        rounds send that same string. Screenshots stay in place: replacing an
+        image rewrites every token after it. Compaction rewrites history in
+        one request, and that rewritten form becomes the new prefix.
+        """
+        request = list(self._sent_request)
+        request.extend(self._format_new_messages(messages, self._sent_length))
+        over = request_size(request, self.tools, PREFIX_COMPACTION_BYTES) > PREFIX_COMPACTION_BYTES
+        force = self.context.force_compaction and not self._prefix_compacted
+        if over or force:
+            request = self._compact_provider_messages(
+                request, force or self.context.force_compaction, PREFIX_COMPACTION_BYTES)
+            if self.context.force_compaction:
+                self._prefix_compacted = True
+        return request
+
+    def _format_new_messages(self, messages, start):
+        """Provider form of transcript messages that were not sent yet.
+
+        Identical reads are replaced before the first send. Long results are
+        shortened once, newest first, and that exact string is what later
+        rounds repeat.
+        """
+        first = {}
+        for index in range(start):
+            call_id = self._read_call_id(messages, index)
+            content = messages[index].get("content")
+            if call_id and isinstance(content, str):
+                first.setdefault(content, call_id)
+        referenced = {}
+        for index in range(start, len(messages)):
+            message = messages[index]
+            content = message.get("content")
+            call_id = self._read_call_id(messages, index) if isinstance(content, str) else None
+            if not call_id:
+                continue
+            seen = first.get(content)
+            if seen and seen != call_id:
+                evidence_id = self.evidence.put(content)
+                referenced[index] = (f"Same result as tool call {seen}; "
+                                     f"full result: read_local_evidence(id='{evidence_id}').")
+            else:
+                first.setdefault(content, call_id)
+        planned = dict(referenced)
+        remaining = RECENT_TOOL_CHARS
+        for index in range(len(messages) - 1, start - 1, -1):
+            if index in referenced:
+                continue
+            message = messages[index]
+            content = message.get("content")
+            if message.get("role") != "tool" or not isinstance(content, str):
+                continue
+            limit = max(DISCOVERY_PREVIEW_CHARS, min(MAX_EVIDENCE_PAGE + 160, remaining))
+            if len(content) > limit:
+                planned[index] = self.evidence.preview(content, limit)
+            remaining -= len(planned.get(index, content))
+        formatted = []
+        for index in range(start, len(messages)):
+            message = messages[index]
+            replacement = planned.get(index)
+            if replacement is not None and replacement != message.get("content"):
+                formatted.append({**message, "content": replacement})
+            else:
+                formatted.append(message)
+        return formatted
+
+    @staticmethod
+    def _read_call_id(messages, index):
+        message = messages[index]
+        if message.get("role") != "tool":
+            return None
+        preceding = messages[index - 1] if index else {}
+        call_id = message.get("tool_call_id")
+        for call in preceding.get("tool_calls") or []:
+            if (call.get("id") == call_id and call.get("function", {}).get("name") in
+                    {"read_file", "read_document", "search_in_project", "list_directory"}):
+                return call_id
+        return None
+
+    def _compact_provider_messages(self, request, force, limit):
+        """Fold an oversized provider transcript once, preserving tool pairing.
+
+        The packed form has to land near half the budget. Stopping at the
+        first candidate that merely fits makes the next tool result overflow
+        again, and every overflow rewrites the prefix.
+        """
+        evidence = self.evidence
+        tools = self.tools
+        target = max(1, limit // 2)
+        compact = self._archive_completed_edits(request, evidence)
+        if not force and request_size(compact, tools, target) <= target:
+            return compact
+        turns = [i for i, message in enumerate(request) if message.get("tool_calls")]
+        if len(turns) < 2 and not force:
+            return compact
+        if not turns:
+            return compact
+        prefix = request[:turns[0]]
+        starts = [turns[-1]] if force else turns[1:]
+        for start in starts:
+            archived = request[turns[0]:start]
+            note = {"role": "assistant", "content": self.context.checkpoint(archived, evidence, commit=False)}
+            candidate = prefix + [note] + request[start:]
+            if start == starts[-1] or request_size(candidate, tools, target) <= target:
+                note["content"] = self.context.checkpoint(archived, evidence)
+                return candidate
+        return compact
+
     @staticmethod
     def _focus_request(messages, instruction):
         focused = list(messages)
@@ -613,6 +759,12 @@ class AgentHarness:
     # One request + transient-error retries
     def _one_round(self, messages: List[Dict[str, Any]],
                    usage: AgentUsage, tools_override=None) -> tuple[str, List[ToolCall]]:
+        if self._prefix_cache:
+            # Record the exact bytes about to be sent, nudges included, so the
+            # next round can repeat them. A shallow copy keeps the transcript
+            # free to grow without rewriting this prefix.
+            self._sent_request = copy.deepcopy(messages)
+            self._sent_length = self._transcript_length
         for attempt in range(RETRY_ATTEMPTS):
             if self.should_stop():
                 return "", []

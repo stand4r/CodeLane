@@ -10,7 +10,15 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.project_tasks import PRIORITIES, STATUSES, Task, TaskAnchor, TaskStore
+from core.project_tasks import (
+    PRIORITIES,
+    STATUSES,
+    Task,
+    TaskAnchor,
+    TaskStore,
+    locate_symbol,
+    refresh_anchor,
+)
 
 
 def test_empty_store_has_no_file():
@@ -179,6 +187,111 @@ def test_add_many_skips_duplicates_and_persists():
         assert reloaded.tasks[0].priority == "high"
 
 
+def test_symbol_anchor_label_and_description():
+    anchor = TaskAnchor.for_symbol("core/store.py", "TaskStore.add", 12, "method")
+    assert anchor.kind == "symbol"
+    assert anchor.is_symbol
+    assert anchor.label == "TaskStore.add · store.py:12"
+    assert "Объект кода" in anchor.describe
+    assert anchor.mark
+
+    document = TaskAnchor.for_document("docs/guide.docx", page=3)
+    assert document.label == "guide.docx · стр. 3"
+    assert TaskAnchor.for_code("src/app.py", 7).label == "src/app.py:7"
+
+
+def test_symbol_anchor_is_located_and_follows_shifted_code():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        source = root / "app.py"
+        source.write_text("class Widget:\n    def paint(self):\n        return 1\n",
+                          encoding="utf-8")
+        store = TaskStore(td)
+        task = store.add("Доделать отрисовку",
+                         anchor=TaskAnchor.for_symbol("app.py", "Widget.paint"))
+        # Номер строки подтянулся при добавлении задачи.
+        assert task.anchor.line == 2
+        assert task.line == 2
+        assert task.file == "app.py"
+
+        source.write_text("\n\n\n\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+        counts = store.sync_anchors()
+        assert counts["checked"] == 1
+        assert counts["moved"] == 1
+        assert task.anchor.line == 6
+        assert task.anchor.symbol == "Widget.paint"
+        assert getattr(task, "anchor_state") == "moved"
+
+        reloaded = TaskStore(td)
+        saved = reloaded.tasks[0]
+        assert saved.anchor.kind == "symbol"
+        assert saved.anchor.symbol == "Widget.paint"
+        assert saved.anchor.line == 6
+        assert saved.line == 6
+
+
+def test_symbol_anchor_is_reported_missing_when_object_disappears():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        source = root / "app.py"
+        source.write_text("class Widget:\n    def paint(self):\n        return 1\n",
+                          encoding="utf-8")
+        store = TaskStore(td)
+        task = store.add("Задача", anchor=TaskAnchor.for_symbol("app.py", "Widget.paint"))
+        source.write_text("class Widget:\n    pass\n", encoding="utf-8")
+
+        state, _anchor = refresh_anchor(td, task.anchor)
+        assert state == "missing"
+        counts = store.sync_anchors()
+        assert counts["missing"] == 1
+
+
+def test_locate_symbol_searches_another_file():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "moved.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
+        anchor = TaskAnchor.for_symbol("old.py", "helper")
+        found = locate_symbol(td, anchor)
+        assert found is not None
+        assert Path(found.file_path).name == "moved.py"
+        assert found.line == 1
+        # Несуществующий объект не находится.
+        assert locate_symbol(td, TaskAnchor.for_symbol("old.py", "no_such")) is None
+
+
+def test_set_anchor_rebinds_and_removes_project_mark():
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "app.py").write_text("class Widget:\n    def paint(self):\n        pass\n",
+                                     encoding="utf-8")
+        store = TaskStore(td)
+        task = store.add("Задача без метки")
+        assert not task.has_anchor
+
+        store.set_anchor(task.id, TaskAnchor.for_symbol("app.py", "Widget.paint"))
+        rebound = store.find(task.id)
+        assert rebound.has_anchor and rebound.anchor.symbol == "Widget.paint"
+        assert rebound.file == "app.py" and rebound.line == 2
+
+        store.set_anchor(task.id, TaskAnchor.for_code("app.py", 1))
+        recoded = store.find(task.id)
+        assert recoded.anchor.kind == "code" and recoded.line == 1
+
+        store.set_anchor(task.id, None)
+        plain = store.find(task.id)
+        assert not plain.has_anchor
+        assert plain.file == "" and plain.line == 0
+
+
+def test_markdown_export_shows_symbol_mark():
+    with tempfile.TemporaryDirectory() as td:
+        store = TaskStore(td)
+        store.add("Правка отрисовки",
+                  anchor=TaskAnchor.for_symbol("src/app.py", "Widget.paint", 12))
+        markdown = store.export_markdown()
+        assert "`src/app.py:12` · `Widget.paint`" in markdown
+
+
 if __name__ == "__main__":
     tests = [
         ("test_empty_store_has_no_file", test_empty_store_has_no_file),
@@ -194,6 +307,16 @@ if __name__ == "__main__":
         ("test_task_anchor_roundtrip_and_legacy_file_sync",
          test_task_anchor_roundtrip_and_legacy_file_sync),
         ("test_add_many_skips_duplicates_and_persists", test_add_many_skips_duplicates_and_persists),
+        ("test_symbol_anchor_label_and_description",
+         test_symbol_anchor_label_and_description),
+        ("test_symbol_anchor_is_located_and_follows_shifted_code",
+         test_symbol_anchor_is_located_and_follows_shifted_code),
+        ("test_symbol_anchor_is_reported_missing_when_object_disappears",
+         test_symbol_anchor_is_reported_missing_when_object_disappears),
+        ("test_locate_symbol_searches_another_file", test_locate_symbol_searches_another_file),
+        ("test_set_anchor_rebinds_and_removes_project_mark",
+         test_set_anchor_rebinds_and_removes_project_mark),
+        ("test_markdown_export_shows_symbol_mark", test_markdown_export_shows_symbol_mark),
     ]
     failures = 0
     for name, fn in tests:

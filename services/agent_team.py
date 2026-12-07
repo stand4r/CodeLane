@@ -165,6 +165,9 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
         access = WORKBENCH_TOOLS.get(name, (None,))[0]
         if _CONFIRM_POLICY.get(name, False) or access in {"write", "command", "full"}:
             with mutation_lock:
+                preflight = evidence.test_preflight(name, payload)
+                if preflight:
+                    return preflight
                 cache = getattr(toolbox, "team_cache", None)
                 if cache is not None and name in {"edit_file", "write_file"}:
                     try:
@@ -365,11 +368,16 @@ def run_team(service, toolbox, goal, emit, stopped, *, capacity=None, parallelis
         "Готовые предложения принимай по ID; пересечения согласуй через reconcile_edit. "
         "Если без уточнения продолжить нельзя, вызови ask_user. Проверяй именно запрошенное поведение. "
         "Для визуальной правки проверь отрисовку компонента. Сообщай только реально сделанное "
-        "и результаты проверок после последней правки. Для явного запуска во встроенном терминале "
-        "используй terminal_execute; для долгого процесса укажи wait_seconds=0. "
+        "и результаты проверок после последней правки. "
+        "Для явного запуска во встроенном терминале используй terminal_execute; "
+        "для долгого процесса укажи wait_seconds=0. "
         "Процесс, запущенный в IDE, останавливай через terminal_control в его вкладке."
         "\n\nЗадача:\n" + goal
     )
+    if edits_enabled:
+        prompt += ("\nОткрытые файлы изменяются в буфере: перед тестами сохрани изменённые файлы "
+                   "через editor_save и проверь подтверждение. После ошибки инструмента "
+                   "устрани причину и повтори проверку перед итогом.")
     if scheduled_role:
         prompt += f"\nНазначь исполнителя с запланированной ролью {scheduled_role}."
     options = {"attachment_paths": attachment_paths} if attachment_paths else {}

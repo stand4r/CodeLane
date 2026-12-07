@@ -400,6 +400,97 @@ def test_read_file_has_no_character_budget_and_supports_paging():
         assert page.splitlines()[1] == "line 10"
 
 
+def _assert_append_only(seen):
+    for previous, current in zip(seen, seen[1:]):
+        assert current[:len(previous)] == previous, (len(previous), len(current))
+
+
+def test_prefix_cache_repeats_the_previous_request_byte_for_byte():
+    large = "начало\n" + "x" * 5_000 + "\nконец"
+    calls = [
+        ("", [ToolCall("read", "read_file", {"path": "a.py"})]),
+        ("", [ToolCall("edit", "edit_file", {})]),
+        ("", [ToolCall("check", "run_command", {})]),
+        ("Готово", []),
+    ]
+    service = ScriptedService(calls)
+    service.uses_prefix_cache = True
+    result = AgentHarness(service, tools=[{}], tool_runner=lambda *_: large).run(_user_messages())
+    assert result.text == "Готово"
+    _assert_append_only(service.seen)
+    body = service.seen[-1][2]["content"]
+    assert body == large
+    assert service.seen[2][2]["content"] == large
+
+
+def test_prefix_cache_references_a_duplicate_read_without_rewriting_the_first():
+    calls = [
+        ("", [ToolCall("read-0", "read_file", {"path": "a.py"})]),
+        ("", [ToolCall("read-1", "read_file", {"path": "b.py"})]),
+        ("Готово", []),
+    ]
+    service = ScriptedService(calls)
+    service.uses_prefix_cache = True
+    AgentHarness(service, tools=[{}], tool_runner=lambda *_: "file version one").run(_user_messages())
+    _assert_append_only(service.seen)
+    assert service.seen[1][2]["content"] == "file version one"
+    assert service.seen[2][2]["content"] == "file version one"
+    assert "read-0" in service.seen[2][4]["content"]
+    assert service.seen[2][4]["content"] != "file version one"
+
+
+def test_prefix_cache_compaction_does_not_rewrite_the_following_round(monkeypatch):
+    monkeypatch.setattr("services.agent_harness.PREFIX_COMPACTION_BYTES", 180_000)
+    calls = [("", [ToolCall(str(i), "read_file", {"path": f"f{i}.py"})]) for i in range(8)]
+    calls.append(("Готово", []))
+    service = ScriptedService(calls)
+    service.uses_prefix_cache = True
+    unique = {"n": 0}
+
+    def runner(*_):
+        unique["n"] += 1
+        return f"{unique['n']:02d}\n" + ("я" * 40_000)
+
+    result = AgentHarness(service, tools=[{}], tool_runner=runner).run(_user_messages())
+    assert result.text == "Готово"
+    assert any("Контекст предыдущих шагов сжат" in json.dumps(request, ensure_ascii=False)
+               for request in service.seen)
+    breaks = [index for index, (previous, current) in enumerate(zip(service.seen, service.seen[1:]))
+              if current[:len(previous)] != previous]
+    assert breaks
+    for index in breaks:
+        follow = index + 2
+        if follow < len(service.seen):
+            compacted = service.seen[index + 1]
+            assert service.seen[follow][:len(compacted)] == compacted
+
+
+def test_prefix_cache_focus_keeps_the_system_prompt():
+    # Three quiet rounds after a live session append a nudge at the tail.
+    session = json.dumps({"session_id": "s", "completed": False, "has_more_output": False})
+    rounds = [
+        ("", [ToolCall("start", "exec_command", {"cmd": "long"})]),
+        ("", [ToolCall("a", "find_files", {"pattern": "a"})]),
+        ("", [ToolCall("b", "find_files", {"pattern": "b"})]),
+        ("", [ToolCall("c", "find_files", {"pattern": "c"})]),
+        ("Готово", []),
+    ]
+    service = ScriptedService(rounds)
+    service.uses_prefix_cache = True
+    result = AgentHarness(
+        service, tools=[{"type": "function", "function": {"name": "find_files"}}],
+        tool_runner=lambda name, args: session if name == "exec_command" else args.get("pattern", ""),
+    ).run([{"role": "system", "content": "Правила проекта"}, {"role": "user", "content": "задача"}])
+    assert result.stop_reason == "answer"
+    _assert_append_only(service.seen)
+    systems = [message["content"] for request in service.seen for message in request
+               if message.get("role") == "system"]
+    assert systems
+    assert all(content == "Правила проекта" for content in systems)
+    assert any(message.get("role") == "user" and "незавершённая команда" in str(message.get("content"))
+               for request in service.seen for message in request)
+
+
 def test_request_references_duplicate_observations_but_preserves_changes():
     from services.local_evidence import LocalEvidence
 

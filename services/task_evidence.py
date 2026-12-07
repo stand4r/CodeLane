@@ -55,6 +55,17 @@ class TaskEvidence:
     def _path_key(self, path):
         return os.path.normcase(os.path.abspath(os.path.join(self.root, path)))
 
+    def test_preflight(self, name, args):
+        command = str(args.get("command") or args.get("cmd") or "")
+        if self.unsaved and (name in {"run_project_tests", "pytest"} or (
+                name in {"run_terminal_command", "terminal_execute", "exec_command"}
+                and _TEST_COMMAND.search(command))):
+            paths = ", ".join(sorted(self.unsaved))
+            return ("Ошибка: тесты не запущены: правки ещё находятся в буфере редактора. "
+                    "Сначала сохрани изменённые файлы инструментом editor_save (path), "
+                    f"затем повтори запуск тестов. Файлы: {paths}")
+        return ""
+
     def observe(self, name, args, value):
         if not isinstance(value, str):
             return
@@ -63,6 +74,8 @@ class TaskEvidence:
                 self.changed_files.add(change["path"])
                 if change.get("unsaved"):
                     self.unsaved.add(self._path_key(change["path"]))
+                else:
+                    self.unsaved.discard(self._path_key(change["path"]))
                 self.revision += 1
         elif name in {"edit_file", "write_file"} and value.startswith(_DISK_EDIT_RESULTS + _BUFFER_EDIT_RESULTS):
             if name == "edit_file" and args.get("old_text") == args.get("new_text"):
@@ -70,18 +83,35 @@ class TaskEvidence:
             self.changed_files.add(args["path"])
             if value.startswith(_BUFFER_EDIT_RESULTS):
                 self.unsaved.add(self._path_key(args["path"]))
+            else:
+                self.unsaved.discard(self._path_key(args["path"]))
             self.revision += 1
+        elif name == "workbench_control" and args.get("action") in {"save_all", "save_file"}:
+            result = self._object(value)
+            saved = result.get("saved_paths", [])
+            if isinstance(saved, list):
+                cleared = self.unsaved.intersection(self._path_key(path) for path in saved
+                                                    if isinstance(path, str) and path)
+                self.unsaved.difference_update(cleared)
+                if cleared:
+                    self.revision += 1
         elif name in {"editor_save", "todo_edit", "explorer_edit", "project_config_edit", "git_change"}:
             if self._object(value):
                 if name == "editor_save":
-                    self.unsaved.discard(self._path_key(args["path"]))
+                    result = self._object(value)
+                    if result.get("saved") is False:
+                        return
+                    path = self._path_key(args["path"])
+                    if path not in self.unsaved:
+                        return
+                    self.unsaved.discard(path)
                 self.revision += 1
-        elif name in {"run_project_tests", "run_terminal_command", "terminal_execute", "exec_command", "write_stdin"}:
+        elif name in {"run_project_tests", "pytest", "run_terminal_command", "terminal_execute", "exec_command", "write_stdin"}:
             result = self._object(value) if name in {"terminal_execute", "exec_command", "write_stdin"} else {}
             command = str(args.get("command") or args.get("cmd") or result.get("command", ""))
             if result.get("started") and (not result.get("completed") or result.get("exit_code") == 0):
                 self.terminal_launch = command
-            if name != "run_project_tests" and not _TEST_COMMAND.search(command):
+            if name not in {"run_project_tests", "pytest"} and not _TEST_COMMAND.search(command):
                 return
             if result:
                 code = result.get("exit_code") if result.get("completed") else None

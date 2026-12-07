@@ -11,10 +11,31 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, pyqtSignal
 
 from core.project_state import PROJECT_FOLDER
-from core.project_tasks import ANCHOR_KINDS, STATUSES, Task, TaskAnchor, TaskStore, resolve_anchor_path
+from core.project_tasks import (
+    STATUSES,
+    Task,
+    TaskAnchor,
+    TaskStore,
+    refresh_anchor,
+    resolve_anchor_path,
+)
 from design.icons import line_icon, set_line_icon
 
 logger = logging.getLogger(__name__)
+
+# Иконка и цвет метки для каждого вида привязки задачи.
+ANCHOR_ICONS = {
+    "symbol": "code",
+    "code": "code",
+    "document": "document",
+    "asset": "bookmark",
+}
+ANCHOR_COLORS = {
+    "symbol": "#7EE787",
+    "code": "#5EA6FF",
+    "document": "#E3B341",
+    "asset": "#C9A0FF",
+}
 
 
 class CheckCircleButton(QtWidgets.QAbstractButton):
@@ -125,10 +146,72 @@ class StarButton(QtWidgets.QAbstractButton):
             painter.drawPolygon(poly)
 
 
+class AnchorChip(QtWidgets.QToolButton):
+    """Метка задачи по проекту: файл/строка, объект кода, страница, ресурс.
+
+    Клик открывает место в проекте; подсказка показывает полное описание и
+    состояние привязки («перемещено», «не найдено»).
+    """
+
+    def __init__(self, anchor: TaskAnchor, state: str = "ok", parent=None):
+        super().__init__(parent)
+        self.anchor = anchor if isinstance(anchor, TaskAnchor) else TaskAnchor()
+        self.state = state or "ok"
+        self.setObjectName("taskAnchorChip")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setAutoRaise(True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setIconSize(QtCore.QSize(13, 13))
+        self.refresh()
+
+    def refresh(self, state: Optional[str] = None) -> None:
+        if state is not None:
+            self.state = state
+        if not self.anchor.has_target():
+            self.setVisible(False)
+            return
+        kind = self.anchor.kind or "code"
+        color = ANCHOR_COLORS.get(kind, "#5EA6FF")
+        suffix = ""
+        if self.state == "moved":
+            suffix = " · перемещено"
+        elif self.state == "missing":
+            suffix = " · не найдено"
+            color = "#F0A0A0"
+        self.setText(f"{self.anchor.label}{suffix}")
+        self.setIcon(line_icon(ANCHOR_ICONS.get(kind, "code"), color))
+        tooltip = self.anchor.describe
+        if suffix:
+            tooltip += f"\n{suffix.strip(' ·')}, откройте метку, чтобы перейти"
+        else:
+            tooltip += "\nКлик — открыть место в проекте"
+        self.setToolTip(tooltip)
+        self.setVisible(True)
+        self.setStyleSheet(f"""
+            QToolButton#taskAnchorChip {{
+                color: {color};
+                background: rgba(255, 255, 255, 0.04);
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 4px;
+                padding: 1px 6px;
+                font-size: 10px;
+                font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+            }}
+            QToolButton#taskAnchorChip:hover {{
+                color: #FFFFFF;
+                background: rgba(0, 120, 212, 0.22);
+                border-color: {color};
+            }}
+        """)
+
+
 class TaskCardWidget(QtWidgets.QFrame):
     task_status_changed = pyqtSignal(str, str)
     task_priority_changed = pyqtSignal(str, str)
     task_delete_requested = pyqtSignal(str)
+    task_rebind_requested = pyqtSignal(str)
+    task_unanchor_requested = pyqtSignal(str)
     open_anchor_requested = pyqtSignal(object)
     scenario_requested = pyqtSignal(str)
 
@@ -176,10 +259,12 @@ class TaskCardWidget(QtWidgets.QFrame):
         if self.task.is_done:
             font.setStrikeOut(True)
             self.title_label.setFont(font)
-            self.title_label.setStyleSheet("color: #A4AAB5;")
+            self.title_label.setStyleSheet("color: #A4AAB5; background: transparent;")
         else:
             self.title_label.setFont(font)
-            self.title_label.setStyleSheet("color: #EDEDED; font-weight: 500;")
+            self.title_label.setStyleSheet(
+                "color: #EDEDED; font-weight: 500; background: transparent;"
+            )
         body_layout.addWidget(self.title_label)
 
         meta_layout = QtWidgets.QHBoxLayout()
@@ -220,13 +305,16 @@ class TaskCardWidget(QtWidgets.QFrame):
         meta_layout.addStretch()
         body_layout.addLayout(meta_layout)
 
-        self._anchor_mark = QtWidgets.QLabel(self.task.anchor.mark if self.task.has_anchor else "")
-        self._anchor_mark.setObjectName("taskAnchorMark")
-        self._anchor_mark.setVisible(False)
+        state = getattr(self.task, "anchor_state", "ok")
+        self.anchor_chip = AnchorChip(self.task.anchor, state=state, parent=self)
+        self.anchor_chip.clicked.connect(self._on_location_clicked)
+        self.anchor_chip.setAccessibleName("Метка задачи по проекту")
         if self.task.has_anchor:
-            kind = ANCHOR_KINDS.get(self.task.anchor.kind, self.task.anchor.kind)
-            self._anchor_mark.setToolTip(f"Привязка: {kind} · {self.task.anchor.path}")
-        body_layout.addWidget(self._anchor_mark)
+            chip_row = QtWidgets.QHBoxLayout()
+            chip_row.setContentsMargins(0, 0, 0, 0)
+            chip_row.addWidget(self.anchor_chip, 0, Qt.AlignmentFlag.AlignLeft)
+            chip_row.addStretch(1)
+            body_layout.addLayout(chip_row)
 
         layout.addLayout(body_layout, 1)
 
@@ -303,6 +391,17 @@ class TaskCardWidget(QtWidgets.QFrame):
         if self.task.has_anchor:
             act_goto = menu.addAction(line_icon("code"), "Перейти к привязке в проекте")
             act_goto.triggered.connect(self._on_location_clicked)
+            act_unanchor = menu.addAction(line_icon("close"), "Снять привязку с проекта")
+            act_unanchor.triggered.connect(
+                lambda: self.task_unanchor_requested.emit(self.task.id)
+            )
+
+        act_rebind = menu.addAction(
+            line_icon("bookmark"),
+            "Перепривязать к текущему месту" if self.task.has_anchor
+            else "Привязать к текущему месту",
+        )
+        act_rebind.triggered.connect(lambda: self.task_rebind_requested.emit(self.task.id))
 
         if self.task.source == "scenario":
             act_scenario = menu.addAction(line_icon("scenario"), "Открыть фразу в сценарии")
@@ -432,7 +531,28 @@ class TodoPanel(QtWidgets.QWidget):
         self.add_star_btn.setToolTip("Сделать новую задачу важной")
         input_row.addWidget(self.add_star_btn)
 
+        self.btn_pin = QtWidgets.QToolButton()
+        self.btn_pin.setObjectName("msGhostBtn")
+        self.btn_pin.setCheckable(True)
+        self.btn_pin.setChecked(True)
+        self.btn_pin.setIconSize(QtCore.QSize(16, 16))
+        set_line_icon(self.btn_pin, "bookmark")
+        self.btn_pin.setToolTip(
+            "Привязать новую задачу к текущему месту в проекте (объект кода, строка, страница)"
+        )
+        self.btn_pin.toggled.connect(lambda _state: self._refresh_anchor_hint())
+        input_row.addWidget(self.btn_pin)
+
         add_layout.addLayout(input_row)
+
+        self.anchor_hint = QtWidgets.QLabel("")
+        self.anchor_hint.setObjectName("taskAnchorHint")
+        self.anchor_hint.setWordWrap(True)
+        self.anchor_hint.setStyleSheet(
+            "color: #8E8E98; font-size: 10px; background: transparent;"
+        )
+        add_layout.addWidget(self.anchor_hint)
+        self._refresh_anchor_hint()
 
         main_layout.addWidget(self.add_capsule)
 
@@ -514,14 +634,59 @@ class TodoPanel(QtWidgets.QWidget):
     def set_project(self, project_root: Optional[str | Path]):
         self.root_path = Path(project_root).resolve() if project_root else None
         self.task_store.set_root(str(self.root_path) if self.root_path else None)
+        # Метки задач подтягиваются к текущему коду проекта.
+        self.task_store.sync_anchors()
+        self._refresh_anchor_hint()
         self._render_tasks()
 
     def refresh_tasks(self):
         if self.root_path and self.root_path.is_dir():
-            previous_tasks, previous_error = self.task_store.tasks, self.task_store.error
-            if self.task_store.load() == previous_tasks and self.task_store.error == previous_error:
+            previous_tasks = list(self.task_store.tasks)
+            previous_error = self.task_store.error
+            self.task_store.load()
+            self.task_store.sync_anchors()
+            if self.task_store.tasks == previous_tasks and self.task_store.error == previous_error:
                 return
+        self._refresh_anchor_hint()
         self._render_tasks()
+
+    def _capture_anchor(self) -> Optional[TaskAnchor]:
+        """Текущее место в проекте для новой задачи (если привязка включена)."""
+        if not self.btn_pin.isChecked():
+            return None
+        window = self.main_window
+        if window is None or not hasattr(window, "capture_task_anchor"):
+            return None
+        try:
+            anchor = window.capture_task_anchor()
+        except Exception:
+            logger.exception("Не удалось определить место задачи в проекте")
+            return None
+        return anchor if isinstance(anchor, TaskAnchor) and anchor.has_target() else None
+
+    def _refresh_anchor_hint(self) -> None:
+        """Показать, к какому месту проекта привяжется новая задача."""
+        if not hasattr(self, "anchor_hint"):
+            return
+        anchor = self._capture_anchor()
+        if anchor is not None:
+            self.anchor_hint.setText(f"Метка: {anchor.label}")
+            self.anchor_hint.setToolTip(anchor.describe)
+            self.anchor_hint.setStyleSheet(
+                "color: #7EE787; font-size: 10px; background: transparent;"
+            )
+        else:
+            self.anchor_hint.setText("Без привязки к месту в проекте")
+            self.anchor_hint.setToolTip(
+                "Откройте файл или документ и включите метку, чтобы задача привязалась к объекту кода"
+            )
+            self.anchor_hint.setStyleSheet(
+                "color: #8E8E98; font-size: 10px; background: transparent;"
+            )
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh_anchor_hint()
 
     def _create_quick_task(self):
         title = self.input_task_title.text().strip()
@@ -529,12 +694,7 @@ class TodoPanel(QtWidgets.QWidget):
             return
 
         priority = "urgent" if self.add_star_btn.isChecked() else "medium"
-        anchor = None
-        if self.main_window and hasattr(self.main_window, "capture_task_anchor"):
-            try:
-                anchor = self.main_window.capture_task_anchor()
-            except Exception:
-                logger.exception("Не удалось привязать задачу к месту в проекте")
+        anchor = self._capture_anchor()
         if self.root_path is None:
             self.input_task_title.setToolTip(
                 f"Откройте проект — задачи сохраняются в {PROJECT_FOLDER}/tasks.json"
@@ -554,6 +714,7 @@ class TodoPanel(QtWidgets.QWidget):
         self.input_task_title.setToolTip("")
         self.input_task_title.clear()
         self.add_star_btn.setChecked(False)
+        self._refresh_anchor_hint()
         self._render_tasks()
 
     def _on_task_status_changed(self, task_id: str, status: str):
@@ -568,6 +729,21 @@ class TodoPanel(QtWidgets.QWidget):
         self.task_store.remove(task_id)
         self._render_tasks()
 
+    def _on_task_rebind_requested(self, task_id: str):
+        """Перепривязать существующую задачу к месту в редакторе."""
+        anchor = self._capture_anchor()
+        if anchor is None:
+            self.input_task_title.setToolTip(
+                "Откройте файл или документ, чтобы привязать задачу к этому месту"
+            )
+            return
+        self.task_store.set_anchor(task_id, anchor)
+        self._render_tasks()
+
+    def _on_task_unanchor_requested(self, task_id: str):
+        self.task_store.set_anchor(task_id, None)
+        self._render_tasks()
+
     def _open_scenario_phrase(self, title: str):
         window = self.main_window
         panel = getattr(window, "scenario_panel", None) if window is not None else None
@@ -580,6 +756,8 @@ class TodoPanel(QtWidgets.QWidget):
     def _jump_to_task_anchor(self, anchor: TaskAnchor):
         if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
             return
+        # Объект кода мог переместиться: сначала подтягиваем метку по имени.
+        refresh_anchor(self.root_path, anchor)
         self.open_anchor_requested.emit(anchor)
         if self.main_window and hasattr(self.main_window, "open_task_anchor"):
             self.main_window.open_task_anchor(anchor, self.root_path)
@@ -587,6 +765,10 @@ class TodoPanel(QtWidgets.QWidget):
         if anchor.kind == "code":
             abs_path = resolve_anchor_path(self.root_path, anchor)
             self._jump_to_location(abs_path, max(1, anchor.line or 1))
+        elif anchor.is_symbol:
+            abs_path = resolve_anchor_path(self.root_path, anchor)
+            if abs_path:
+                self._jump_to_location(abs_path, max(1, anchor.line or 1))
 
     def _jump_to_location(self, file_rel_or_abs: str, line: int):
         if not file_rel_or_abs:
@@ -630,6 +812,8 @@ class TodoPanel(QtWidgets.QWidget):
             card.task_status_changed.connect(self._on_task_status_changed)
             card.task_priority_changed.connect(self._on_task_priority_changed)
             card.task_delete_requested.connect(self._on_task_delete_requested)
+            card.task_rebind_requested.connect(self._on_task_rebind_requested)
+            card.task_unanchor_requested.connect(self._on_task_unanchor_requested)
             card.open_anchor_requested.connect(self._jump_to_task_anchor)
             card.scenario_requested.connect(self._open_scenario_phrase)
             self.cards_layout.addWidget(card)
@@ -662,6 +846,8 @@ class TodoPanel(QtWidgets.QWidget):
                     card.task_status_changed.connect(self._on_task_status_changed)
                     card.task_priority_changed.connect(self._on_task_priority_changed)
                     card.task_delete_requested.connect(self._on_task_delete_requested)
+                    card.task_rebind_requested.connect(self._on_task_rebind_requested)
+                    card.task_unanchor_requested.connect(self._on_task_unanchor_requested)
                     card.open_anchor_requested.connect(self._jump_to_task_anchor)
                     card.scenario_requested.connect(self._open_scenario_phrase)
                     self.cards_layout.addWidget(card)

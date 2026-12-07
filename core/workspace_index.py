@@ -40,6 +40,7 @@ class SymbolDefinition:
     file_path: str
     line: int
     container: str = ""
+    end_line: int = 0
 
     @property
     def kind_label(self) -> str:
@@ -48,6 +49,12 @@ class SymbolDefinition:
     @property
     def qualified_name(self) -> str:
         return f"{self.container}.{self.name}" if self.container else self.name
+
+    def contains_line(self, line: int) -> bool:
+        """Строка попадает в объявление (для языков без границ — только его начало)."""
+        if line < self.line:
+            return False
+        return line <= self.end_line if self.end_line >= self.line else True
 
 
 _BLOCK_NODES = (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
@@ -70,16 +77,37 @@ def _walk_python_definitions(nodes, file_path: str, container: str,
     for node in nodes:
         if isinstance(node, ast.ClassDef):
             out.append(SymbolDefinition(node.name, SYMBOL_CLASS, file_path,
-                                        node.lineno, container))
+                                        node.lineno, container,
+                                        int(getattr(node, "end_lineno", 0) or 0)))
             _walk_python_definitions(node.body, file_path, node.name, out)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             kind = SYMBOL_METHOD if container else SYMBOL_FUNCTION
             out.append(SymbolDefinition(node.name, kind, file_path,
-                                        node.lineno, container))
+                                        node.lineno, container,
+                                        int(getattr(node, "end_lineno", 0) or 0)))
             # Тела функций не разворачиваются: вложенные функции — не символы API.
         elif isinstance(node, _BLOCK_NODES):
             for block in _python_block(node):
                 _walk_python_definitions(block, file_path, container, out)
+
+
+def symbol_at_line(definitions: Iterable[SymbolDefinition], line: int
+                   ) -> Optional[SymbolDefinition]:
+    """Самый вложенный символ, накрывающий строку файла.
+
+    Задачи привязываются к объекту кода, а не к номеру строки: курсор внутри
+    метода должен дать ``Class.method``, а не ближайший объявленный выше класс.
+    """
+    if line <= 0:
+        return None
+    best: Optional[SymbolDefinition] = None
+    for item in definitions:
+        if not item.contains_line(line):
+            continue
+        if best is None or (item.line, len(item.qualified_name)) > (
+                best.line, len(best.qualified_name)):
+            best = item
+    return best
 
 
 _OTHER_LANGUAGE_DEFINITION = re.compile(

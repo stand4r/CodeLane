@@ -17,6 +17,14 @@ def test_cache_key_is_stable_across_user_turns_and_separates_roles():
     )
 
 
+def test_deepseek_relies_on_the_raw_prefix_not_an_openai_cache_key():
+    service = AIService({"ai_provider": "deepseek", "ai_model": "deepseek-flash"})
+    assert service.uses_prefix_cache
+    assert "prompt_cache_key" not in service._payload(
+        [{"role": "system", "content": "same"}, {"role": "user", "content": "one"}], True
+    )
+
+
 def test_cache_optional_fields_can_be_disabled_and_rejected_safely():
     s = AIService({"ai_provider": "openai", "ai_prompt_cache": False})
     assert "prompt_cache_key" not in s._payload([], True)

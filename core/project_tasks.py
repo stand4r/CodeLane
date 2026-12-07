@@ -17,21 +17,45 @@ __all__ = [
     "TaskAnchor",
     "TaskStore",
     "CodeTaskScanner",
+    "locate_symbol",
+    "refresh_anchor",
+    "resolve_anchor_path",
     "STATUSES",
     "PRIORITIES",
     "ANCHOR_KINDS",
+    "ANCHOR_STATES",
 ]
 
 ANCHOR_KINDS = {
     "code": "Код",
+    "symbol": "Объект кода",
     "document": "Документ",
     "asset": "Ресурс",
+}
+
+# Состояние привязки задачи к месту в проекте.
+ANCHOR_STATES = {
+    "none": "Без привязки",
+    "ok": "Привязка актуальна",
+    "moved": "Объект переместился",
+    "missing": "Привязка потеряна",
+}
+
+SOURCE_EXTENSIONS = {
+    ".py", ".pyw", ".js", ".jsx", ".ts", ".tsx", ".java", ".c", ".h",
+    ".cpp", ".hpp", ".cs", ".go", ".rs", ".php", ".rb", ".kt", ".swift",
+}
+
+_SYMBOL_SEARCH_SKIP_DIRS = {
+    ".git", ".hg", ".svn", "__pycache__", ".venv", "venv", "env",
+    "node_modules", "dist", "build", ".idea", ".vscode", ".kvelyra",
+    ".codelane", ".pyscribe", ".pytest_cache", ".mypy_cache",
 }
 
 
 def resolve_anchor_path(project_root: Optional[str | Path], anchor: TaskAnchor) -> str:
     """Turn a project-relative anchor path into an absolute filesystem path."""
-    if not anchor.has_target():
+    if not anchor.has_target() or not anchor.path:
         return ""
     path = Path(anchor.path)
     if path.is_absolute():
@@ -59,7 +83,13 @@ _STATUS_ORDER = {"doing": 0, "todo": 1, "done": 2}
 
 @dataclass
 class TaskAnchor:
-    """Hidden project location bound to a task (code line, document page, asset file)."""
+    """Место в проекте, к которому привязана задача.
+
+    ``code`` — строка файла, ``symbol`` — объект кода (класс/функция/метод),
+    ``document`` — страница документа, ``asset`` — файл ресурса. Для символа
+    хранится и номер строки на момент привязки: если код сдвинулся, строка
+    пересчитывается по имени объекта.
+    """
 
     kind: str = ""
     path: str = ""
@@ -67,6 +97,8 @@ class TaskAnchor:
     column: int = 0
     page: int = 0
     mark: str = ""
+    symbol: str = ""
+    symbol_kind: str = ""
 
     def normalize(self) -> "TaskAnchor":
         kind = (self.kind or "").strip().lower()
@@ -76,6 +108,10 @@ class TaskAnchor:
         self.column = max(0, int(self.column or 0))
         self.page = max(0, int(self.page or 0))
         self.mark = (self.mark or "").strip()
+        self.symbol = (self.symbol or "").strip()
+        self.symbol_kind = (self.symbol_kind or "").strip().lower()
+        if self.symbol and not self.kind:
+            self.kind = "symbol"
         if self.has_target() and not self.mark:
             self.mark = uuid.uuid4().hex[:10]
         if self.has_target() and not self.kind:
@@ -83,7 +119,7 @@ class TaskAnchor:
         return self
 
     def has_target(self) -> bool:
-        return bool(self.path)
+        return bool(self.path or self.symbol)
 
     @classmethod
     def from_dict(cls, raw) -> "TaskAnchor":
@@ -96,11 +132,20 @@ class TaskAnchor:
             column=int(raw.get("column", 0) or 0),
             page=int(raw.get("page", 0) or 0),
             mark=str(raw.get("mark", "")),
+            symbol=str(raw.get("symbol", "")),
+            symbol_kind=str(raw.get("symbol_kind", "")),
         ).normalize()
 
     @classmethod
     def for_code(cls, path: str, line: int = 0, column: int = 0) -> "TaskAnchor":
         return cls(kind="code", path=path, line=line, column=column).normalize()
+
+    @classmethod
+    def for_symbol(cls, path: str, symbol: str, line: int = 0,
+                   symbol_kind: str = "") -> "TaskAnchor":
+        """Привязка к объекту кода: ``Class.method`` в файле ``path``."""
+        return cls(kind="symbol", path=path, line=line, symbol=symbol,
+                   symbol_kind=symbol_kind).normalize()
 
     @classmethod
     def for_document(cls, path: str, page: int = 1) -> "TaskAnchor":
@@ -109,6 +154,174 @@ class TaskAnchor:
     @classmethod
     def for_asset(cls, path: str) -> "TaskAnchor":
         return cls(kind="asset", path=path).normalize()
+
+    @property
+    def is_symbol(self) -> bool:
+        return self.kind == "symbol" and bool(self.symbol)
+
+    @property
+    def file_name(self) -> str:
+        return Path(self.path).name if self.path else ""
+
+    @property
+    def label(self) -> str:
+        """Короткая метка для карточки: понятная человеку, без полного пути."""
+        if not self.has_target():
+            return ""
+        if self.is_symbol:
+            where = f"{self.file_name}:{self.line}" if self.line else self.file_name
+            return f"{self.symbol} · {where}" if where else self.symbol
+        if self.kind == "document":
+            page = f" · стр. {self.page}" if self.page > 1 else ""
+            return f"{self.file_name or self.path}{page}"
+        if self.kind == "asset":
+            return self.file_name or self.path
+        return f"{self.path}:{self.line}" if self.line else self.path
+
+    @property
+    def describe(self) -> str:
+        """Полное описание привязки для подсказки."""
+        if not self.has_target():
+            return ANCHOR_STATES["none"]
+        kind = ANCHOR_KINDS.get(self.kind, self.kind or "Код")
+        parts = [kind, self.path or self.symbol]
+        if self.is_symbol:
+            parts.append(self.symbol)
+        if self.line:
+            parts.append(f"строка {self.line}")
+        if self.page:
+            parts.append(f"страница {self.page}")
+        return " · ".join(part for part in parts if part)
+
+
+def _read_source_text(path: Path) -> str:
+    try:
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return ""
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _definitions_in_file(path: Path) -> List:
+    """Объявления символов одного файла (ленивый импорт, без Qt)."""
+    from core.workspace_index import definitions_in_source
+
+    code = _read_source_text(path)
+    if not code:
+        return []
+    try:
+        return definitions_in_source(path, code)
+    except Exception:  # pragma: no cover - парсер не должен ломать доску задач
+        return []
+
+
+def _pick_definition(definitions: Iterable, symbol: str, symbol_kind: str = ""):
+    exact = [item for item in definitions if item.qualified_name == symbol]
+    if symbol_kind:
+        exact = [item for item in exact if item.kind == symbol_kind] or exact
+    if exact:
+        return exact[0]
+    short = symbol.rsplit(".", 1)[-1]
+    loose = [item for item in definitions if item.name == short]
+    if symbol_kind:
+        loose = [item for item in loose if item.kind == symbol_kind] or loose
+    return loose[0] if loose else None
+
+
+def _project_source_files(root: Path, limit: int):
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames
+                       if name not in _SYMBOL_SEARCH_SKIP_DIRS
+                       and not name.startswith(".")]
+        for name in filenames:
+            if Path(name).suffix.lower() not in SOURCE_EXTENSIONS:
+                continue
+            count += 1
+            if count > limit:
+                return
+            yield Path(dirpath) / name
+
+
+def _relative_to_root(root: Optional[Path], path: str | Path) -> str:
+    source = Path(path)
+    if root is None:
+        return str(source).replace("\\", "/")
+    try:
+        return str(source.resolve().relative_to(root)).replace("\\", "/")
+    except (ValueError, OSError):
+        return str(source).replace("\\", "/")
+
+
+def locate_symbol(project_root: Optional[str | Path], anchor: TaskAnchor,
+                  max_files: int = 400):
+    """Найти объявление объекта кода, к которому привязана задача.
+
+    Сначала ищется в сохранённом файле, затем — по проекту: файл мог быть
+    переименован, а объект — переехать в другой модуль.
+    """
+    if not isinstance(anchor, TaskAnchor) or not anchor.symbol:
+        return None
+    root = Path(project_root).resolve() if project_root else None
+    candidates: List[Path] = []
+    if anchor.path:
+        candidate = Path(anchor.path)
+        if not candidate.is_absolute() and root is not None:
+            candidate = root / anchor.path
+        if candidate.is_file():
+            candidates.append(candidate)
+    for path in candidates:
+        found = _pick_definition(_definitions_in_file(path), anchor.symbol,
+                                 anchor.symbol_kind)
+        if found is not None:
+            return found
+    if root is None or not root.is_dir():
+        return None
+    known = {path.resolve() for path in candidates}
+    for path in _project_source_files(root, max_files):
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved in known:
+            continue
+        found = _pick_definition(_definitions_in_file(path), anchor.symbol,
+                                 anchor.symbol_kind)
+        if found is not None:
+            return found
+    return None
+
+
+def refresh_anchor(project_root: Optional[str | Path],
+                   anchor: TaskAnchor) -> tuple[str, TaskAnchor]:
+    """Проверить привязку и подтянуть её к текущему состоянию проекта.
+
+    Возвращает состояние из :data:`ANCHOR_STATES` и саму привязку: для объекта
+    кода поля ``path``/``line``/``symbol`` обновляются на месте, поэтому задача
+    следует за сдвинутым или переименованным объектом.
+    """
+    if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
+        return "none", anchor
+    anchor.normalize()
+    if not anchor.is_symbol:
+        abs_path = resolve_anchor_path(project_root, anchor)
+        if abs_path and Path(abs_path).is_file():
+            return "ok", anchor
+        return "missing", anchor
+    found = locate_symbol(project_root, anchor)
+    if found is None:
+        return "missing", anchor
+    root = Path(project_root).resolve() if project_root else None
+    rel = _relative_to_root(root, found.file_path)
+    moved = (int(found.line or 0) != int(anchor.line or 0)
+             or rel != anchor.path
+             or found.qualified_name != anchor.symbol)
+    anchor.path = rel or anchor.path
+    anchor.line = int(found.line or 0) or anchor.line
+    anchor.symbol = found.qualified_name
+    anchor.symbol_kind = found.kind
+    return ("moved" if moved else "ok"), anchor
 
 
 @dataclass
@@ -143,6 +356,9 @@ class Task:
             if self.anchor.kind == "code":
                 self.file = self.anchor.path
                 self.line = self.anchor.line
+            elif self.anchor.kind == "symbol":
+                self.file = self.anchor.path or self.file
+                self.line = self.anchor.line or self.line
         elif self.file:
             self.anchor = TaskAnchor.for_code(self.file, self.line).normalize()
         self.tag = (self.tag or "TASK").upper()
@@ -168,6 +384,30 @@ class Task:
     @property
     def has_anchor(self) -> bool:
         return self.anchor.has_target()
+
+    @property
+    def anchor_label(self) -> str:
+        """Метка задачи по проекту: «файл:строка», объект кода, страница."""
+        return self.anchor.label
+
+    @property
+    def location_markdown(self) -> str:
+        """Короткая ссылка на место в проекте для экспорта в Markdown."""
+        anchor = self.anchor
+        if anchor.has_target():
+            if anchor.is_symbol:
+                line = f":{anchor.line}" if anchor.line else ""
+                return f"`{anchor.path}{line}` · `{anchor.symbol}`"
+            if anchor.kind == "document":
+                page = f", стр. {anchor.page}" if anchor.page else ""
+                return f"`{anchor.path}`{page}"
+            if anchor.kind == "asset":
+                return f"`{anchor.path}`"
+            line = f":{anchor.line}" if anchor.line else ""
+            return f"`{anchor.path}{line}`"
+        if self.file:
+            return f"`{self.file}:{self.line}`" if self.line else f"`{self.file}`"
+        return ""
 
     @property
     def sort_key(self):
@@ -270,10 +510,18 @@ class TaskStore:
     def add(self, title: str, details: str = "", priority: str = "medium",
             file: str = "", line: int = 0, source: str = "manual",
             tag: str = "TASK", author: str = "",
-            anchor: Optional[TaskAnchor] = None) -> Task:
+            anchor: Optional[TaskAnchor] = None, symbol: str = "",
+            symbol_kind: str = "") -> Task:
         loc_anchor = anchor
         if loc_anchor is None and file:
-            loc_anchor = TaskAnchor.for_code(file, line)
+            if symbol:
+                loc_anchor = TaskAnchor.for_symbol(file, symbol, line, symbol_kind)
+            else:
+                loc_anchor = TaskAnchor.for_code(file, line)
+        elif loc_anchor is not None and symbol and not loc_anchor.symbol:
+            loc_anchor.symbol = symbol
+            loc_anchor.symbol_kind = symbol_kind or loc_anchor.symbol_kind
+            loc_anchor.normalize()
         task = Task(
             title=title,
             details=details,
@@ -285,6 +533,14 @@ class TaskStore:
             tag=tag,
             author=author,
         ).normalize()
+        if task.has_anchor and task.anchor.is_symbol and not task.anchor.line:
+            found = locate_symbol(self.root, task.anchor)
+            if found is not None:
+                task.anchor.line = int(found.line or 0)
+                task.anchor.symbol = found.qualified_name
+                task.anchor.symbol_kind = found.kind
+                task.line = task.anchor.line
+                task.file = task.anchor.path or task.file
         self.tasks.append(task)
         self._sort()
         self.save()
@@ -311,6 +567,61 @@ class TaskStore:
 
     def set_status(self, task_id: str, status: str) -> Optional[Task]:
         return self.update(task_id, status=status)
+
+    def set_anchor(self, task_id: str, anchor: Optional[TaskAnchor]) -> Optional[Task]:
+        """Перепривязать задачу к месту в проекте или снять привязку."""
+        task = self.find(task_id)
+        if task is None:
+            return None
+        if anchor is None or not anchor.has_target():
+            task.anchor = TaskAnchor()
+            task.file = ""
+            task.line = 0
+            task.anchor_state = "none"
+        else:
+            task.anchor = anchor if isinstance(anchor, TaskAnchor) else TaskAnchor.from_dict(anchor)
+            task.anchor.normalize()
+            if task.anchor.is_symbol and not task.anchor.line:
+                found = locate_symbol(self.root, task.anchor)
+                if found is not None:
+                    task.anchor.line = int(found.line or 0)
+                    task.anchor.symbol = found.qualified_name
+                    task.anchor.symbol_kind = found.kind
+            task.file = task.anchor.path
+            task.line = task.anchor.line
+            task.anchor_state = "ok"
+        task.updated = time.time()
+        task.normalize()
+        self._sort()
+        self.save()
+        return task
+
+    def sync_anchors(self) -> Dict[str, int]:
+        """Актуализировать привязки: задачи следуют за сдвинутым кодом.
+
+        Возвращает счётчики по состояниям плюс ``checked`` — сколько привязок
+        проверено. Файл задач перезаписывается только если что-то изменилось.
+        """
+        counts = {state: 0 for state in ANCHOR_STATES}
+        counts["checked"] = 0
+        changed = False
+        for task in self.tasks:
+            if not task.has_anchor:
+                continue
+            state, anchor = refresh_anchor(self.root, task.anchor)
+            counts[state] = counts.get(state, 0) + 1
+            counts["checked"] += 1
+            task.anchor_state = state
+            if state == "moved":
+                changed = True
+            if anchor.kind in ("code", "symbol") and anchor.path:
+                if task.file != anchor.path or task.line != anchor.line:
+                    task.file = anchor.path
+                    task.line = anchor.line
+                    changed = True
+        if changed:
+            self.save()
+        return counts
 
     def add_spent(self, task_id: str, seconds: float, pomodoros: int = 0) -> Optional[Task]:
         """Book focused time to a task; returns the task or ``None`` if missing."""
@@ -340,6 +651,7 @@ class TaskStore:
             file_key,
             int(anchor.line or task.line or 0),
             int(anchor.page or 0),
+            str(anchor.symbol or "").strip().lower(),
             title_key,
         )
 
@@ -424,7 +736,8 @@ class TaskStore:
         if todo_tasks:
             lines.append("## К выполнению\n")
             for t in todo_tasks:
-                loc = f" (`{t.file}:{t.line}`)" if t.file else ""
+                location = t.location_markdown
+                loc = f" ({location})" if location else ""
                 prio = f"**[{t.priority.upper()}]** " if t.priority in ("urgent", "high") else ""
                 lines.append(f"- [ ] {prio}{t.title}{loc}")
             lines.append("")
@@ -432,7 +745,8 @@ class TaskStore:
         if done_tasks and include_done:
             lines.append("## Завершено\n")
             for t in done_tasks:
-                loc = f" (`{t.file}:{t.line}`)" if t.file else ""
+                location = t.location_markdown
+                loc = f" ({location})" if location else ""
                 lines.append(f"- [x] {t.title}{loc}")
             lines.append("")
 

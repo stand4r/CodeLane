@@ -102,6 +102,7 @@ _CONFIRM_POLICY = {
     "read_file": False,
     "list_directory": False,
     "search_in_project": False,
+    "project_map": False,
     "write_file": True,
     "run_terminal_command": True,
     "open_application": True,
@@ -225,16 +226,21 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     ),
     _tool(
         "search_in_project",
-        "Основной инструмент изучения кода. Задай regex=true для селекторов, определений и вызовов. "
-        "Ограничь вывод через glob, context_lines и max_results. query или queries (ИЛИ); "
-        "pattern, text и q принимаются как query. "
-        "Возвращает пути, номера и нужные строки.",
+        "Имя символа, код замечания или TODO/FIXME отвечает офлайн-граф: путь, связи, задача, сценарий и git, без текста файла. "
+        "regex=true или glob читают сами строки. query или queries (ИЛИ); pattern, text и q принимаются как query.",
         {"query": {"type": "string"}, "glob": {"type": "string"}, "regex": {"type": "boolean"},
          "queries": {"type": "array", "items": {"type": "string"}},
          "context_lines": {"type": "integer", "minimum": 0, "maximum": 10, "default": 2},
          "case_sensitive": {"type": "boolean", "default": False},
          "output_mode": {"type": "string", "enum": ["content", "files", "count"]},
          "max_results": {"type": "integer", "minimum": 1, "maximum": 500, "default": 40}},
+        [],
+    ),
+    _tool(
+        "project_map",
+        "Офлайн-карта проекта: все анализаторы, дерево модулей, открытые задачи, ссылки сценария и краткий git. "
+        "Не читает исходники и не показывает diff.",
+        {"limit": {"type": "integer", "minimum": 1, "maximum": 40}},
         [],
     ),
     _tool(
@@ -457,7 +463,11 @@ class LocalToolbox:
             return self.access_mode != "write_only"
         if name in ("browser_navigate", "analysis_refresh"):
             return self.access_mode == "full"
-        if name in ("read_file", "read_document", "view_document_pages", "list_directory", "search_in_project", "find_files", "view_image",
+        if name == "project_map":
+            # Карта проекта показывает задачи, сценарии и git — только полный доступ.
+            return self.access_mode == "full"
+        if name in ("read_file", "read_document", "view_document_pages", "list_directory", "search_in_project",
+                    "find_files", "view_image",
                     "open_file", "editor_state", "editor_cursor", "read_scenario"):
             return self.access_mode != "write_only"
         if name in ("write_file", "edit_file", "apply_patch", "write_scenario"):
@@ -759,6 +769,14 @@ class LocalToolbox:
                               queries=queries, context_lines=context_lines,
                               max_results=max_results, should_stop=self.should_stop,
                               case_sensitive=case_sensitive, output_mode=output_mode)
+
+    def project_map(self, limit: int = 12) -> str:
+        from core.project_graph import project_overview
+        if type(limit) is not int or not 1 <= limit <= 40:
+            raise ToolError("limit должен быть от 1 до 40.")
+        if self.root is None:
+            raise ToolError("Проект не открыт.")
+        return project_overview(self.root, limit)
 
     def exec_command(self, cmd, cwd="", shell="", yield_time_ms=1000,
                      timeout_sec=300, max_output_chars=12000):
@@ -1471,7 +1489,11 @@ class LocalToolbox:
         if self.root is None:
             raise ToolError("Проект не открыт.")
         requested = [str(self._resolve(target))] if target else []
-        if any((self.root / name).exists() for name in ("pytest.ini", "pyproject.toml", "tests")):
+        python_tests = any((self.root / name).exists() for name in ("pytest.ini", "pyproject.toml", "tests"))
+        if not python_tests:
+            python_tests = any(path.is_file() for pattern in ("test_*.py", "*_test.py")
+                               for path in self.root.glob(pattern))
+        if python_tests:
             arguments = [self._project_python(), "-m", "pytest", "-q", *requested]
         elif (self.root / "package.json").is_file():
             if requested:
@@ -1643,6 +1665,7 @@ class LocalToolbox:
             "open_file": self.open_file,
             "list_directory": self.list_directory,
             "search_in_project": self.search_in_project,
+            "project_map": self.project_map,
             "write_file": self.write_file,
             "edit_file": self.edit_file,
             "run_terminal_command": self.run_terminal_command,

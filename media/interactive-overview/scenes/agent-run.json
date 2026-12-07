@@ -1,0 +1,17 @@
+{
+  "frames": [
+    "agent-live-000",
+    "agent-live-001",
+    "agent-live-002",
+    "agent-live-003",
+    "agent-live-004",
+    "agent-live-005",
+    "agent-live-006",
+    "agent-live-007",
+    "agent-live-008",
+    "agent-live-009"
+  ],
+  "seconds": 22.54,
+  "completed": true,
+  "answer": "Проверь checkout.py. Добавь в test_checkout.py один тест, проверяющий ValueError при скидке Decimal(\"1.5\"). Не меняй checkout.py. Запусти pytest, затем кратко по-русски сообщи результат. Работай только в этом демопроекте.\nДобавлен один тест в `test_checkout.py`, `checkout.py` не изменён; pytest прошёл: 4 passed.\n\nЧто сделано:\n- В `test_checkout.py` добавлен импорт `pytest` и тест `test_discount_above_one_raises`, который ожидает `ValueError` при `checkout(basket, Decimal(\"1.5\"))`.\n- Файл сохранён через `editor_save` (подтверждено `saved: true`).\n- Запуск `pytest test_checkout.py`: код возврата 0, `4 passed in 0.06s` — новый тест проходит вместе с тремя существующими.\n\nИзменено: `test_checkout.py`.\nПрогон тестов\n- Тесты проекта · test_checkout.py · успешно"
+}

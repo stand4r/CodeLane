@@ -311,8 +311,9 @@ QTabBar::tab:selected {
     color: @glass_text@;
 }
 
-/* Match the editor group's selected tab, defined by QTabBar#editorTabs below. */
+/* Same fill as QTabBar#editorTabs::tab:selected and the editor pane. */
 QWidget#projectCenter,
+QWidget#projectCenterBody,
 QScrollArea#projectCenterScroll,
 QWidget#projectCenterViewport {
     background: #1E1E1E;
