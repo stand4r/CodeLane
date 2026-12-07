@@ -152,7 +152,8 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
           {"cmd": {"type": "string"}, "cwd": {"type": "string"},
            "shell": {"type": "string", "enum": _USER_SHELL_ENUM},
            "yield_time_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
-           "timeout_sec": {"type": "integer", "minimum": 1, "maximum": 900},
+           "timeout_sec": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT,
+                           "description": f"Секунды, 1–{MAX_TIMEOUT}; большее значение ограничивается."},
            "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 48000}}, ["cmd"]),
     _tool("write_stdin", "Получить следующий вывод командной сессии или передать текст в stdin. terminate=true останавливает дерево процессов. completed и exit_code подтверждают завершение; дочитай has_more_output. Если процесс уже завершён, ввод не передаётся, а оставшийся вывод возвращается.",
           {"session_id": {"type": "string"}, "chars": {"type": "string"},
@@ -785,8 +786,9 @@ class LocalToolbox:
         if not isinstance(cmd, str) or not cmd.strip():
             raise ToolError("Нужна непустая команда cmd.")
         shell = _host_shell(shell, "powershell" if os.name == "nt" else "bash")
-        if type(timeout_sec) is not int or not 1 <= timeout_sec <= MAX_TIMEOUT:
-            raise ToolError("timeout_sec должен быть от 1 до 900.")
+        if type(timeout_sec) is not int:
+            raise ToolError(f"timeout_sec — целое число секунд от 1 до {MAX_TIMEOUT}.")
+        timeout_sec = max(1, min(timeout_sec, MAX_TIMEOUT))
         if (type(yield_time_ms) is not int or not 0 <= yield_time_ms <= 10000
                 or type(max_output_chars) is not int or not 256 <= max_output_chars <= 48000):
             raise ToolError("Проверь yield_time_ms и max_output_chars.")
@@ -1480,8 +1482,9 @@ class LocalToolbox:
         """Run a toolchain command in the project with user confirmation and output capture."""
         if not self.allow_commands:
             raise ToolError("Выполнение команд отключено в настройках агента.")
-        if type(timeout_sec) is not int or not 1 <= timeout_sec <= MAX_TIMEOUT:
-            raise ToolError(f"timeout_sec должен быть от 1 до {MAX_TIMEOUT}.")
+        if type(timeout_sec) is not int:
+            raise ToolError(f"timeout_sec — целое число секунд от 1 до {MAX_TIMEOUT}.")
+        timeout_sec = max(1, min(timeout_sec, MAX_TIMEOUT))
         command = subprocess.list2cmdline(arguments) if os.name == "nt" else shlex.join(arguments)
         return self.run_terminal_command(command, timeout_sec=timeout_sec)
 

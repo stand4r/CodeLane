@@ -18,6 +18,9 @@ from services.background import run_async
 WARNING_SCAN_LIMIT = 12
 COMMIT_DIFF_LIMIT = 14_000
 
+#: ``git status --porcelain`` XY pairs that mean an unresolved merge conflict.
+_CONFLICT_CODES = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
+
 _COMMIT_MESSAGE_SYSTEM = (
     "Ты пишешь сообщение git commit по diff: одно законченное предложение "
     "на русском, до 140 символов. Назови, что теперь делает интерфейс или код, "
@@ -684,6 +687,8 @@ class GitPanel(QtWidgets.QFrame):
         self._branches: list = []
         self._remote_url = ""
         self._commit_ai_busy = False
+        # Window activation installs an event filter lazily (see _watch_window).
+        self._watched_window = None
         self._build()
 
     def _button(self, text, handler=None, object_name=None):
@@ -983,6 +988,7 @@ class GitPanel(QtWidgets.QFrame):
 
     def set_root(self, root):
         self.root_path = str(Path(root).resolve()) if root else None
+        self._watch_window()
         self._refresh_commit_ai_button()
         # Git status runs several ``git`` subprocesses (~0.3 s on a real repo).
         # Doing that while a project is being opened froze the window and every
@@ -994,10 +1000,26 @@ class GitPanel(QtWidgets.QFrame):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._needs_refresh:
-            self._needs_refresh = False
-            # Let the panel paint first, then query git.
-            QtCore.QTimer.singleShot(0, self.refresh)
+        self._needs_refresh = False
+        # Let the panel paint first, then query git. The state is re-read on
+        # every show, not only the first one: the repository can be changed
+        # behind the panel by the AI agent, an external terminal or GitHub.
+        QtCore.QTimer.singleShot(0, self.refresh)
+
+    def _watch_window(self):
+        """Refresh when the main window becomes active again."""
+        window = self.window()
+        if window is None or window is self or window is self._watched_window:
+            return
+        self._watched_window = window
+        window.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if (obj is self._watched_window
+                and event.type() == QtCore.QEvent.Type.WindowActivate
+                and self.isVisible()):
+            self.refresh()
+        return super().eventFilter(obj, event)
 
     def _run(self, args, timeout=15, *, root=None, input=None, extra_env=None):
         directory = root if root is not None else self.root_path
@@ -1021,7 +1043,10 @@ class GitPanel(QtWidgets.QFrame):
                 errors="replace",
                 timeout=timeout
             )
-            out = self.github_service.mask_secrets(p.stdout.strip())
+            # Only the trailing newline is dropped: ``git status --porcelain``
+            # starts every unstaged line with a significant space (" M file"),
+            # and ``strip()`` ate it, shifting the first entry by one character.
+            out = self.github_service.mask_secrets((p.stdout or "").rstrip())
             return p.returncode == 0, out
         except (OSError, subprocess.SubprocessError) as exc:
             # В тексте исключения может оказаться командная строка с URL.
@@ -1446,15 +1471,24 @@ class GitPanel(QtWidgets.QFrame):
             for line in output.splitlines():
                 if len(line) < 3:
                     continue
-                x, y, path = line[0], line[1], line[3:].strip()
-                code = x if x != " " else y
-                label = {
-                    "M": "Изменён",
-                    "D": "Удалён",
-                    "A": "Добавлен",
-                    "R": "Переименован",
-                    "?": "Не отслеживается"
-                }.get(code, code or "Изменён")
+                # The two status columns are positional: " M" is a worktree
+                # change, "M " a staged one, "??" a path git does not track.
+                xy, path = line[:2], line[3:].strip()
+                if " -> " in path:
+                    path = path.split(" -> ", 1)[1].strip()
+                if xy in _CONFLICT_CODES:
+                    label = "Конфликт"
+                elif xy == "??":
+                    label = "Не отслеживается"
+                else:
+                    code = xy[0] if xy[0] != " " else xy[1]
+                    label = {
+                        "M": "Изменён",
+                        "D": "Удалён",
+                        "A": "Добавлен",
+                        "R": "Переименован",
+                        "C": "Скопирован",
+                    }.get(code, code or "Изменён")
                 item = QtWidgets.QListWidgetItem(f"{label}    {path}")
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, path)
                 self.files.addItem(item)

@@ -446,7 +446,7 @@ QLabel#centerTaskAnchorMark {
     padding: 1px 6px;
     font-size: 10px;
     font-weight: 600;
-    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+    font-family: "@mono_font@", "Cascadia Mono", "Consolas", monospace;
 }
 QFrame#centerGitChangeRow {
     background: @omni_pill_bg@;
@@ -529,7 +529,7 @@ QLabel#centerRunCommand {
     color: @muted_text@;
     font-size: 12px;
     background: transparent;
-    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+    font-family: "@mono_font@", "Cascadia Mono", "Consolas", monospace;
 }
 QWidget#projectCenter QPushButton#centerRunSecondaryButton {
     background: transparent;

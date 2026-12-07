@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.agent_tools import LocalToolbox, ToolError
+from services.agent_tools import MAX_TIMEOUT, LocalToolbox, ToolError
 from services.ide_mcp import IDEMCP
 
 
@@ -193,6 +193,25 @@ def test_command_timeout_and_task_cleanup(tmp_path):
         assert session.process.poll() is not None and not session.path.exists()
     finally:
         box.close()
+
+
+def test_command_timeout_above_limit_is_clamped(tmp_path, monkeypatch):
+    box = LocalToolbox(str(tmp_path))
+    seen = []
+    real_start = box.command_sessions.start
+
+    def start(launch, **kwargs):
+        seen.append(kwargs["timeout"])
+        return real_start(launch, **kwargs)
+
+    monkeypatch.setattr(box.command_sessions, "start", start)
+    try:
+        result = json.loads(box.exec_command(_command("print('clamped')"), shell="cmd",
+                                            timeout_sec=10 * MAX_TIMEOUT, yield_time_ms=5000))
+        assert result["completed"] and "clamped" in result["output"]
+    finally:
+        box.close()
+    assert seen == [MAX_TIMEOUT]
 
 
 def test_view_image_uses_multimodal_mcp_result_and_checks_project_bounds(tmp_path):
