@@ -58,3 +58,17 @@ def test_repository_dialog_loads_without_freezing(qtbot, monkeypatch):
         gate.set()
     qtbot.waitUntil(lambda: not dialog._git_job_busy, timeout=1000)
     assert dialog.repos == []
+
+
+def test_commit_identity_comes_from_the_token_profile(tmp_path, monkeypatch):
+    service = GitHubService(tmp_path)
+    service._save_auth({
+        "token": "token",
+        "login": "octo",
+        "name": "Octo Cat",
+        "email": "",
+        "id": 42,
+    })
+    monkeypatch.setattr(service, "_primary_email", lambda: "")
+    assert service.commit_identity() == ("Octo Cat", "42+octo@users.noreply.github.com")
+    assert service.author_env()["GIT_AUTHOR_EMAIL"] == "42+octo@users.noreply.github.com"

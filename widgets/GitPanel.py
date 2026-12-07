@@ -999,12 +999,14 @@ class GitPanel(QtWidgets.QFrame):
             # Let the panel paint first, then query git.
             QtCore.QTimer.singleShot(0, self.refresh)
 
-    def _run(self, args, timeout=15, *, root=None, input=None):
+    def _run(self, args, timeout=15, *, root=None, input=None, extra_env=None):
         directory = root if root is not None else self.root_path
         if not directory:
             return False, ""
         env = (self.github_service.get_auth_git_env() if root is None else
                {**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if extra_env:
+            env.update(extra_env)
         try:
             # run_hidden: без него каждый git-вызов открывает окно консоли.
             p = run_hidden(
@@ -1640,7 +1642,8 @@ class GitPanel(QtWidgets.QFrame):
             ok_cached, _ = self._run(["diff", "--cached", "--quiet"])
             if ok_cached:
                 self._run(["add", "-A"])
-            return self._run(["commit", "-m", message])
+            author = self._author_from_token()
+            return self._run(["commit", "-m", message], extra_env=author)
 
         def done(result):
             if result == ("empty", ""):
@@ -1655,6 +1658,12 @@ class GitPanel(QtWidgets.QFrame):
                     msg += f"\n\nОтвет Git:\n{out}"
                 QtWidgets.QMessageBox.information(self, "Коммит Git", msg)
                 self._notify_window(f"Git: Коммит создан «{message}»")
+            elif "author identity unknown" in (out or "").lower():
+                QtWidgets.QMessageBox.warning(
+                    self, "Автор коммита",
+                    "Git не знает автора. Войдите по токену GitHub — "
+                    "имя и почта коммита берутся из этого входа.")
+                self._notify_window("Git: не указан автор коммита", error=True)
             else:
                 QtWidgets.QMessageBox.critical(
                     self, "Ошибка коммита",
@@ -1662,6 +1671,14 @@ class GitPanel(QtWidgets.QFrame):
                 self._notify_window("Git: Ошибка создания коммита", error=True)
 
         self._run_background(work, done, "Создание коммита…")
+
+    def _author_from_token(self):
+        """Use the GitHub token profile when this repo has no git author."""
+        ok_name, name = self._run(["config", "user.name"])
+        ok_mail, mail = self._run(["config", "user.email"])
+        if ok_name and name.strip() and ok_mail and mail.strip():
+            return None
+        return self.github_service.author_env() or None
 
     def _stage_file(self, path: str):
         self._run_background(lambda: self._run(["add", "--", path]),

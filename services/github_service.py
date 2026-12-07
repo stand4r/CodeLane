@@ -90,7 +90,8 @@ class GitHubService:
                         "name": data.get("name") or data.get("login", ""),
                         "avatar_url": data.get("avatar_url", ""),
                         "html_url": data.get("html_url", ""),
-                        "email": data.get("email", ""),
+                        "email": data.get("email") or "",
+                        "id": data.get("id") or 0,
                         "public_repos": data.get("public_repos", 0),
                         "total_private_repos": data.get("total_private_repos", 0)
                     }
@@ -191,6 +192,87 @@ class GitHubService:
             return False, None, f"Не удалось создать репозиторий: {err_msg or e.code}"
         except Exception as e:
             return False, None, f"Ошибка: {e}"
+
+    def commit_identity(self) -> Optional[Tuple[str, str]]:
+        """Name and email for a commit, taken from the saved token profile.
+
+        GitHub hides the address on ``/user`` unless it is public. Then the
+        primary address from ``/user/emails`` is used, and if that scope is
+        missing — the account's noreply address.
+        """
+        if not self.is_authenticated():
+            return None
+        info = dict(self.get_user_info() or {})
+        name = str(info.get("name") or info.get("login") or "").strip()
+        email = str(info.get("email") or "").strip()
+        if not email:
+            email = self._primary_email()
+        if not info.get("id"):
+            info["id"] = self._profile_id()
+        if not email:
+            login = str(info.get("login") or "").strip()
+            user_id = info.get("id") or 0
+            if login and user_id:
+                email = f"{user_id}+{login}@users.noreply.github.com"
+            elif login:
+                email = f"{login}@users.noreply.github.com"
+        if not name or not email:
+            return None
+        if info.get("email") != email or info.get("name") != name:
+            info["name"] = name
+            info["email"] = email
+            self._save_auth(info)
+        return name, email
+
+    def _profile_id(self) -> int:
+        payload = self._github_json("https://api.github.com/user")
+        if isinstance(payload, dict) and payload.get("id"):
+            return int(payload["id"])
+        return 0
+
+    def _primary_email(self) -> str:
+        payload = self._github_json("https://api.github.com/user/emails")
+        if not isinstance(payload, list):
+            return ""
+        verified = [item for item in payload if isinstance(item, dict) and item.get("verified")]
+        for item in verified:
+            if item.get("primary") and item.get("email"):
+                return str(item["email"]).strip()
+        for item in verified:
+            if item.get("email"):
+                return str(item["email"]).strip()
+        return ""
+
+    def _github_json(self, url: str):
+        token = self.get_token()
+        if not token:
+            return None
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"token {token}",
+                "Accept": "application/vnd.github.v3+json",
+                "User-Agent": "Kvelyra-IDE-Client",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except (OSError, urllib.error.URLError, json.JSONDecodeError, ValueError):
+            return None
+
+    def author_env(self) -> Dict[str, str]:
+        """Author variables for one commit. Empty when the token session has no profile."""
+        identity = self.commit_identity()
+        if identity is None:
+            return {}
+        name, email = identity
+        return {
+            "GIT_AUTHOR_NAME": name,
+            "GIT_AUTHOR_EMAIL": email,
+            "GIT_COMMITTER_NAME": name,
+            "GIT_COMMITTER_EMAIL": email,
+        }
 
     def get_auth_git_env(self) -> Dict[str, str]:
         """Environment for git: no interactive prompts, token passed out of band.
