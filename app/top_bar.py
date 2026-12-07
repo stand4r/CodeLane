@@ -499,6 +499,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 ("Панели", (
                     ("Проводник", None, activity("explorer")),
                     ("Поиск по проекту", "Ctrl+Shift+F", w._focus_search),
+                    ("Сценарий", None, activity("scenario")),
                     ("Показать или скрыть боковую панель", None, w.toggle_sidebar),
                     ("Показать или скрыть терминал", "Ctrl+`", w.toggle_terminal),
                 )),

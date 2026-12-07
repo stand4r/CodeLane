@@ -261,6 +261,27 @@ QPushButton#gitCommitButton {
 }
 QPushButton#gitCommitButton:hover { background: #3FB950; border-color: #3FB950; }
 QPushButton#gitCommitButton:pressed { background: #238636; }
+QLineEdit#gitCommitMessage {
+    background: @omni_pill_bg@;
+    color: @glass_text@;
+    border: 1px solid @glass_border@;
+    border-radius: 6px;
+    padding: 6px 8px;
+}
+QToolButton#gitCommitAiButton {
+    background: transparent;
+    border: 1px solid @glass_border@;
+    border-radius: 6px;
+    padding: 4px;
+}
+QToolButton#gitCommitAiButton:hover {
+    background: @glass_hover@;
+    border-color: #58A6FF;
+}
+QToolButton#gitCommitAiButton:disabled {
+    border-color: @glass_border@;
+    opacity: 0.5;
+}
 
 /* ---------- Editor tabs -------------------------------------------------- */
 QTabWidget::pane {
@@ -302,12 +323,54 @@ QFrame#centerCard {
     border: 1px solid @glass_border@;
     border-radius: 9px;
 }
+QFrame#centerCard QWidget#centerMetricCell {
+    background: transparent;
+}
+QWidget#projectCenter QWidget#centerMetricCell {
+    background: transparent;
+}
 QLabel#centerTitle { color: @glass_text@; font-size: 21px; font-weight: 700; }
-QLabel#cardTitle { color: @glass_text@; font-size: 14px; font-weight: 700; }
+QLabel#cardTitle {
+    color: @glass_text@;
+    font-size: 14px;
+    font-weight: 700;
+    min-width: 0px;
+}
 QLabel#centerMuted { color: @muted_text@; font-size: 12px; }
 QLabel#centerValue { color: @glass_text@; font-size: 13px; }
-QLabel#summaryLabel { color: @muted_text@; font-size: 11px; font-weight: 600; }
-QLabel#summaryValue { color: @glass_text@; font-size: 15px; font-weight: 700; }
+QLabel#summaryLabel {
+    color: @muted_text@;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background: transparent;
+}
+QLabel#summaryValue {
+    color: @glass_text@;
+    font-size: 14px;
+    font-weight: 700;
+    background: transparent;
+}
+QLabel#centerAnalysisValue {
+    color: @glass_text@;
+    font-size: 14px;
+    font-weight: 700;
+}
+QLabel#centerAnalysisValue:hover {
+    color: #58A6FF;
+}
+QLabel#centerAnalysisHint {
+    color: @muted_text@;
+    font-size: 11px;
+    font-weight: 600;
+    padding-top: 4px;
+}
+QFrame#centerSummaryDivider {
+    background: @glass_border@;
+    border: none;
+    max-height: 1px;
+    margin: 8px 0 6px 0;
+}
 QFrame#centerTaskRow {
     background: @omni_pill_bg@;
     border: 1px solid @glass_border@;
@@ -343,10 +406,55 @@ QLabel#centerTaskSection {
     padding: 2px 2px 0 2px;
     background: transparent;
 }
+QFrame#centerScenarioBlock {
+    background: #1A2330;
+    border: 1px solid #234E7B;
+    border-radius: 8px;
+    margin-bottom: 4px;
+}
+QLabel#centerScenarioPrefix {
+    color: @muted_text@;
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}
+QLabel#centerScenarioName {
+    color: @glass_text@;
+    font-size: 13px;
+    font-weight: 700;
+    background: transparent;
+}
+QLabel#centerScenarioStep {
+    color: #58A6FF;
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+    padding-left: 2px;
+}
+QLabel#centerScenarioStep:hover {
+    color: #79B8FF;
+}
+QLabel#centerTaskTitle[link="true"]:hover {
+    color: #58A6FF;
+}
+QLabel#centerTaskAnchorMark {
+    color: #5EA6FF;
+    background: #1C2D42;
+    border: 1px solid #234E7B;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 10px;
+    font-weight: 600;
+    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+}
 QFrame#centerGitChangeRow {
     background: @omni_pill_bg@;
     border: 1px solid @glass_border@;
     border-radius: 6px;
+}
+QFrame#centerGitChangeRow[hover="true"] {
+    background: @glass_hover@;
+    border-color: #3D4A5C;
 }
 QLabel#centerGitFileName {
     color: @glass_text@;
@@ -361,6 +469,7 @@ QLabel#centerGitBadgeModified {
     padding: 1px 6px;
     font-size: 10px;
     font-weight: 600;
+    min-width: 54px;
 }
 QLabel#centerGitBadgeAdded {
     color: #3FB950;
@@ -456,6 +565,13 @@ QWidget#projectCenter QPushButton#primaryCenterButton {
     background: #0078D4;
     border-color: #0078D4;
     color: #FFFFFF;
+    min-width: 96px;
+}
+QWidget#projectCenter QPushButton#centerAiButton {
+    margin-top: 4px;
+}
+QWidget#projectCenter QPushButton#centerRefreshButton {
+    min-width: 88px;
 }
 QTabBar::close-button {
     image: url(icons/tab-close.svg);

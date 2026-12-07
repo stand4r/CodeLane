@@ -130,6 +130,7 @@ class TaskCardWidget(QtWidgets.QFrame):
     task_priority_changed = pyqtSignal(str, str)
     task_delete_requested = pyqtSignal(str)
     open_anchor_requested = pyqtSignal(object)
+    scenario_requested = pyqtSignal(str)
 
     def __init__(self, task: Task, parent=None):
         super().__init__(parent)
@@ -197,6 +198,11 @@ class TaskCardWidget(QtWidgets.QFrame):
                 font-weight: bold;
             """)
             meta_layout.addWidget(prio_lbl)
+
+        if self.task.source == "scenario" and not self.task.is_done:
+            scenario_lbl = QtWidgets.QLabel("Сценарий")
+            scenario_lbl.setStyleSheet("color: #5EA6FF; font-size: 11px; background: transparent;")
+            meta_layout.addWidget(scenario_lbl)
 
         if self.task.status == "doing" and not self.task.is_done:
             doing_lbl = QtWidgets.QLabel("В работе")
@@ -298,6 +304,12 @@ class TaskCardWidget(QtWidgets.QFrame):
             act_goto = menu.addAction(line_icon("code"), "Перейти к привязке в проекте")
             act_goto.triggered.connect(self._on_location_clicked)
 
+        if self.task.source == "scenario":
+            act_scenario = menu.addAction(line_icon("scenario"), "Открыть фразу в сценарии")
+            act_scenario.triggered.connect(
+                lambda: self.scenario_requested.emit(self.task.title)
+            )
+
         act_copy = menu.addAction(line_icon("copy"), "Копировать текст задачи")
         act_copy.triggered.connect(lambda: QtWidgets.QApplication.clipboard().setText(self.task.title))
 
@@ -312,6 +324,7 @@ class TaskCardWidget(QtWidgets.QFrame):
 class TodoPanel(QtWidgets.QWidget):
     open_location_requested = pyqtSignal(str, int)
     open_anchor_requested = pyqtSignal(object)
+    scenario_requested = pyqtSignal(str)
     task_count_changed = pyqtSignal(int, bool)
 
     def __init__(self, main_window=None, parent=None):
@@ -555,6 +568,15 @@ class TodoPanel(QtWidgets.QWidget):
         self.task_store.remove(task_id)
         self._render_tasks()
 
+    def _open_scenario_phrase(self, title: str):
+        window = self.main_window
+        panel = getattr(window, "scenario_panel", None) if window is not None else None
+        bar = getattr(window, "activity_bar", None) if window is not None else None
+        if panel is None or bar is None:
+            return
+        bar.set_activity("scenario")
+        panel.focus_phrase(title)
+
     def _jump_to_task_anchor(self, anchor: TaskAnchor):
         if not isinstance(anchor, TaskAnchor) or not anchor.has_target():
             return
@@ -609,6 +631,7 @@ class TodoPanel(QtWidgets.QWidget):
             card.task_priority_changed.connect(self._on_task_priority_changed)
             card.task_delete_requested.connect(self._on_task_delete_requested)
             card.open_anchor_requested.connect(self._jump_to_task_anchor)
+            card.scenario_requested.connect(self._open_scenario_phrase)
             self.cards_layout.addWidget(card)
 
         if done_tasks:
@@ -640,6 +663,7 @@ class TodoPanel(QtWidgets.QWidget):
                     card.task_priority_changed.connect(self._on_task_priority_changed)
                     card.task_delete_requested.connect(self._on_task_delete_requested)
                     card.open_anchor_requested.connect(self._jump_to_task_anchor)
+                    card.scenario_requested.connect(self._open_scenario_phrase)
                     self.cards_layout.addWidget(card)
 
         if not active_tasks and not done_tasks:

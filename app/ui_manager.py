@@ -79,6 +79,11 @@ class UIManager:
         self.main_window.git_panel.hide()
         side_layout.addWidget(self.main_window.git_panel)
 
+        from widgets.ScenarioPanel import ScenarioPanel
+        self.main_window.scenario_panel = ScenarioPanel(self.main_window, self.main_window.side_panel)
+        self.main_window.scenario_panel.hide()
+        side_layout.addWidget(self.main_window.scenario_panel)
+
         from widgets.TodoPanel import TodoPanel
         self.main_window.todo_panel = TodoPanel(self.main_window, self.main_window.side_panel)
         self.main_window.todo_panel.hide()
@@ -89,6 +94,12 @@ class UIManager:
             )
         )
         self.main_window.todo_panel.task_count_changed.connect(
+            lambda *_args: self.main_window._refresh_project_center_if_open()
+        )
+        self.main_window.scenario_panel.scenario_changed.connect(
+            lambda *_args: self.main_window._refresh_project_center_if_open()
+        )
+        self.main_window.git_panel.repository_state_changed.connect(
             lambda *_args: self.main_window._refresh_project_center_if_open()
         )
         side_layout.addWidget(self.main_window.todo_panel)

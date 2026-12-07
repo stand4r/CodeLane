@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from design.icons import line_icon, set_line_icon
+from design.icons import ai_icon, line_icon, set_line_icon
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QDesktopServices
@@ -16,6 +16,151 @@ from services.background import run_async
 
 
 WARNING_SCAN_LIMIT = 12
+COMMIT_DIFF_LIMIT = 14_000
+
+_COMMIT_MESSAGE_SYSTEM = (
+    "Ты пишешь сообщение git commit по diff: одно законченное предложение "
+    "на русском, до 140 символов. Назови, что теперь делает интерфейс или код, "
+    "глаголом (открывает, показывает, пишет, связывает). "
+    "Не перечисляй темы через запятую и не начинай с «добавь», «сделай», «исправь». "
+    "Плохо: «Сценарии проекта, панель сценариев и сводка Git-коммита». "
+    "Хорошо: «Центр проекта открывает сценарий рядом с задачами, "
+    "а кнопка у сообщения коммита пишет сводку по diff». "
+    "Только diff, без markdown и пояснений."
+)
+_TASK_VERB = re.compile(
+    r"^(?:добавь|добавить|сделай|сделать|исправь|исправить|напиши|написать|"
+    r"реализуй|реализовать|убери|убрать|поменяй|поменять|внеси|внести)\s+",
+    re.IGNORECASE,
+)
+
+
+def normalize_commit_message(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'«»":
+        text = text[1:-1].strip()
+    return text[:2000]
+
+
+_PROMPT_LINE = re.compile(
+    r"^(составь |учитывай |ты составляешь |напиши |не повторяй |область:|"
+    r"пользователь:|git status|diff:|diff --git|index [0-9a-f]|---|\\+\\+\\+|@@|```)",
+    re.IGNORECASE,
+)
+_STATUS_LINE = re.compile(r"^(?:\?\?|[ MADRCU!]{1,2})\s+\S")
+_HAS_VERB = re.compile(
+    r"[а-яё]{3,}(?:ет|ёт|ит|ал|ил|ял|ел|ут|ат|ят|ли|ает|яет|ует|ить|ать|ять|еть)\b",
+    re.IGNORECASE,
+)
+
+
+def commit_subject_from_answer(raw: str) -> str:
+    """Keep a commit subject. Drop an echoed prompt, a diff, or a raw API payload."""
+    text = _plain_model_text(raw)
+    text = normalize_commit_message(text)
+    subject = ""
+    for line in text.splitlines():
+        line = line.strip().strip("`").strip()
+        if not line or _PROMPT_LINE.match(line) or _STATUS_LINE.match(line):
+            continue
+        if line.lower().startswith(("http://", "https://")):
+            continue
+        subject = _as_commit_summary(line)
+        break
+    if not subject or _PROMPT_LINE.match(subject) or _is_raw_topic_list(subject):
+        return ""
+    return subject[:140]
+
+
+def _is_raw_topic_list(line: str) -> bool:
+    """«Сценарии, панель и сводка» names topics and does not say what changed."""
+    if re.match(r"^(feat|fix|docs|refactor|test|chore|style|perf|build|ci)[:!]", line, re.I):
+        return False
+    if _HAS_VERB.search(line):
+        return False
+    commas = line.count(",")
+    return commas >= 1 or ("," not in line and line.count(" и ") >= 1 and len(line.split()) <= 8)
+
+
+def _as_commit_summary(line: str) -> str:
+    """Turn «Добавь сценарии…» into a summary, not a task."""
+    cleaned = _TASK_VERB.sub("", line).strip(" .:—-")
+    if not cleaned:
+        return ""
+    if cleaned == line.strip():
+        return cleaned
+    return cleaned[:1].upper() + cleaned[1:]
+
+
+def _plain_model_text(raw: str) -> str:
+    """Turn a stringified content block back into plain text."""
+    text = (raw or "").strip()
+    if not text or text[0] not in "[{":
+        return text
+    try:
+        import ast
+        parsed = ast.literal_eval(text)
+    except (SyntaxError, ValueError):
+        return text
+    return _flatten_model_content(parsed) or text
+
+
+def _flatten_model_content(value) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("text", "content", "message"):
+            if key in value:
+                found = _flatten_model_content(value[key])
+                if found:
+                    return found
+        return ""
+    if isinstance(value, list):
+        parts = [_flatten_model_content(item) for item in value]
+        return "\n".join(part for part in parts if part).strip()
+    return ""
+
+
+def collect_commit_diff_payload(root_path: str) -> dict:
+    root = str(Path(root_path).resolve())
+    if not root or not os.path.isdir(root):
+        return {}
+    try:
+        cached = run_hidden(
+            ["git", "-C", root, "diff", "--cached"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+        )
+        staged = (cached.stdout or "") if cached and cached.returncode == 0 else ""
+        if staged.strip():
+            diff_text = staged
+            scope = "index"
+        else:
+            work = run_hidden(
+                ["git", "-C", root, "diff"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+            )
+            diff_text = (work.stdout or "") if work and work.returncode == 0 else ""
+            scope = "working tree"
+        status = run_hidden(
+            ["git", "-C", root, "status", "--porcelain"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+        status_text = (status.stdout or "").strip() if status and status.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if not diff_text.strip() and not status_text:
+        return {}
+    trimmed = diff_text[:COMMIT_DIFF_LIMIT]
+    if len(diff_text) > COMMIT_DIFF_LIMIT:
+        trimmed += "\n\n[… diff trimmed …]"
+    return {"diff": trimmed, "scope": scope, "status": status_text[:2500]}
 
 
 def _start_dialog_job(dialog, operation, callback, title):
@@ -521,7 +666,9 @@ class CloneGitHubDialog(QtWidgets.QDialog):
 
 class GitPanel(QtWidgets.QFrame):
     """Source Control panel with full GitHub Authentication, Commit, Push, and Pull support."""
-    
+
+    repository_state_changed = QtCore.pyqtSignal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("gitPanel")
@@ -536,6 +683,7 @@ class GitPanel(QtWidgets.QFrame):
         self._action_busy = False
         self._branches: list = []
         self._remote_url = ""
+        self._commit_ai_busy = False
         self._build()
 
     def _button(self, text, handler=None, object_name=None):
@@ -740,11 +888,26 @@ class GitPanel(QtWidgets.QFrame):
         layout.addWidget(self.files, 1)
 
     def _build_commit_controls(self, layout):
+        message_row = QtWidgets.QHBoxLayout()
+        message_row.setSpacing(4)
         self.message = QtWidgets.QLineEdit()
         self.message.setObjectName("gitCommitMessage")
         self.message.setPlaceholderText("Сообщение коммита…")
         self.message.returnPressed.connect(self.commit_all)
-        layout.addWidget(self.message)
+        message_row.addWidget(self.message, 1)
+
+        self.commit_ai_btn = QtWidgets.QToolButton(self)
+        self.commit_ai_btn.setObjectName("gitCommitAiButton")
+        self.commit_ai_btn.setToolTip(
+            "Сгенерировать сообщение коммита по изменениям (ИИ, как в VS Code)"
+        )
+        self.commit_ai_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.commit_ai_btn.setAutoRaise(True)
+        self.commit_ai_btn.setFixedSize(30, 30)
+        self.commit_ai_btn.clicked.connect(self._generate_commit_message)
+        self._refresh_commit_ai_button()
+        message_row.addWidget(self.commit_ai_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(message_row)
 
         # VS Code shows one full-width primary "Commit" button plus compact
         # secondary actions, which stays readable in a 280 px sidebar.
@@ -820,6 +983,7 @@ class GitPanel(QtWidgets.QFrame):
 
     def set_root(self, root):
         self.root_path = str(Path(root).resolve()) if root else None
+        self._refresh_commit_ai_button()
         # Git status runs several ``git`` subprocesses (~0.3 s on a real repo).
         # Doing that while a project is being opened froze the window and every
         # animation in it, so the panel only refreshes once it is actually shown.
@@ -1222,6 +1386,10 @@ class GitPanel(QtWidgets.QFrame):
             return
         finally:
             self._schedule_pending_refresh()
+        try:
+            self.repository_state_changed.emit()
+        except RuntimeError:
+            pass
 
     def _on_state_failed(self, message):
         self._state_busy = False
@@ -1338,6 +1506,112 @@ class GitPanel(QtWidgets.QFrame):
 
         self._run_background(work, lambda result: self.status.setText(
             result[1] or "Изменения отменены."), f"Отмена изменений в {path}…")
+
+    def _ai_enabled(self) -> bool:
+        window = self.window()
+        return bool(getattr(window, "extension_enabled", lambda _key: True)("ai"))
+
+    def _refresh_commit_ai_button(self):
+        if not hasattr(self, "commit_ai_btn"):
+            return
+        visible = self._ai_enabled()
+        self.commit_ai_btn.setVisible(visible)
+        if not visible:
+            return
+        busy = self._commit_ai_busy
+        self.commit_ai_btn.setEnabled(not busy)
+        color = "#58A6FF" if not busy else "#6E6E6E"
+        self.commit_ai_btn.setIcon(ai_icon(16, color))
+
+    def _generate_commit_message(self):
+        if not self._ai_enabled():
+            QtWidgets.QMessageBox.information(
+                self, "ИИ", "Включите расширение «ИИ-агент» в настройках проекта.")
+            return
+        if not self.root_path:
+            return
+        if self._commit_ai_busy:
+            return
+        window = self.window()
+        panel = getattr(window, "ai_panel", None)
+        if panel is None:
+            QtWidgets.QMessageBox.warning(self, "ИИ", "Панель ИИ-агента недоступна.")
+            return
+        service = panel._service()
+        problem = service.configuration_problem()
+        if problem:
+            QtWidgets.QMessageBox.warning(self, "ИИ", problem)
+            return
+
+        self._commit_ai_busy = True
+        self._commit_ai_service = service
+        self._refresh_commit_ai_button()
+        self.message.setPlaceholderText("Генерация сообщения…")
+        self.status.setText("ИИ анализирует diff для коммита…")
+        run_async(
+            lambda: collect_commit_diff_payload(self.root_path),
+            on_done=self._start_commit_message_ai,
+            on_error=self._commit_message_ai_failed,
+            parent=self,
+        )
+
+    def _start_commit_message_ai(self, payload: dict):
+        if not self._commit_ai_busy:
+            return
+        diff = (payload or {}).get("diff", "").strip()
+        if not diff:
+            self._commit_message_ai_failed("Нет изменений для описания (diff пуст).")
+            return
+        scope = (payload or {}).get("scope") or "changes"
+        status = (payload or {}).get("status") or ""
+        prompt = (
+            "Одно предложение: что изменилось для пользователя, с глаголом. "
+            "Не список тем. "
+            "Плохо: «Сценарии проекта, панель сценариев и сводка Git-коммита». "
+            "Хорошо: «Центр проекта открывает сценарий рядом с задачами, "
+            "а кнопка у сообщения коммита пишет сводку по diff».\n\n"
+            f"Область: {scope}\n"
+            f"git status --porcelain:\n{status or '(empty)'}\n\n"
+            f"diff:\n{diff}"
+        )
+        service = getattr(self, "_commit_ai_service", None)
+        if service is None:
+            self._commit_message_ai_failed("ИИ-сервис недоступен.")
+            return
+        self.status.setText("ИИ составляет сообщение коммита…")
+        run_async(
+            lambda: service.complete(prompt, system_prompt=_COMMIT_MESSAGE_SYSTEM),
+            on_done=self._apply_generated_commit_message,
+            on_error=self._commit_message_ai_failed,
+            parent=self,
+        )
+
+    def _apply_generated_commit_message(self, answer: str):
+        self._commit_ai_busy = False
+        self.message.setPlaceholderText("Сообщение коммита…")
+        self._refresh_commit_ai_button()
+        text = commit_subject_from_answer(answer)
+        if not text:
+            self.status.setText("Сводка получилась слишком общей — запросите ещё раз.")
+            QtWidgets.QMessageBox.information(
+                self,
+                "Сообщение коммита",
+                "ИИ перечислил темы, а не описал изменение. Нажмите кнопку ещё раз.",
+            )
+            return
+        self.message.setText(text)
+        self.message.setFocus()
+        self.message.selectAll()
+        self.status.setText("Сообщение коммита сгенерировано — проверьте и нажмите «Зафиксировать».")
+
+    def _commit_message_ai_failed(self, message):
+        if isinstance(message, Exception):
+            message = str(message)
+        self._commit_ai_busy = False
+        self.message.setPlaceholderText("Сообщение коммита…")
+        self._refresh_commit_ai_button()
+        self.status.setText(str(message or "Не удалось сгенерировать сообщение."))
+        QtWidgets.QMessageBox.warning(self, "Сообщение коммита", str(message or "Ошибка ИИ."))
 
     def stage_all(self):
         self._run_background(

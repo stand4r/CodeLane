@@ -302,10 +302,10 @@ def test_bad_arguments_are_reported():
 
 def test_access_modes_enforced_at_dispatch():
     expected = {
-        "read_only": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "process_monitor", "installed_apps", "default_apps"},
-        "write_only": {"write_file", "edit_file", "apply_patch", "process_monitor", "installed_apps", "default_apps"},
+        "read_only": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "read_scenario", "process_monitor", "installed_apps", "default_apps"},
+        "write_only": {"write_file", "edit_file", "apply_patch", "write_scenario", "process_monitor", "installed_apps", "default_apps"},
         "full": {d["function"]["name"] for d in TOOL_DEFINITIONS} - WORKBENCH_TOOLS.keys() - {"capture_screen"},
-        "invalid": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "process_monitor", "installed_apps", "default_apps"},
+        "invalid": {"read_file", "read_document", "view_document_pages", "open_file", "list_directory", "search_in_project", "read_scenario", "process_monitor", "installed_apps", "default_apps"},
     }
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)

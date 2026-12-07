@@ -1151,6 +1151,7 @@ class ModernMainWindow(QMainWindow):
             "search": self.search_panel,
             "git": self.git_panel,
             "todo": getattr(self, "todo_panel", None),
+            "scenario": getattr(self, "scenario_panel", None),
         }
         if key == "settings":
             self.action_open_settings()
@@ -1302,6 +1303,33 @@ class ModernMainWindow(QMainWindow):
         if isinstance(center, ProjectCenter):
             center.refresh()
 
+    def _wire_project_center(self, center: ProjectCenter) -> None:
+        center.on_run = self.action_run_from_f5
+        center.on_tasks = lambda: self._handle_activity("todo")
+        center.on_tasks_refresh = self.todo_panel.refresh_tasks
+        center.on_git = lambda: self._handle_activity("git")
+        center.on_scenario = lambda: self.activity_bar.set_activity("scenario")
+        center.on_ai = self.show_ai_agent
+        center.on_quick_open = self.action_quick_open
+        center.on_terminal = (
+            lambda: self.toggle_terminal()
+            if not self.terminal_visible
+            else self.console_widget.get_terminal().setFocus()
+        )
+        center.on_analyzers = self.show_project_analyzers
+        center.on_run_settings = self.action_edit_run_profiles
+        center.on_show_analysis = self.show_project_analysis
+
+        def open_relative(rel_path: str, line: int = 1) -> None:
+            root = self._project_root_path()
+            if not root or not rel_path:
+                return
+            full = Path(root) / rel_path.replace("\\", "/").lstrip("/")
+            self.open_analysis_location(str(full.resolve()), max(1, line))
+
+        center.on_open_relative = open_relative
+        center.on_open_task = self.open_task_anchor
+
     def show_project_center(self):
         project = self.current_project
         if project is None:
@@ -1315,18 +1343,9 @@ class ModernMainWindow(QMainWindow):
             center = group.widget(index)
         else:
             center = ProjectCenter(self)
-            center.on_run = self.action_run_from_f5
-            center.on_tasks = lambda: self._handle_activity("todo")
-            center.on_tasks_refresh = self.todo_panel.refresh_tasks
-            center.on_git = lambda: self._handle_activity("git")
-            center.on_ai = self.show_ai_agent
-            center.on_quick_open = self.action_quick_open
-            center.on_terminal = (lambda: self.toggle_terminal() if not self.terminal_visible
-                                  else self.console_widget.get_terminal().setFocus())
-            center.on_analyzers = self.show_project_analyzers
-            center.on_run_settings = self.action_edit_run_profiles
             group = self.active_tab_widget
             index = group.addTab(center, "Центр проекта")
+        self._wire_project_center(center)
         root = getattr(project, "root_path", None) or (project.get("root") if isinstance(project, dict) else None)
         name = getattr(project, "name", None) or (project.get("name") if isinstance(project, dict) else None)
         command = getattr(project, "launch_command", "") or (project.get("launch_command", "") if isinstance(project, dict) else "")
@@ -1628,6 +1647,7 @@ class ModernMainWindow(QMainWindow):
             ("explorer", self.explorer_panel),
             ("search", self.search_panel),
             ("git", self.git_panel),
+            ("scenario", getattr(self, "scenario_panel", None)),
         ]
         if hasattr(self, "todo_panel") and self.todo_panel:
             panels.append(("todo", self.todo_panel))
@@ -3049,6 +3069,8 @@ class ModernMainWindow(QMainWindow):
             self.intelligence_panel.set_project(None)
             if hasattr(self, "todo_panel") and self.todo_panel:
                 self.todo_panel.set_project(None)
+            if getattr(self, "scenario_panel", None) is not None:
+                self.scenario_panel.set_project(None)
             self.extension_manager.set_project_root(None)
             try:
                 from core.code_analysis.service import UnifiedCodeAnalysisService

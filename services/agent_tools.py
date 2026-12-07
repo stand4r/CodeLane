@@ -175,6 +175,20 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         ["line"],
     ),
     _tool(
+        "read_scenario",
+        "Прочитать один сценарий из .kvelyra/scenarios. name пустое — выбранная страница. "
+        "Фраза, привязанная к коду, записана как [фраза](файл.py#L18).",
+        {"name": {"type": "string"}},
+        [],
+    ),
+    _tool(
+        "write_scenario",
+        "Записать одну страницу сценария в .kvelyra/scenarios. Новое name добавляет ещё одну. "
+        "Сохраняй заголовки # и ##, жирный ** **, курсив * *, цитаты «> » и ссылки [фраза](файл.py#L18).",
+        {"content": {"type": "string"}, "name": {"type": "string"}},
+        ["content"],
+    ),
+    _tool(
         "read_file",
         "Чтение строк кода после search_in_project. Для текста PDF, DOCX, ODT и XLSX используй read_document; "
         "для страниц документа или скана — view_document_pages. "
@@ -444,9 +458,9 @@ class LocalToolbox:
         if name in ("browser_navigate", "analysis_refresh"):
             return self.access_mode == "full"
         if name in ("read_file", "read_document", "view_document_pages", "list_directory", "search_in_project", "find_files", "view_image",
-                    "open_file", "editor_state", "editor_cursor"):
+                    "open_file", "editor_state", "editor_cursor", "read_scenario"):
             return self.access_mode != "write_only"
-        if name in ("write_file", "edit_file", "apply_patch"):
+        if name in ("write_file", "edit_file", "apply_patch", "write_scenario"):
             return self.allow_write and self.access_mode != "read_only"
         if name in ("run_terminal_command", "open_application", "run_executable", "run_admin_command",
                     "run_project_tests", "python", "git", "pytest", "pip", "exec_command", "write_stdin"):
@@ -1575,6 +1589,31 @@ class LocalToolbox:
             raise ToolError("Редактор недоступен.")
         return self.ui_action("editor_state", {})
 
+    def read_scenario(self, name: str = "") -> str:
+        from core.scenario import load_scenario
+        if self.root is None:
+            raise ToolError("Проект не открыт — сценарий недоступен.")
+        text = load_scenario(self.root, name or None)
+        return text or "Сценарий пуст. Файл в .kvelyra/scenarios ещё не записан."
+
+    def write_scenario(self, content: str, name: str = "") -> str:
+        from core.scenario import save_scenario
+        if not self._allowed("write_scenario"):
+            raise ToolError("Запись сценария отключена в настройках агента.")
+        if self.root is None:
+            raise ToolError("Проект не открыт — сценарий недоступен.")
+        payload = str(content or "")
+        if len(payload.encode("utf-8")) > MAX_WRITE_BYTES:
+            raise ToolError("Сценарий слишком большой.")
+        self._ask("write_scenario", payload[:1500], "Записать сценарий проекта")
+        path = save_scenario(self.root, payload, name or None)
+        if self.ui_action is not None:
+            try:
+                self.ui_action("reload_scenario", {})
+            except Exception:
+                _LOG.debug("Сценарий записан, панель не обновлена", exc_info=True)
+        return f"Сценарий записан в {path.name} ({len(payload)} символов)."
+
     def editor_cursor(self, line: int, column: int = 1):
         if self.ui_action is None:
             raise ToolError("Редактор недоступен.")
@@ -1596,6 +1635,8 @@ class LocalToolbox:
             "analysis_refresh": self.analysis_refresh,
             "editor_state": self.editor_state,
             "editor_cursor": self.editor_cursor,
+            "read_scenario": self.read_scenario,
+            "write_scenario": self.write_scenario,
             "read_file": self.read_file,
             "read_document": self.read_document,
             "view_document_pages": self.view_document_pages,

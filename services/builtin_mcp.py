@@ -1,7 +1,8 @@
 """MCP servers that ship with the Kvelyra agent.
 
-External servers stay optional. These two cover what the local file and
-terminal tools do not: reading a web page, and notes that survive the chat.
+External servers stay optional. These cover what the local file and terminal
+tools do not: reading a web page, notes that survive the chat, and the project
+scenario page.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit
 from core.ai_store import program_dir
 from services.mcp_client import MCPServerConfig, MCPTool
 
-BUILTIN_NAMES = frozenset({"web", "memory"})
+BUILTIN_NAMES = frozenset({"web", "memory", "scenario"})
 _LOCKS: Dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 _NOTE_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
@@ -387,14 +388,95 @@ def project_roots(project_root) -> List[dict]:
     return [{"uri": uri, "name": path.name or "project"}]
 
 
+class ScenarioServer(_Builtin):
+    """Read and write pages in ``.kvelyra/scenarios/``."""
+
+    def __init__(self, project_root):
+        super().__init__("scenario")
+        self.project_root = _identity(project_root)
+
+    def _definitions(self):
+        page = (
+            "Страница проекта обычным языком: заголовок, раздел «Цель», раздел "
+            "«Как пользоваться», при желании цитата. Фраза, которая ведёт в код, "
+            "записывается так: [фраза](файл.py#L18). Жирный — **так**, курсив — *так*, "
+            "цитата — строка с «> »."
+        )
+        return [
+            MCPTool(
+                "scenario", "scenario_list",
+                "Список сценариев проекта: у каждого своё имя и заголовок. "
+                "Пустое имя в чтении и записи — выбранный сценарий.",
+                {"type": "object", "properties": {}},
+            ),
+            MCPTool(
+                "scenario", "scenario_read",
+                "Прочитать один сценарий открытого проекта. " + page,
+                {"type": "object", "properties": {
+                    "name": {"type": "string", "description": "Имя файла без .md. Пусто — выбранный сценарий"},
+                }},
+            ),
+            MCPTool(
+                "scenario", "scenario_write",
+                "Записать один сценарий. Новое name создаёт ещё одну страницу. "
+                "Передай content целиком либо title, goal и usage. " + page,
+                {"type": "object", "properties": {
+                    "name": {"type": "string", "description": "Имя страницы. Пусто — выбранный сценарий"},
+                    "title": {"type": "string", "description": "Заголовок страницы"},
+                    "goal": {"type": "string", "description": "Зачем эта программа, обычным языком"},
+                    "usage": {"type": "string", "description": "Как человек ею пользуется"},
+                    "quote": {"type": "string", "description": "Короткая цитата без знака >"},
+                    "content": {"type": "string", "description": "Готовый Markdown. Если задан, заменяет остальные поля"},
+                }},
+            ),
+        ]
+
+    def _call(self, name, arguments):
+        from core.scenario import compose_scenario, list_scenarios, load_scenario, save_scenario
+        root = self.project_root
+        if not root:
+            raise ValueError("Проект не открыт — сценарий недоступен.")
+        selected = str(arguments.get("name") or "").strip()
+        if name == "scenario_list":
+            pages = list_scenarios(root)
+            if not pages:
+                return "Сценариев пока нет."
+            return "\n".join(f"{item.id}: {item.title}" for item in pages)
+        if name == "scenario_read":
+            text = load_scenario(root, selected or None)
+            return text or "Сценарий пуст. Запиши его через scenario_write."
+        if name == "scenario_write":
+            text = compose_scenario(
+                title=str(arguments.get("title") or ""),
+                goal=str(arguments.get("goal") or ""),
+                usage=str(arguments.get("usage") or ""),
+                quote=str(arguments.get("quote") or ""),
+                content=str(arguments.get("content") or ""),
+            )
+            if len(text.encode("utf-8")) > 200_000:
+                raise ValueError("Сценарий слишком большой.")
+            try:
+                path = save_scenario(root, text, selected or None)
+            except OSError as exc:
+                raise ValueError(f"не удалось записать сценарий — {exc}") from exc
+            return f"Сценарий записан в {path.as_posix()} ({len(text)} символов)."
+        raise ValueError(f"Неизвестный инструмент scenario: {name}")
+
+
 def attach_builtin(clients: dict, project_root) -> List[dict]:
-    """Add web and memory unless the user configured a server with the same name."""
+    """Add web, memory and scenario unless the user configured a server with the same name."""
     root = _identity(project_root)
-    for name, factory in (("web", WebServer), ("memory", lambda: MemoryServer(root))):
+    factories = (
+        ("web", lambda: WebServer()),
+        ("memory", lambda: MemoryServer(root)),
+        ("scenario", lambda: ScenarioServer(root)),
+    )
+    for name, factory in factories:
         current = clients.get(name)
         if current is not None and not getattr(current, "builtin", False):
             continue
-        if current is not None and name == "memory" and getattr(current, "project_root", None) != root:
+        if (current is not None and name in {"memory", "scenario"}
+                and getattr(current, "project_root", None) != root):
             current.close()
             clients.pop(name, None)
             current = None
@@ -403,7 +485,7 @@ def attach_builtin(clients: dict, project_root) -> List[dict]:
             current.connect()
             clients[name] = current
     tools = []
-    for name in ("web", "memory"):
+    for name in ("web", "memory", "scenario"):
         client = clients.get(name)
         if getattr(client, "builtin", False):
             tools.extend(tool.as_openai_tool() for tool in client.tools)

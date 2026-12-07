@@ -1659,6 +1659,13 @@ class AIAgentPanel(QtWidgets.QWidget):
                     raise RuntimeError("Анализаторы отключены в настройках проекта.")
                 panel.refresh()
                 result["value"] = "Обновление анализа запущено."
+            elif kind == "reload_scenario":
+                panel = getattr(window, "scenario_panel", None)
+                if panel is not None:
+                    panel.reload_from_disk()
+                    if hasattr(panel, "_notify_scenario_changed"):
+                        panel._notify_scenario_changed()
+                result["value"] = "Сценарий обновлён."
             elif kind == "editor_state":
                 tabs = []
                 for group in window.editor_groups():

@@ -82,6 +82,9 @@ class ProjectHandler:
         self.main_window._project_session_restoring = False
         project_state_file(norm_root, "tasks.json", default={"version": 1, "tasks": []})
         self.main_window.todo_panel.set_project(norm_root)
+        scenario = getattr(self.main_window, "scenario_panel", None)
+        if scenario is not None:
+            scenario.set_project(norm_root)
         # Build the completion index in small batches instead of parsing the
         # whole project on the UI thread (that froze the window on big trees).
         # Even the file-list walk is deferred: it scans thousands of paths and

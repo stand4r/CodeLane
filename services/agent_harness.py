@@ -226,6 +226,8 @@ class AgentHarness:
                       "finish_stage", "discover_tools", "read_previous_result",
                       "web__fetch_page", "memory__memory_search", "memory__memory_write",
                       "memory__memory_read", "memory__memory_delete",
+                      "scenario__scenario_read", "scenario__scenario_write",
+                      "scenario__scenario_list",
                       "mcp_list_resources", "mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"}
             self._deferred = {t["function"]["name"]: t for t in self.tools
                               if t.get("function", {}).get("name") and t["function"]["name"] not in common}

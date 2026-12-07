@@ -62,8 +62,9 @@ class ActivityBar(QtWidgets.QFrame):
     ITEMS = [
         ("explorer", "files", "Проводник (Ctrl+Shift+E)"),
         ("search", "search", "Поиск (Ctrl+Shift+F)"),
+        ("scenario", "scenario", "Сценарий проекта"),
         ("git", "source-control", "Управление версиями"),
-        ("todo", "circle-check", "Задачи проекта (Ctrl+Shift+T)"),
+        ("todo", "todo", "Задачи проекта (Ctrl+Shift+T)"),
     ]
 
     def __init__(self, parent=None):
@@ -135,7 +136,7 @@ class ActivityBar(QtWidgets.QFrame):
         size = size or ICON_SIZE
         if name == "ai-agent":
             return codicons.ai_icon(size, color)
-        if name == "circle-check":
+        if name in ("todo", "scenario"):
             return codicons.line_icon(name, color)
         return codicons.codicon_icon(name, size, color)
 
