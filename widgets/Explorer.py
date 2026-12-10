@@ -2,6 +2,7 @@
 File Explorer Widget
 Provides file system navigation and operations
 """
+from ui.designer import designer_form
 
 import os
 import logging
@@ -54,6 +55,7 @@ class ProjectFileSystemModel(QtGui.QFileSystemModel):
 
 
 
+@designer_form
 class Explorer(QtWidgets.QTreeView):
     """Project tree with a compact, task-focused context menu."""
     root_changed = QtCore.pyqtSignal(str)
@@ -477,6 +479,7 @@ class CustomIconProvider(QtWidgets.QFileIconProvider):
         return super().icon(info)
 
 
+@designer_form
 class YouTubeStyleToolBar(QtWidgets.QWidget):
     """YouTube-style toolbar for file explorer"""
     

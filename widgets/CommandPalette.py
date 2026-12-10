@@ -1,6 +1,8 @@
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtWidgets
 
 
+@designer_form
 class CommandPalette(QtWidgets.QDialog):
     """Compact command launcher inspired by VS Code's Command Palette."""
     command_triggered = QtCore.pyqtSignal(str)

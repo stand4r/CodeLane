@@ -1,4 +1,5 @@
 """Reading and folding controls for a terminal's output."""
+from ui.designer import designer_form
 from contextlib import contextmanager
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -12,6 +13,7 @@ _ROUND_BUTTON_STYLE = (
 )
 
 
+@designer_form
 class TerminalOutputControls(QtWidgets.QWidget):
     def __init__(self, screen, parent=None):
         super().__init__(parent)

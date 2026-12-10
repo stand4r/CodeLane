@@ -1,5 +1,6 @@
 """Scenario sidebar: a formatted project script bound to code, tasks, GitHub and the agent."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 import time
 from pathlib import Path
@@ -88,6 +89,7 @@ def _block_markdown(block: QtGui.QTextBlock) -> str:
     return "".join(pieces)
 
 
+@designer_form
 class _FormatPopup(QtWidgets.QFrame):
     """Floating actions for the current selection."""
 
@@ -137,6 +139,7 @@ class _FormatPopup(QtWidgets.QFrame):
         return button
 
 
+@designer_form
 class ScenarioEditor(QtWidgets.QTextEdit):
     """Rich-text page. Quote blocks draw the blue bar from the prototype."""
 
@@ -185,6 +188,7 @@ class ScenarioEditor(QtWidgets.QTextEdit):
         painter.end()
 
 
+@designer_form
 class ScenarioPanel(QtWidgets.QWidget):
     scenario_changed = QtCore.pyqtSignal()
 

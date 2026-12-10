@@ -7,6 +7,7 @@ Displays candidate locations clearly labeled with:
 - Filter / search box for quickly narrowing large reference lists
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -18,6 +19,7 @@ from core.workspace_index import SYMBOL_KIND_LABELS, SYMBOL_KINDS, SymbolDefinit
 from services.background import run_async
 
 
+@designer_form
 class SymbolNavigationDialog(QtWidgets.QDialog):
     """Interactive navigation popup for jumping to symbols and cross-language links.
 

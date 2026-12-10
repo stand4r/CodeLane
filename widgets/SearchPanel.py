@@ -1,3 +1,4 @@
+from ui.designer import designer_form
 import os
 import re
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ class _ReplacementJob:
     switched_workspace: bool = False
 
 
+@designer_form
 class SearchPanel(QtWidgets.QWidget):
     open_file_requested = QtCore.pyqtSignal(str)
     open_match_requested = QtCore.pyqtSignal(str, int)

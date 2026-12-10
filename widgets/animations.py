@@ -19,6 +19,7 @@ Public API
 ``AnimatedSplitterHeight``           helper class for splitter-panel animations
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 from typing import Callable, List, Optional, Sequence
 
@@ -459,6 +460,7 @@ def flash(widget: QtWidgets.QWidget, color: str | None = None, alpha: int = 70,
     return anim
 
 
+@designer_form
 class _FlashOverlay(QtWidgets.QWidget):
     """Transparent, mouse-transparent overlay that paints a fading tint."""
 

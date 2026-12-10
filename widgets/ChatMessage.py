@@ -11,6 +11,7 @@ Two things differ from a plain rich-text label:
   highlighted exactly like the code editor.
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import html
 import re
@@ -322,6 +323,7 @@ def markdown_to_html(text: str) -> str:
 
 
 # Inline code text
+@designer_form
 class InlineCodeText(QtWidgets.QTextBrowser):
     """Read-only rich text with rounded chips behind inline code.
 
@@ -545,6 +547,7 @@ class _DiffHighlighter(QtGui.QSyntaxHighlighter):
 
 
 # Code block on top of the editor core
+@designer_form
 class _CodeView(QtWidgets.QPlainTextEdit):
     """Read-only code view that hands the wheel to the chat when it can't scroll.
 
@@ -567,6 +570,7 @@ class _CodeView(QtWidgets.QPlainTextEdit):
         return super().eventFilter(obj, event)
 
 
+@designer_form
 class CodeSnippet(QtWidgets.QWidget):
     """One fenced code block, highlighted by the editor's own highlighter."""
 
@@ -687,6 +691,7 @@ class CodeSnippet(QtWidgets.QWidget):
 
 
 # Whole message
+@designer_form
 class AssistantMessage(QtWidgets.QWidget):
     """An assistant answer: prose blocks interleaved with code snippets."""
 

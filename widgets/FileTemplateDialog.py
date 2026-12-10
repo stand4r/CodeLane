@@ -6,6 +6,7 @@
 """
 
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from core.file_templates import FileTemplate, render_template, template_for_path
 
 
+@designer_form
 class FileTemplateDialog(QtWidgets.QDialog):
     """Выбор шаблона нового файла с живым предпросмотром."""
 

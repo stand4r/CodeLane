@@ -1,10 +1,12 @@
 """PyScribe launch arguments editor widget."""
+from ui.designer import designer_form
 from os import path
 from json import dumps, load
 from pathlib import Path
 from PyQt6 import QtCore, QtWidgets
 
 
+@designer_form
 class ArgsWindow(QtWidgets.QWidget):
     def __init__(self, filename: str, scriptDir: str, filepath: str, lang: str):
         super().__init__()

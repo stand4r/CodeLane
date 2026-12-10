@@ -1,5 +1,6 @@
 """Viewer for common raster images: fit, 100%, wheel zoom, drag to pan."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def _decode_raster(path: str, data: bytes, *, max_pixels: int | None = None):
     return image, natural, fmt
 
 
+@designer_form
 class ImageViewerWidget(QtWidgets.QWidget):
     def __init__(self, file_path, parent=None):
         super().__init__(parent)

@@ -1,0 +1,590 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>HexViewer</class>
+ <widget class="QWidget" name="Form">
+  <property name="styleSheet">
+   <string>
+            QWidget#hexViewer {
+                background: #1e1e1e;
+                color: #cccccc;
+            }
+            #hexToolbar {
+                background: #252526;
+                border-bottom: 1px solid #333333;
+                padding: 4px;
+            }
+            QTableView#hexTableView {
+                background: #1e1e1e;
+                color: #d4d4d4;
+                gridline-color: transparent;
+                border: none;
+                font-family: "Cascadia Code", "Consolas", monospace;
+                selection-background-color: #264f78;
+                selection-color: #ffffff;
+            }
+            QHeaderView::section {
+                background: #252526;
+                color: #858585;
+                border: none;
+                border-bottom: 1px solid #333333;
+                padding: 4px;
+                font-family: "Cascadia Code", "Consolas", monospace;
+                font-weight: bold;
+            }
+            QLineEdit#hexSearch {
+                background: #3c3c3c;
+                color: #f0f0f0;
+                border: 1px solid #555555;
+                border-radius: 4px;
+                padding: 3px 8px;
+            }
+            QComboBox, QToolButton {
+                background: #333333;
+                color: #cccccc;
+                border: 1px solid #444444;
+                border-radius: 4px;
+                padding: 3px 6px;
+            }
+            QComboBox:hover, QToolButton:hover {
+                background: #3a3d41;
+                border-color: #007acc;
+            }
+            #hexStatus {
+                background: #252526;
+                color: #858585;
+                border-top: 1px solid #333333;
+                padding: 3px 10px;
+                font-size: 9pt;
+            }
+        </string>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>640</width>
+    <height>480</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="layout_1" stretch="0,1,0">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <property name="spacing">
+    <number>0</number>
+   </property>
+   <item>
+    <widget class="QWidget" name="hexToolbar">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="layout_2" stretch="0,0,0,0,0,0,0,0,0,0,0,0">
+      <property name="leftMargin">
+       <number>8</number>
+      </property>
+      <property name="topMargin">
+       <number>4</number>
+      </property>
+      <property name="rightMargin">
+       <number>8</number>
+      </property>
+      <property name="bottomMargin">
+       <number>4</number>
+      </property>
+      <property name="spacing">
+       <number>6</number>
+      </property>
+      <item>
+       <widget class="QComboBox" name="search_type_combo">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLineEdit" name="search_edit">
+        <property name="placeholderText">
+         <string>Найти в двоичном файле… (Ctrl+F)</string>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>210</width>
+          <height>0</height>
+         </size>
+        </property>
+        <property name="maximumSize">
+         <size>
+          <width>210</width>
+          <height>16777215</height>
+         </size>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="prev_btn">
+        <property name="toolTip">
+         <string>Предыдущее совпадение</string>
+        </property>
+        <property name="text">
+         <string />
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="next_btn">
+        <property name="toolTip">
+         <string>Следующее совпадение</string>
+        </property>
+        <property name="text">
+         <string />
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="match_lbl">
+        <property name="styleSheet">
+         <string>color: #888888; font-size: 9pt;</string>
+        </property>
+        <property name="text">
+         <string />
+        </property>
+        <property name="wordWrap">
+         <bool>false</bool>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QFrame" name="widget_0_5">
+        <property name="styleSheet">
+         <string>color: #444444;</string>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="goto_btn">
+        <property name="toolTip">
+         <string>Перейти к смещению (Ctrl+G)</string>
+        </property>
+        <property name="text">
+         <string>Перейти…</string>
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="copy_btn">
+        <property name="text">
+         <string>Копировать</string>
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="zoom_in_btn">
+        <property name="toolTip">
+         <string>Увеличить шрифт (Ctrl+=)</string>
+        </property>
+        <property name="text">
+         <string />
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QToolButton" name="zoom_out_btn">
+        <property name="toolTip">
+         <string>Уменьшить шрифт (Ctrl+−)</string>
+        </property>
+        <property name="text">
+         <string />
+        </property>
+        <property name="checkable">
+         <bool>false</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="spacer_2_10">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeType">
+         <enum>QSizePolicy::Expanding</enum>
+        </property>
+        <property name="sizeHint">
+         <size>
+          <width>0</width>
+          <height>0</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QToolButton" name="toggle_inspector_btn">
+        <property name="toolTip">
+         <string>Показать/скрыть инспектор данных</string>
+        </property>
+        <property name="text">
+         <string>Инспектор</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="iconSize">
+         <size>
+          <width>16</width>
+          <height>16</height>
+         </size>
+        </property>
+        <property name="autoRaise">
+         <bool>false</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <property name="handleWidth">
+      <number>4</number>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QTableView" name="table_view">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>3</horstretch>
+        <verstretch>3</verstretch>
+       </sizepolicy>
+      </property>
+     </widget>
+     <widget class="QWidget" name="inspector">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+        <horstretch>1</horstretch>
+        <verstretch>1</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="designerSourceForm" stdset="0">
+       <string>widgets/HexViewer/DataInspectorWidget.ui</string>
+      </property>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="status_bar">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <layout class="QHBoxLayout" name="layout_3" stretch="0,0,0">
+      <property name="leftMargin">
+       <number>8</number>
+      </property>
+      <property name="topMargin">
+       <number>2</number>
+      </property>
+      <property name="rightMargin">
+       <number>8</number>
+      </property>
+      <property name="bottomMargin">
+       <number>2</number>
+      </property>
+      <property name="spacing">
+       <number>6</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="info_label">
+        <property name="text">
+         <string>Binary • read-only</string>
+        </property>
+        <property name="wordWrap">
+         <bool>false</bool>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="spacer_3_1">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeType">
+         <enum>QSizePolicy::Expanding</enum>
+        </property>
+        <property name="sizeHint">
+         <size>
+          <width>0</width>
+          <height>0</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QLabel" name="status_offset_lbl">
+        <property name="text">
+         <string />
+        </property>
+        <property name="wordWrap">
+         <bool>false</bool>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+  <action name="copy_btn_action_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="copy_btn_action_0_0">
+   <property name="text">
+    <string>Копировать HEX (4D 5A…)</string>
+   </property>
+   <property name="toolTip">
+    <string>Копировать HEX (4D 5A)</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="copy_btn_action_0_1">
+   <property name="text">
+    <string>Копировать C-массив (0x4D, 0x5A…)</string>
+   </property>
+   <property name="toolTip">
+    <string>Копировать C-массив (0x4D, 0x5A)</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="copy_btn_action_0_2">
+   <property name="text">
+    <string>Копировать ASCII текст</string>
+   </property>
+   <property name="toolTip">
+    <string>Копировать ASCII текст</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="copy_btn_action_0_3">
+   <property name="text">
+    <string>Копировать Base64</string>
+   </property>
+   <property name="toolTip">
+    <string>Копировать Base64</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+ </widget>
+ <resources />
+ <connections />
+</ui>

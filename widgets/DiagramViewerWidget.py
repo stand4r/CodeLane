@@ -1,4 +1,5 @@
 """Read-only viewer for diagrams.net files."""
+from ui.designer import designer_form
 import base64
 from html import unescape
 from pathlib import Path
@@ -62,6 +63,7 @@ def _number(element, key, default=0):
         return default
 
 
+@designer_form
 class _DiagramCanvas(QtWidgets.QGraphicsView):
     def __init__(self, scene):
         super().__init__(scene)
@@ -100,6 +102,7 @@ class _DiagramCanvas(QtWidgets.QGraphicsView):
         super().wheelEvent(event)
 
 
+@designer_form
 class DiagramViewerWidget(QtWidgets.QWidget):
     open_editor_requested = QtCore.pyqtSignal(str)
 

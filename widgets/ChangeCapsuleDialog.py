@@ -1,4 +1,5 @@
 """PyScribe Change Capsule: a deterministic change-impact passport for a project."""
+from ui.designer import designer_form
 from pathlib import Path
 import subprocess
 from PyQt6 import QtWidgets
@@ -6,6 +7,7 @@ from PyQt6 import QtWidgets
 from core.subprocess_utils import run_hidden
 
 
+@designer_form
 class ChangeCapsuleDialog(QtWidgets.QDialog):
     """Generate a human-readable risk/impact capsule from Git and project analysis."""
     def __init__(self, main_window, parent=None):

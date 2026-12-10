@@ -1,8 +1,10 @@
 """Editor group with compact VS Code-like tabs and cross-group drag/drop."""
+from ui.designer import designer_form
 from uuid import uuid4
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class EditorTabBar(QtWidgets.QTabBar):
     _drag_sources = {}
 
@@ -66,6 +68,7 @@ class EditorTabBar(QtWidgets.QTabBar):
             event.ignore()
 
 
+@designer_form
 class TabWidget(QtWidgets.QTabWidget):
     groupActivated = QtCore.pyqtSignal(object)
     tabMovedOut = QtCore.pyqtSignal()

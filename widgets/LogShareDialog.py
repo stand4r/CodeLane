@@ -1,4 +1,5 @@
 """Preview and copy the local diagnostic files."""
+from ui.designer import designer_form
 import html
 import re
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class LogShareDialog(QtWidgets.QDialog):
     def __init__(self, directory: Path, parent=None):
         super().__init__(parent)

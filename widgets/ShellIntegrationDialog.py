@@ -1,5 +1,6 @@
 """File-manager integration dialog: «Открыть с помощью» and the context menu."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 from PyQt6 import QtWidgets
 
@@ -8,6 +9,7 @@ from core import shell_integration
 __all__ = ["ShellIntegrationDialog"]
 
 
+@designer_form
 class ShellIntegrationDialog(QtWidgets.QDialog):
     """One checkbox that registers or removes the per-user file-manager entries."""
 

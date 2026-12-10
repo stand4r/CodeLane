@@ -5,12 +5,14 @@ not resize the editor, terminal, or their child widgets.
 """
 
 from __future__ import annotations
+from ui.designer import designer_form
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from widgets.animations import motion_duration
 
 
+@designer_form
 class PanelRevealOverlay(QtWidgets.QWidget):
     def __init__(self, owner, rect, panel_image, *, old_image=None, edge="left", opening=True):
         super().__init__(owner)

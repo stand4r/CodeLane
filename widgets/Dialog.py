@@ -1,6 +1,8 @@
+from ui.designer import designer_form
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout, QLabel
 
 
+@designer_form
 class CustomDialog(QDialog):
     def __init__(self, text=""):
         super().__init__()

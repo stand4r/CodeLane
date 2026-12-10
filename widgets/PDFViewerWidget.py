@@ -14,6 +14,7 @@ Features:
 * Asynchronous rendering on the shared Python pool with pixmap caching.
 """
 from __future__ import annotations
+from ui.designer import exec_designer, designer_form
 
 from collections import OrderedDict
 from pathlib import Path
@@ -136,6 +137,7 @@ def search_document_payload(path: str, query: str, generation: int,
         return {"error": str(exc), "generation": generation}
 
 
+@designer_form
 class PDFViewerWidget(QtWidgets.QWidget):
     """Full-featured PDF viewer with bookmarks, search, and text tools."""
 
@@ -983,7 +985,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
         b_layout.addWidget(close_btn)
         d_layout.addLayout(b_layout)
 
-        dialog.exec()
+        exec_designer(dialog, 'widgets/PDFViewerWidget/PDFViewerWidget/show_page_text_dialog.ui')
 
     def copy_page_text(self):
         if not self.current_file_path or self.total_pages <= 0:

@@ -52,6 +52,8 @@ scratch/
 # --- IDEs and Text Editors ---
 .vscode/
 .idea/
+/Kvelyra-ui.pro.user*
+/Kvelyra-ui.creator.user*
 *.swp
 *.swo
 *~

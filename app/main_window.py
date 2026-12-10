@@ -1,5 +1,6 @@
 """Kvelyra main workbench window."""
 from __future__ import annotations
+from ui.designer import exec_designer, designer_form
 
 import json
 import sys
@@ -108,6 +109,7 @@ def _start_panel_overlay(window, name, rect, panel_image, *, old_image=None,
                   if getattr(window, name, None) is finished else None)
 
 
+@designer_form
 class ModernMainWindow(QMainWindow):
     """Класс `ModernMainWindow`. Наследует: QMainWindow.
 
@@ -2378,7 +2380,7 @@ class ModernMainWindow(QMainWindow):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
-        if dialog.exec() != QDialog.DialogCode.Accepted or editor.get_code() != source:
+        if exec_designer(dialog, 'app/main_window/ModernMainWindow/action_rename_symbol.ui') != QDialog.DialogCode.Accepted or editor.get_code() != source:
             return
         edit_cursor = text_editor.textCursor()
         edit_cursor.beginEditBlock()
@@ -4262,7 +4264,7 @@ class ModernMainWindow(QMainWindow):
         layout.addWidget(file_button)
         layout.addWidget(cancel_button)
 
-        dialog.exec()
+        exec_designer(dialog, 'app/main_window/ModernMainWindow/show_run_options_dialog.ui')
 
     def run_project_from_dialog(self, dialog):
         """Выполняет запуск рабочего процесса project from dialog.

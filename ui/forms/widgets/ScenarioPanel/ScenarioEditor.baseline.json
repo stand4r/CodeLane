@@ -1,0 +1,130 @@
+{
+ "properties": {
+  "Form": {
+   "styleSheet": [
+    "property",
+    [
+     [
+      "name",
+      "styleSheet"
+     ]
+    ],
+    "",
+    [
+     [
+      "string",
+      [],
+      "QTextEdit#scenarioEditor { background: #181818; color: #D4D4D4; font-family: 'Segoe UI'; font-size: 14px; }",
+      []
+     ]
+    ]
+   ],
+   "placeholderText": [
+    "property",
+    [
+     [
+      "name",
+      "placeholderText"
+     ]
+    ],
+    "",
+    [
+     [
+      "string",
+      [],
+      "",
+      []
+     ]
+    ]
+   ],
+   "sizePolicy": [
+    "property",
+    [
+     [
+      "name",
+      "sizePolicy"
+     ]
+    ],
+    "",
+    [
+     [
+      "sizepolicy",
+      [
+       [
+        "hsizetype",
+        "Expanding"
+       ],
+       [
+        "vsizetype",
+        "Expanding"
+       ]
+      ],
+      "",
+      [
+       [
+        "horstretch",
+        [],
+        "0",
+        []
+       ],
+       [
+        "verstretch",
+        [],
+        "0",
+        []
+       ]
+      ]
+     ]
+    ]
+   ],
+   "geometry": [
+    "property",
+    [
+     [
+      "name",
+      "geometry"
+     ]
+    ],
+    "",
+    [
+     [
+      "rect",
+      [],
+      "",
+      [
+       [
+        "x",
+        [],
+        "0",
+        []
+       ],
+       [
+        "y",
+        [],
+        "0",
+        []
+       ],
+       [
+        "width",
+        [],
+        "320",
+        []
+       ],
+       [
+        "height",
+        [],
+        "160",
+        []
+       ]
+      ]
+     ]
+    ]
+   ]
+  }
+ },
+ "layouts": {},
+ "classes": {
+  "Form": "QTextEdit"
+ },
+ "containers": {}
+}

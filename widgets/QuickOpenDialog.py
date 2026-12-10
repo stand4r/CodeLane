@@ -1,7 +1,9 @@
+from ui.designer import designer_form
 from pathlib import Path
 from PyQt6 import QtCore, QtWidgets
 
 
+@designer_form
 class QuickOpenDialog(QtWidgets.QDialog):
     file_selected = QtCore.pyqtSignal(str)
 

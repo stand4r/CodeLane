@@ -1,0 +1,168 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>EditorRunControls</class>
+ <widget class="QWidget" name="Form">
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>320</width>
+    <height>160</height>
+   </rect>
+  </property>
+  <layout class="QHBoxLayout" name="layout_1" stretch="0,0">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <property name="spacing">
+    <number>2</number>
+   </property>
+   <item>
+    <widget class="QToolButton" name="play">
+     <property name="accessibleName">
+      <string>Запустить файл</string>
+     </property>
+     <property name="text">
+      <string />
+     </property>
+     <property name="checkable">
+      <bool>false</bool>
+     </property>
+     <property name="iconSize">
+      <size>
+       <width>16</width>
+       <height>16</height>
+      </size>
+     </property>
+     <property name="autoRaise">
+      <bool>false</bool>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QToolButton" name="dropdown">
+     <property name="toolTip">
+      <string>Варианты запуска</string>
+     </property>
+     <property name="accessibleName">
+      <string>Варианты запуска</string>
+     </property>
+     <property name="text">
+      <string />
+     </property>
+     <property name="checkable">
+      <bool>false</bool>
+     </property>
+     <property name="iconSize">
+      <size>
+       <width>16</width>
+       <height>16</height>
+      </size>
+     </property>
+     <property name="autoRaise">
+      <bool>false</bool>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+    </widget>
+   </item>
+  </layout>
+  <action name="dropdown_action_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="dropdown_action_0_0">
+   <property name="text">
+    <string>Запустить файл</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить файл</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="dropdown_action_0_1">
+   <property name="text">
+    <string>Запустить проект</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить проект</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="dropdown_action_0_2">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="dropdown_action_0_3">
+   <property name="text">
+    <string>Запуск и анализ</string>
+   </property>
+   <property name="toolTip">
+    <string>Запуск и анализ</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+ </widget>
+ <resources />
+ <connections />
+</ui>

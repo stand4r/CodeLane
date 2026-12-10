@@ -1,0 +1,112 @@
+{
+ "properties": {
+  "Form": {
+   "placeholderText": [
+    "property",
+    [
+     [
+      "name",
+      "placeholderText"
+     ]
+    ],
+    "",
+    [
+     [
+      "string",
+      [],
+      "",
+      []
+     ]
+    ]
+   ],
+   "sizePolicy": [
+    "property",
+    [
+     [
+      "name",
+      "sizePolicy"
+     ]
+    ],
+    "",
+    [
+     [
+      "sizepolicy",
+      [
+       [
+        "hsizetype",
+        "Expanding"
+       ],
+       [
+        "vsizetype",
+        "Expanding"
+       ]
+      ],
+      "",
+      [
+       [
+        "horstretch",
+        [],
+        "0",
+        []
+       ],
+       [
+        "verstretch",
+        [],
+        "0",
+        []
+       ]
+      ]
+     ]
+    ]
+   ],
+   "geometry": [
+    "property",
+    [
+     [
+      "name",
+      "geometry"
+     ]
+    ],
+    "",
+    [
+     [
+      "rect",
+      [],
+      "",
+      [
+       [
+        "x",
+        [],
+        "0",
+        []
+       ],
+       [
+        "y",
+        [],
+        "0",
+        []
+       ],
+       [
+        "width",
+        [],
+        "640",
+        []
+       ],
+       [
+        "height",
+        [],
+        "480",
+        []
+       ]
+      ]
+     ]
+    ]
+   ]
+  }
+ },
+ "layouts": {},
+ "classes": {
+  "Form": "QPlainTextEdit"
+ },
+ "containers": {}
+}

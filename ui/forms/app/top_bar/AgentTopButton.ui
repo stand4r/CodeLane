@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>AgentTopButton</class>
+ <widget class="QToolButton" name="Form">
+  <property name="text">
+   <string />
+  </property>
+  <property name="checkable">
+   <bool>false</bool>
+  </property>
+  <property name="iconSize">
+   <size>
+    <width>16</width>
+    <height>16</height>
+   </size>
+  </property>
+  <property name="autoRaise">
+   <bool>false</bool>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>320</width>
+    <height>160</height>
+   </rect>
+  </property>
+ </widget>
+ <resources />
+ <connections />
+</ui>

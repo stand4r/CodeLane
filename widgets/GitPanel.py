@@ -1,4 +1,5 @@
 """Clean Source Control workbench for Git repositories with GitHub Authentication."""
+from ui.designer import designer_form
 import os
 import re
 import subprocess
@@ -241,6 +242,7 @@ def count_analyzer_warnings(root, status_text, cache=None, limit=WARNING_SCAN_LI
     return total
 
 
+@designer_form
 class GitHubLoginDialog(QtWidgets.QDialog):
     """GitHub Personal Access Token authentication dialog."""
     authenticated = QtCore.pyqtSignal(dict)
@@ -342,6 +344,7 @@ class GitHubLoginDialog(QtWidgets.QDialog):
             self.status_label.setStyleSheet("color: #F85149; font-size: 12px;")
 
 
+@designer_form
 class GitHubReposDialog(QtWidgets.QDialog):
     """View and clone user's repositories from GitHub."""
     repo_selected = QtCore.pyqtSignal(str, str)  # clone_url, repo_name
@@ -441,6 +444,7 @@ class GitHubReposDialog(QtWidgets.QDialog):
             self.accept()
 
 
+@designer_form
 class CreateGitHubRepoDialog(QtWidgets.QDialog):
     """Dialog to create a new repo on GitHub and push the current project."""
     repo_created = QtCore.pyqtSignal(str)  # clone_url
@@ -522,6 +526,7 @@ class CreateGitHubRepoDialog(QtWidgets.QDialog):
             self.status_label.setStyleSheet("color: #F85149;")
 
 
+@designer_form
 class CloneGitHubDialog(QtWidgets.QDialog):
     """Clone a GitHub repository with support for authentication and auto-fill."""
     cloned = QtCore.pyqtSignal(str)
@@ -667,6 +672,7 @@ class CloneGitHubDialog(QtWidgets.QDialog):
         self.accept()
 
 
+@designer_form
 class GitPanel(QtWidgets.QFrame):
     """Source Control panel with full GitHub Authentication, Commit, Push, and Pull support."""
 

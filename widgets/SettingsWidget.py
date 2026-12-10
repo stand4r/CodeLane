@@ -1,3 +1,4 @@
+from ui.designer import exec_designer, designer_form, designer_fragment
 from core.activity_log import record_action
 from design.icons import set_line_icon
 import os
@@ -54,6 +55,7 @@ def check_mcp_servers(servers, report):
             client.close()
     return lines
 
+@designer_form
 class SettingsWidget(QtWidgets.QWidget):
     """Full Kvelyra workbench settings editor.
 
@@ -286,6 +288,7 @@ class SettingsWidget(QtWidgets.QWidget):
             if isinstance(control, QtWidgets.QLineEdit):
                 control.setText(value)
 
+    @designer_fragment
     def _appearance_page(self):
         page, l = self._page()
         self._section(l, 'Тема и масштаб')
@@ -370,6 +373,7 @@ class SettingsWidget(QtWidgets.QWidget):
         self.controls['ui_scale_percent'] = slider
         return row
 
+    @designer_fragment
     def _editor_page(self):
         page, l = self._page()
         from app.styling import editor_font_families
@@ -396,12 +400,14 @@ class SettingsWidget(QtWidgets.QWidget):
         l.addRow('', self._check('format_on_save', 'Форматировать Python при сохранении'))
         return page
 
+    @designer_fragment
     def _terminal_page(self):
         page, l = self._page()
         l.addRow('Размер шрифта терминала', self._spin('terminal_font_size', 8, 32))
         l.addRow('Высота панели терминала', self._spin('terminal_panel_height', 120, 800))
         return page
 
+    @designer_fragment
     def _toolchains_page(self):
         page, l = self._page()
         hint = QtWidgets.QLabel('')
@@ -500,6 +506,7 @@ class SettingsWidget(QtWidgets.QWidget):
         self.database_scan.setEnabled(not database.local_scan_running)
 
 
+    @designer_fragment
     def _projects_page(self):
         page, l = self._page()
         self._section(l, "Проекты")
@@ -515,6 +522,7 @@ class SettingsWidget(QtWidgets.QWidget):
         w.textChanged.connect(self._live_apply)
         return w
 
+    @designer_fragment
     def _extensions_page(self):
         from utils.settings_manager import BUILTIN_EXTENSIONS
         from widgets.ExtensionsWidget import ExtensionsWidget
@@ -544,6 +552,7 @@ class SettingsWidget(QtWidgets.QWidget):
                 self._select_page(item.data(QtCore.Qt.ItemDataRole.UserRole))
                 break
 
+    @designer_fragment
     def _system_page(self):
         """Updates from GitHub releases and Windows Explorer integration."""
         from core import shell_integration
@@ -626,6 +635,7 @@ class SettingsWidget(QtWidgets.QWidget):
         # cascade of unrelated persistence changes.
         return
 
+    @designer_fragment
     def _ai_page(self):
         """AI assistant configuration (OpenAI-compatible chat completions API)."""
         page = QtWidgets.QWidget()
@@ -1313,7 +1323,7 @@ class SettingsWidget(QtWidgets.QWidget):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         form.addRow(buttons)
-        while dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+        while exec_designer(dialog, 'widgets/SettingsWidget/SettingsWidget/_edit_custom_provider.ui') == QtWidgets.QDialog.DialogCode.Accepted:
             model_ids = [line.strip() for line in models.toPlainText().splitlines() if line.strip()]
             if not name.text().strip() or not url.text().strip() or not model_ids:
                 QtWidgets.QMessageBox.information(
@@ -1359,7 +1369,7 @@ class SettingsWidget(QtWidgets.QWidget):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         form.addRow(buttons)
-        while dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+        while exec_designer(dialog, 'widgets/SettingsWidget/SettingsWidget/_edit_ai_profile.ui') == QtWidgets.QDialog.DialogCode.Accepted:
             if not all((name.text().strip(), url.text().strip(), model.text().strip())):
                 QtWidgets.QMessageBox.information(self, "Профиль модели",
                                                   "Заполните название, URL и ID модели.")

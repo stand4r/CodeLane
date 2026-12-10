@@ -14,6 +14,7 @@ datas = [
     (str(ROOT / "design" / "theme.qss"), "design"),
     (str(ROOT / "design" / "fonts"), "design/fonts"),
     (str(ROOT / "design" / "icons"), "design/icons"),
+    (str(ROOT / "ui" / "forms"), "ui/forms"),
     (str(ROOT / "config" / "settings.default.json"), "config"),
     (str(ROOT / "USER_GUIDE.md"), "."),
     (str(ROOT / "VERSION"), "."),

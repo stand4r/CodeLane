@@ -1,0 +1,2321 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>WorkbenchTopBar</class>
+ <widget class="QFrame" name="Form">
+  <property name="minimumSize">
+   <size>
+    <width>0</width>
+    <height>40</height>
+   </size>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>16777215</width>
+    <height>40</height>
+   </size>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Ignored" vsizetype="Fixed">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>320</width>
+    <height>160</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="layout_1" stretch="1,0">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <property name="spacing">
+    <number>0</number>
+   </property>
+   <item>
+    <layout class="QHBoxLayout" name="layout_2" stretch="0,0,0,0,0,0,0,0,0">
+     <property name="leftMargin">
+      <number>12</number>
+     </property>
+     <property name="topMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <property name="bottomMargin">
+      <number>0</number>
+     </property>
+     <property name="spacing">
+      <number>4</number>
+     </property>
+     <item>
+      <widget class="QWidget" name="menu_group">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <layout class="QHBoxLayout" name="layout_3" stretch="0,0,0,0,0,0,0">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>4</number>
+        </property>
+        <item alignment="Qt::AlignVCenter">
+         <widget class="QWidget" name="appBrandIcon">
+          <property name="minimumSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="designerSourceForm" stdset="0">
+           <string>design/brand_mark/KvelyraMark.ui</string>
+          </property>
+         </widget>
+        </item>
+        <item alignment="Qt::AlignVCenter">
+         <widget class="QLabel" name="appTitle">
+          <property name="text">
+           <string>Kvelyra</string>
+          </property>
+          <property name="wordWrap">
+           <bool>false</bool>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="spacer_3_2">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeType">
+           <enum>QSizePolicy::Fixed</enum>
+          </property>
+          <property name="sizeHint">
+           <size>
+            <width>10</width>
+            <height>0</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QWidget" name="menu_strip">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <layout class="QHBoxLayout" name="layout_4" stretch="0,0,0,0,0,0,0">
+           <property name="leftMargin">
+            <number>0</number>
+           </property>
+           <property name="topMargin">
+            <number>0</number>
+           </property>
+           <property name="rightMargin">
+            <number>0</number>
+           </property>
+           <property name="bottomMargin">
+            <number>0</number>
+           </property>
+           <property name="spacing">
+            <number>3</number>
+           </property>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton">
+             <property name="text">
+              <string>Файл</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_2">
+             <property name="text">
+              <string>Правка</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_3">
+             <property name="text">
+              <string>Проект</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_4">
+             <property name="text">
+              <string>Вид</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_5">
+             <property name="text">
+              <string>Запуск</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_6">
+             <property name="text">
+              <string>Инструменты</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QToolButton" name="workbenchMenuButton_7">
+             <property name="text">
+              <string>Справка</string>
+             </property>
+             <property name="checkable">
+              <bool>false</bool>
+             </property>
+             <property name="iconSize">
+              <size>
+               <width>16</width>
+               <height>16</height>
+              </size>
+             </property>
+             <property name="autoRaise">
+              <bool>false</bool>
+             </property>
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="compact_menu">
+          <property name="text">
+           <string>Меню</string>
+          </property>
+          <property name="checkable">
+           <bool>false</bool>
+          </property>
+          <property name="iconSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="autoRaise">
+           <bool>false</bool>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+        <item alignment="Qt::AlignVCenter">
+         <widget class="QWidget" name="operation_spinner">
+          <property name="minimumSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="designerSourceForm" stdset="0">
+           <string>widgets/LoadingSpinner/MiniSpinner.ui</string>
+          </property>
+         </widget>
+        </item>
+        <item alignment="Qt::AlignVCenter">
+         <widget class="QToolButton" name="agent_button">
+          <property name="toolTip">
+           <string>Открыть вкладку агента (Ctrl+Shift+I)</string>
+          </property>
+          <property name="text">
+           <string>Агент</string>
+          </property>
+          <property name="checkable">
+           <bool>false</bool>
+          </property>
+          <property name="iconSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="autoRaise">
+           <bool>false</bool>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="designerSourceForm" stdset="0">
+           <string>app/top_bar/AgentTopButton.ui</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer_4_1">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Fixed</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>16</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <spacer name="spacer_4_2">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Minimum</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <spacer name="spacer_4_3">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Expanding</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item alignment="Qt::AlignVCenter">
+      <widget class="QFrame" name="search_pill">
+       <property name="toolTip">
+        <string>Поиск файлов и команд (Ctrl+P)</string>
+       </property>
+       <property name="accessibleName">
+        <string>Поиск файлов и команд</string>
+       </property>
+       <property name="styleSheet">
+        <string>QFrame#omniSearchPill { background: transparent; border: none; }</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>36</width>
+         <height>30</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>420</width>
+         <height>30</height>
+        </size>
+       </property>
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <property name="designerSourceForm" stdset="0">
+        <string>app/top_bar/OmniSearchPill.ui</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="spacer_4_5">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Expanding</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <spacer name="spacer_4_6">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Minimum</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <spacer name="spacer_4_7">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Fixed</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>6</width>
+         <height>0</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item alignment="Qt::AlignVCenter">
+      <widget class="QWidget" name="window_controls">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <layout class="QHBoxLayout" name="layout_5" stretch="0,0,0">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <property name="spacing">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QToolButton" name="minimize_button">
+          <property name="toolTip">
+           <string>Свернуть</string>
+          </property>
+          <property name="text">
+           <string />
+          </property>
+          <property name="checkable">
+           <bool>false</bool>
+          </property>
+          <property name="iconSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="autoRaise">
+           <bool>true</bool>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="maximize_button">
+          <property name="toolTip">
+           <string>Развернуть</string>
+          </property>
+          <property name="text">
+           <string />
+          </property>
+          <property name="checkable">
+           <bool>false</bool>
+          </property>
+          <property name="iconSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="autoRaise">
+           <bool>true</bool>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="close_button">
+          <property name="toolTip">
+           <string>Закрыть</string>
+          </property>
+          <property name="text">
+           <string />
+          </property>
+          <property name="checkable">
+           <bool>false</bool>
+          </property>
+          <property name="iconSize">
+           <size>
+            <width>16</width>
+            <height>16</height>
+           </size>
+          </property>
+          <property name="autoRaise">
+           <bool>true</bool>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="maximumSize">
+           <size>
+            <width>46</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QFrame" name="workbenchSeparator">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>1</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>16777215</width>
+       <height>1</height>
+      </size>
+     </property>
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+    </widget>
+   </item>
+  </layout>
+  <action name="workbenchMenuButton_action_0">
+   <property name="text">
+    <string>Файл</string>
+   </property>
+   <property name="toolTip">
+    <string>Файл</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_1">
+   <property name="text">
+    <string>Новый файл	Ctrl+N</string>
+   </property>
+   <property name="toolTip">
+    <string>Новый файл	Ctrl+N</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_2">
+   <property name="text">
+    <string>Новый файл подключения к БД…</string>
+   </property>
+   <property name="toolTip">
+    <string>Новый файл подключения к БД</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_3">
+   <property name="text">
+    <string>Открыть файл…	Ctrl+O</string>
+   </property>
+   <property name="toolTip">
+    <string>Открыть файл	Ctrl+O</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_4">
+   <property name="text">
+    <string>Быстрый переход к файлу	Ctrl+P</string>
+   </property>
+   <property name="toolTip">
+    <string>Быстрый переход к файлу	Ctrl+P</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_5">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_6">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_7">
+   <property name="text">
+    <string>Сохранить	Ctrl+S</string>
+   </property>
+   <property name="toolTip">
+    <string>Сохранить	Ctrl+S</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_8">
+   <property name="text">
+    <string>Сохранить как…	Ctrl+Shift+S</string>
+   </property>
+   <property name="toolTip">
+    <string>Сохранить как	Ctrl+Shift+S</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_9">
+   <property name="text">
+    <string>Сохранить как UTF-8…</string>
+   </property>
+   <property name="toolTip">
+    <string>Сохранить как UTF-8</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_10">
+   <property name="text">
+    <string>Сохранить все файлы</string>
+   </property>
+   <property name="toolTip">
+    <string>Сохранить все файлы</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_11">
+   <property name="text">
+    <string>Закрыть вкладку	Ctrl+W</string>
+   </property>
+   <property name="toolTip">
+    <string>Закрыть вкладку	Ctrl+W</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_action_0_12">
+   <property name="text">
+    <string>Выход</string>
+   </property>
+   <property name="toolTip">
+    <string>Выход</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0">
+   <property name="text">
+    <string>Правка</string>
+   </property>
+   <property name="toolTip">
+    <string>Правка</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_1">
+   <property name="text">
+    <string>Отменить	Ctrl+Z</string>
+   </property>
+   <property name="toolTip">
+    <string>Отменить	Ctrl+Z</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_2">
+   <property name="text">
+    <string>Повторить	Ctrl+Y</string>
+   </property>
+   <property name="toolTip">
+    <string>Повторить	Ctrl+Y</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_3">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_4">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_5">
+   <property name="text">
+    <string>Вырезать	Ctrl+X</string>
+   </property>
+   <property name="toolTip">
+    <string>Вырезать	Ctrl+X</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_6">
+   <property name="text">
+    <string>Копировать	Ctrl+C</string>
+   </property>
+   <property name="toolTip">
+    <string>Копировать	Ctrl+C</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_7">
+   <property name="text">
+    <string>Вставить	Ctrl+V</string>
+   </property>
+   <property name="toolTip">
+    <string>Вставить	Ctrl+V</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_8">
+   <property name="text">
+    <string>Выделить всё	Ctrl+A</string>
+   </property>
+   <property name="toolTip">
+    <string>Выделить всё	Ctrl+A</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_9">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_10">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_11">
+   <property name="text">
+    <string>Найти в файле	Ctrl+F</string>
+   </property>
+   <property name="toolTip">
+    <string>Найти в файле	Ctrl+F</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_12">
+   <property name="text">
+    <string>Заменить в файле	Ctrl+H</string>
+   </property>
+   <property name="toolTip">
+    <string>Заменить в файле	Ctrl+H</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_2_action_0_13">
+   <property name="text">
+    <string>Перейти к строке…	Ctrl+G</string>
+   </property>
+   <property name="toolTip">
+    <string>Перейти к строке	Ctrl+G</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0">
+   <property name="text">
+    <string>Проект</string>
+   </property>
+   <property name="toolTip">
+    <string>Проект</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_1">
+   <property name="text">
+    <string>Открыть проект…	Ctrl+Shift+O</string>
+   </property>
+   <property name="toolTip">
+    <string>Открыть проект	Ctrl+Shift+O</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_2">
+   <property name="text">
+    <string>Центр проекта</string>
+   </property>
+   <property name="toolTip">
+    <string>Центр проекта</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_3">
+   <property name="text">
+    <string>Настройки проекта…</string>
+   </property>
+   <property name="toolTip">
+    <string>Настройки проекта</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_4">
+   <property name="text">
+    <string>Закрыть проект</string>
+   </property>
+   <property name="toolTip">
+    <string>Закрыть проект</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_5">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_6">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_7">
+   <property name="text">
+    <string>Анализ проекта</string>
+   </property>
+   <property name="toolTip">
+    <string>Анализ проекта</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_8">
+   <property name="text">
+    <string>Анализаторы</string>
+   </property>
+   <property name="toolTip">
+    <string>Анализаторы</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_9">
+   <property name="text">
+    <string>Архитектурный граф</string>
+   </property>
+   <property name="toolTip">
+    <string>Архитектурный граф</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_10">
+   <property name="text">
+    <string>Архитектурный паспорт</string>
+   </property>
+   <property name="toolTip">
+    <string>Архитектурный паспорт</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11">
+   <property name="text">
+    <string>Git</string>
+   </property>
+   <property name="toolTip">
+    <string>Git</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_1">
+   <property name="text">
+    <string>Панель Git</string>
+   </property>
+   <property name="toolTip">
+    <string>Панель Git</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_2">
+   <property name="text">
+    <string>Подготовить коммит…</string>
+   </property>
+   <property name="toolTip">
+    <string>Подготовить коммит</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_3">
+   <property name="text">
+    <string>Добавить все файлы в индекс</string>
+   </property>
+   <property name="toolTip">
+    <string>Добавить все файлы в индекс</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_4">
+   <property name="text">
+    <string>Снять индексацию всех файлов</string>
+   </property>
+   <property name="toolTip">
+    <string>Снять индексацию всех файлов</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_5">
+   <property name="text">
+    <string>Создать ветку…</string>
+   </property>
+   <property name="toolTip">
+    <string>Создать ветку</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_6">
+   <property name="text">
+    <string>Капсула изменений</string>
+   </property>
+   <property name="toolTip">
+    <string>Капсула изменений</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_7">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_8">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_9">
+   <property name="text">
+    <string>Получить изменения · Pull</string>
+   </property>
+   <property name="toolTip">
+    <string>Получить изменения · Pull</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_10">
+   <property name="text">
+    <string>Отправить изменения · Push</string>
+   </property>
+   <property name="toolTip">
+    <string>Отправить изменения · Push</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_11">
+   <property name="text">
+    <string>Синхронизировать проект</string>
+   </property>
+   <property name="toolTip">
+    <string>Синхронизировать проект</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_12">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_13">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_14">
+   <property name="text">
+    <string>Клонировать репозиторий…</string>
+   </property>
+   <property name="toolTip">
+    <string>Клонировать репозиторий</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_15">
+   <property name="text">
+    <string>Опубликовать проект…</string>
+   </property>
+   <property name="toolTip">
+    <string>Опубликовать проект</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_16">
+   <property name="text">
+    <string>Мои репозитории…</string>
+   </property>
+   <property name="toolTip">
+    <string>Мои репозитории</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_17">
+   <property name="text">
+    <string>Аккаунт GitHub…</string>
+   </property>
+   <property name="toolTip">
+    <string>Аккаунт GitHub</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_3_action_0_11_18">
+   <property name="text">
+    <string>Открыть репозиторий на GitHub</string>
+   </property>
+   <property name="toolTip">
+    <string>Открыть репозиторий на GitHub</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0">
+   <property name="text">
+    <string>Вид</string>
+   </property>
+   <property name="toolTip">
+    <string>Вид</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_1">
+   <property name="text">
+    <string>Проводник</string>
+   </property>
+   <property name="toolTip">
+    <string>Проводник</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_2">
+   <property name="text">
+    <string>Поиск по проекту	Ctrl+Shift+F</string>
+   </property>
+   <property name="toolTip">
+    <string>Поиск по проекту	Ctrl+Shift+F</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_3">
+   <property name="text">
+    <string>Сценарий</string>
+   </property>
+   <property name="toolTip">
+    <string>Сценарий</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_4">
+   <property name="text">
+    <string>Показать или скрыть боковую панель</string>
+   </property>
+   <property name="toolTip">
+    <string>Показать или скрыть боковую панель</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_5">
+   <property name="text">
+    <string>Показать или скрыть терминал	Ctrl+`</string>
+   </property>
+   <property name="toolTip">
+    <string>Показать или скрыть терминал	Ctrl+`</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_6">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_7">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_8">
+   <property name="text">
+    <string>Разделить редактор</string>
+   </property>
+   <property name="toolTip">
+    <string>Разделить редактор</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_9">
+   <property name="text">
+    <string>Объединить группы редактора</string>
+   </property>
+   <property name="toolTip">
+    <string>Объединить группы редактора</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_10">
+   <property name="text">
+    <string>Предпросмотр Markdown / HTML	Ctrl+Shift+V</string>
+   </property>
+   <property name="toolTip">
+    <string>Предпросмотр Markdown / HTML	Ctrl+Shift+V</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_11">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_12">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_13">
+   <property name="text">
+    <string>Увеличить	Ctrl+Alt+=</string>
+   </property>
+   <property name="toolTip">
+    <string>Увеличить	Ctrl+Alt+=</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_14">
+   <property name="text">
+    <string>Уменьшить	Ctrl+Alt+−</string>
+   </property>
+   <property name="toolTip">
+    <string>Уменьшить	Ctrl+Alt+−</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_4_action_0_15">
+   <property name="text">
+    <string>Сбросить до 100%	Ctrl+Alt+0</string>
+   </property>
+   <property name="toolTip">
+    <string>Сбросить до 100%	Ctrl+Alt+0</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0">
+   <property name="text">
+    <string>Запуск</string>
+   </property>
+   <property name="toolTip">
+    <string>Запуск</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_1">
+   <property name="text">
+    <string>Запустить текущий файл	F5</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить текущий файл	F5</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_2">
+   <property name="text">
+    <string>Запустить проект	Ctrl+F5</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить проект	Ctrl+F5</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_3">
+   <property name="text">
+    <string>Запустить тесты проекта</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить тесты проекта</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_4">
+   <property name="text">
+    <string>Запустить выделенный фрагмент</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить выделенный фрагмент</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_5">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_6">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_7">
+   <property name="text">
+    <string>Запустить выбранный профиль	F5</string>
+   </property>
+   <property name="toolTip">
+    <string>Запустить выбранный профиль	F5</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_8">
+   <property name="text">
+    <string>Отладка выбранного профиля	Shift+F5</string>
+   </property>
+   <property name="toolTip">
+    <string>Отладка выбранного профиля	Shift+F5</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_9">
+   <property name="text">
+    <string>Настроить запуск…</string>
+   </property>
+   <property name="toolTip">
+    <string>Настроить запуск</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_10">
+   <property name="text">
+    <string>Перечитать профили</string>
+   </property>
+   <property name="toolTip">
+    <string>Перечитать профили</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_11">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_12">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_5_action_0_13">
+   <property name="text">
+    <string>Новый терминал</string>
+   </property>
+   <property name="toolTip">
+    <string>Новый терминал</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0">
+   <property name="text">
+    <string>Инструменты</string>
+   </property>
+   <property name="toolTip">
+    <string>Инструменты</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_1">
+   <property name="text">
+    <string>Настройки</string>
+   </property>
+   <property name="toolTip">
+    <string>Настройки</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_2">
+   <property name="text">
+    <string>Интеграция с проводником…</string>
+   </property>
+   <property name="toolTip">
+    <string>Интеграция с проводником</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_3">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_4">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_5">
+   <property name="text">
+    <string>Открыть ИИ-агента	Ctrl+Shift+I</string>
+   </property>
+   <property name="toolTip">
+    <string>Открыть ИИ-агента	Ctrl+Shift+I</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_6_action_0_6">
+   <property name="text">
+    <string>Объяснить код	Ctrl+Alt+E</string>
+   </property>
+   <property name="toolTip">
+    <string>Объяснить код	Ctrl+Alt+E</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0">
+   <property name="text">
+    <string>Справка</string>
+   </property>
+   <property name="toolTip">
+    <string>Справка</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_1">
+   <property name="text">
+    <string>Руководство пользователя	F1</string>
+   </property>
+   <property name="toolTip">
+    <string>Руководство пользователя	F1</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_2">
+   <property name="text">
+    <string>Горячие клавиши</string>
+   </property>
+   <property name="toolTip">
+    <string>Горячие клавиши</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_3">
+   <property name="text">
+    <string>Палитра команд	Ctrl+Shift+P</string>
+   </property>
+   <property name="toolTip">
+    <string>Палитра команд	Ctrl+Shift+P</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_4">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_5">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_6">
+   <property name="text">
+    <string>О программе</string>
+   </property>
+   <property name="toolTip">
+    <string>О программе</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_7">
+   <property name="text">
+    <string>Проверить обновления…</string>
+   </property>
+   <property name="toolTip">
+    <string>Проверить обновления</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_8">
+   <property name="text">
+    <string>Сообщить о проблеме на GitHub</string>
+   </property>
+   <property name="toolTip">
+    <string>Сообщить о проблеме на GitHub</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="workbenchMenuButton_7_action_0_9">
+   <property name="text">
+    <string>Отправить лог…</string>
+   </property>
+   <property name="toolTip">
+    <string>Отправить лог</string>
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+  <action name="compact_menu_action_0">
+   <property name="text">
+    <string />
+   </property>
+   <property name="toolTip">
+    <string />
+   </property>
+   <property name="statusTip">
+    <string />
+   </property>
+   <property name="checkable">
+    <bool>false</bool>
+   </property>
+  </action>
+ </widget>
+ <resources />
+ <connections />
+</ui>

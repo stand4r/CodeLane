@@ -1,4 +1,5 @@
 """Project agent workspace and live progress."""
+from ui.designer import exec_designer, designer_form
 
 from functools import partial
 import json
@@ -32,6 +33,7 @@ TOOL_PROGRESS = {
 }
 
 
+@designer_form
 class _ProgressLine(QtWidgets.QLabel):
     def __init__(self):
         super().__init__()
@@ -58,6 +60,7 @@ class _ProgressLine(QtWidgets.QLabel):
         self._refresh()
 
 
+@designer_form
 class AgentTeamTab(QtWidgets.QWidget):
     agent_updated = QtCore.pyqtSignal(int, str, str, str)
     report_updated = QtCore.pyqtSignal(int, str)
@@ -617,7 +620,7 @@ class AgentTeamTab(QtWidgets.QWidget):
         files.setCurrentRow(0)
         restore.clicked.connect(dialog.accept)
         all_files.clicked.connect(lambda: dialog.done(2))
-        accepted = dialog.exec()
+        accepted = exec_designer(dialog, 'widgets/AgentTeamTab/AgentTeamTab/show_snapshots.ui')
         dialog.deleteLater()
         if not accepted or self.busy or project != self._agent_panel._project_root():
             return
@@ -661,7 +664,7 @@ class AgentTeamTab(QtWidgets.QWidget):
         apply.clicked.connect(dialog.accept)
         discard.clicked.connect(lambda: dialog.done(2))
         layout.addWidget(buttons)
-        decision = dialog.exec()
+        decision = exec_designer(dialog, 'widgets/AgentTeamTab/AgentTeamTab/_show_changes.ui')
         if decision == 2:
             edit = edits[files.currentIndex()]
             self._log(0, f"Пользователь отклонил правку: {edit.path}")

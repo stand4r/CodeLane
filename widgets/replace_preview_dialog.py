@@ -1,4 +1,5 @@
 """Preview dialog for project-wide replacement (search & replace)."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.regex_replace import ReplacementPlan
@@ -32,6 +33,7 @@ QPushButton#replaceConfirm:hover { background: #3B7BF0; }
 """
 
 
+@designer_form
 class ReplacePreviewDialog(QtWidgets.QDialog):
     """Shows every file/line the pending replace-all would touch."""
 

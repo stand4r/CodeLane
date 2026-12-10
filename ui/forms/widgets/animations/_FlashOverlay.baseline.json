@@ -1,0 +1,94 @@
+{
+ "properties": {
+  "Form": {
+   "sizePolicy": [
+    "property",
+    [
+     [
+      "name",
+      "sizePolicy"
+     ]
+    ],
+    "",
+    [
+     [
+      "sizepolicy",
+      [
+       [
+        "hsizetype",
+        "Preferred"
+       ],
+       [
+        "vsizetype",
+        "Preferred"
+       ]
+      ],
+      "",
+      [
+       [
+        "horstretch",
+        [],
+        "0",
+        []
+       ],
+       [
+        "verstretch",
+        [],
+        "0",
+        []
+       ]
+      ]
+     ]
+    ]
+   ],
+   "geometry": [
+    "property",
+    [
+     [
+      "name",
+      "geometry"
+     ]
+    ],
+    "",
+    [
+     [
+      "rect",
+      [],
+      "",
+      [
+       [
+        "x",
+        [],
+        "0",
+        []
+       ],
+       [
+        "y",
+        [],
+        "0",
+        []
+       ],
+       [
+        "width",
+        [],
+        "320",
+        []
+       ],
+       [
+        "height",
+        [],
+        "160",
+        []
+       ]
+      ]
+     ]
+    ]
+   ]
+  }
+ },
+ "layouts": {},
+ "classes": {
+  "Form": "QWidget"
+ },
+ "containers": {}
+}

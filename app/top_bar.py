@@ -1,5 +1,6 @@
 """Kvelyra top title bar, menu strip, and explorer header components."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -15,6 +16,7 @@ MENU_SEARCH_SPACING = 16
 WINDOW_CONTROL_SIZE = QSize(46, 30)
 
 
+@designer_form
 class OmniSearchPill(QtWidgets.QFrame):
     """Top-bar quick-open target; border/background are painted (Fusion ignores QSS borders)."""
 
@@ -162,6 +164,7 @@ class OmniSearchPill(QtWidgets.QFrame):
         super().mousePressEvent(event)
 
 
+@designer_form
 class AgentTopButton(QtWidgets.QToolButton):
     """Кнопка агента: пульсирует при обращении и светится во время работы.
 
@@ -238,6 +241,7 @@ class AgentTopButton(QtWidgets.QToolButton):
             self._apply_level(0.0)
 
 
+@designer_form
 class WorkbenchTopBar(QtWidgets.QFrame):
     """Workspace title, command search and panel controls."""
 
@@ -664,6 +668,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self._fit_menu_strip()
 
 
+@designer_form
 class ExplorerHeader(QtWidgets.QFrame):
     """Explorer title and actions."""
     def __init__(self, parent=None):

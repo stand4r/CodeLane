@@ -1,5 +1,6 @@
 """Панель задач проекта — данные в ``.kvelyra/tasks.json``."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 import datetime
 import logging
@@ -38,6 +39,7 @@ ANCHOR_COLORS = {
 }
 
 
+@designer_form
 class CheckCircleButton(QtWidgets.QAbstractButton):
     def __init__(self, checked: bool = False, parent=None):
         super().__init__(parent)
@@ -93,6 +95,7 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
                 painter.drawLine(p2, p3)
 
 
+@designer_form
 class StarButton(QtWidgets.QAbstractButton):
     def __init__(self, starred: bool = False, parent=None):
         super().__init__(parent)
@@ -146,6 +149,7 @@ class StarButton(QtWidgets.QAbstractButton):
             painter.drawPolygon(poly)
 
 
+@designer_form
 class AnchorChip(QtWidgets.QToolButton):
     """Метка задачи по проекту: файл/строка, объект кода, страница, ресурс.
 
@@ -206,6 +210,7 @@ class AnchorChip(QtWidgets.QToolButton):
         """)
 
 
+@designer_form
 class TaskCardWidget(QtWidgets.QFrame):
     task_status_changed = pyqtSignal(str, str)
     task_priority_changed = pyqtSignal(str, str)
@@ -420,6 +425,7 @@ class TaskCardWidget(QtWidgets.QFrame):
         menu.exec(event.globalPos())
 
 
+@designer_form
 class TodoPanel(QtWidgets.QWidget):
     open_location_requested = pyqtSignal(str, int)
     open_anchor_requested = pyqtSignal(object)

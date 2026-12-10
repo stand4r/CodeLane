@@ -1,6 +1,7 @@
 """Простой редактор профилей запуска (.kvelyra/run.json)."""
 
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 
@@ -51,6 +52,7 @@ def _command_display(profile: RunProfile) -> str:
     return " ".join(part for part in parts if part).strip()
 
 
+@designer_form
 class RunProfilesEditor(QtWidgets.QWidget):
     profiles_saved = QtCore.pyqtSignal()
     open_json_requested = QtCore.pyqtSignal()
@@ -64,6 +66,9 @@ class RunProfilesEditor(QtWidgets.QWidget):
     )
 
     def __init__(self, root, project_name: str = "", entry_point: str = "main.py", parent=None):
+        # Родителем может оказаться не виджет (например, заглушка окна в тестах).
+        if parent is not None and not isinstance(parent, QtWidgets.QWidget):
+            parent = None
         super().__init__(parent)
         self.root = Path(str(root))
         self.project_name = project_name or self.root.name

@@ -10,6 +10,7 @@ Combines real-time telemetry from radar with modern IDE productivity tools:
 - Project-wide symbol reference search
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import ast
 import os
@@ -34,6 +35,146 @@ class CodeSymbol:
         self.line = line
         self.end_line = end_line
         self.parent_name = parent_name
+
+
+class CommentStripper:
+    """Removes comments from a file while keeping code and string literals intact."""
+
+    #: Declarations that must survive the cleanup: they are directives, not prose.
+    KEPT_DIRECTIVE_PREFIXES = ("#!", "# -*-", "# coding")
+
+    @staticmethod
+    def strip_comments(code: str, *, language: str = "py", line_comment: str = "#",
+                       block_start: str = "", block_end: str = "",
+                       string_delimiters: Tuple[str, ...] = ('"', "'")) -> Tuple[str, int]:
+        """Return ``(stripped_code, removed_count)``.
+
+        Python goes through ``tokenize`` so ``#`` inside strings and comments inside
+        multi-line string literals are not touched. Other languages use a small
+        scanner that understands their line and block comment markers.
+        """
+        if not code:
+            return code, 0
+        lang = (language or "").lower().lstrip(".")
+        if lang in ("py", "python", "pyw", "pyi"):
+            return CommentStripper._strip_python(code)
+        return CommentStripper._strip_generic(
+            code, line_comment or "", block_start or "", block_end or "",
+            tuple(string_delimiters or ('"', "'")),
+        )
+
+    @staticmethod
+    def _strip_python(code: str) -> Tuple[str, int]:
+        import io
+        import tokenize
+
+        if not code.strip():
+            return code, 0
+        lines = code.splitlines()
+        try:
+            tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
+        except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):
+            # Нечитаемый для tokenize код чистим общим сканером.
+            return CommentStripper._strip_generic(code, "#", "", "", ('"', "'"))
+
+        drop_lines = set()
+        removed = 0
+        for token in tokens:
+            if token.type != tokenize.COMMENT:
+                continue
+            row, column = token.start
+            if row - 1 >= len(lines):
+                continue
+            text = lines[row - 1]
+            if CommentStripper._is_directive(text.strip()):
+                continue
+            removed += 1
+            if not text[:column].strip():
+                drop_lines.add(row - 1)
+            else:
+                lines[row - 1] = text[:column].rstrip()
+        if not removed:
+            return code, 0
+        kept = [line for index, line in enumerate(lines) if index not in drop_lines]
+        stripped = "\n".join(kept)
+        if code.endswith("\n"):
+            stripped += "\n"
+        return stripped, removed
+
+    @staticmethod
+    def _strip_generic(code: str, line_comment: str, block_start: str, block_end: str,
+                       string_delimiters: Tuple[str, ...]) -> Tuple[str, int]:
+        quotes = {quote for quote in string_delimiters if quote} or {'"', "'"}
+        if not line_comment and not (block_start and block_end):
+            return code, 0
+
+        out_lines = []
+        removed = 0
+        in_block = False
+        raw_lines = code.split("\n")
+        trailing_newline = code.endswith("\n")
+        if trailing_newline and raw_lines and raw_lines[-1] == "":
+            raw_lines.pop()
+        for raw in raw_lines:
+            text = ""
+            touched = False
+            index, length = 0, len(raw)
+            while index < length:
+                if in_block:
+                    end = raw.find(block_end, index)
+                    if end == -1:
+                        index = length
+                        break
+                    index = end + len(block_end)
+                    in_block = False
+                    touched = True
+                    continue
+                char = raw[index]
+                if block_start and raw.startswith(block_start, index):
+                    end = raw.find(block_end, index + len(block_start))
+                    touched = True
+                    removed += 1
+                    if end == -1:
+                        in_block = True
+                        index = length
+                        break
+                    index = end + len(block_end)
+                    continue
+                if line_comment and raw.startswith(line_comment, index):
+                    touched = True
+                    removed += 1
+                    index = length
+                    continue
+                if char in quotes:
+                    cursor = index + 1
+                    while cursor < length:
+                        if raw[cursor] == "\\":
+                            cursor += 2
+                            continue
+                        if raw[cursor] == char:
+                            cursor += 1
+                            break
+                        cursor += 1
+                    text += raw[index:cursor]
+                    index = cursor
+                    continue
+                text += char
+                index += 1
+            text = text.rstrip()
+            if touched and not text.strip():
+                continue  # строка состояла только из комментария
+            out_lines.append(text)
+
+        if in_block:
+            return code, 0  # незакрытый блочный комментарий — файл не трогаем
+        stripped = "\n".join(out_lines)
+        if trailing_newline:
+            stripped += "\n"
+        return stripped, removed
+
+    @classmethod
+    def _is_directive(cls, stripped_line: str) -> bool:
+        return stripped_line.startswith(cls.KEPT_DIRECTIVE_PREFIXES)
 
 
 class CleanCodeRefactorer:
@@ -324,6 +465,7 @@ class DocumentationGenerator:
             return f"{indent}/* {summary} */\n"
 
 
+@designer_form
 class CompactOutlinePopup(QDialog):
     """Compact, scrollable symbol outline popup with instant search filtering."""
     def __init__(self, symbols: List[CodeSymbol], on_jump, parent=None, title_text="Структура файла"):
@@ -493,6 +635,7 @@ GENERIC_LANG_PATTERNS: Dict[str, List[Tuple[str, str]]] = {
 }
 
 
+@designer_form
 class CodeLensBar(QFrame):
     """PyScribe CodeLens & Context Action Hub."""
 
@@ -1013,6 +1156,38 @@ class CodeLensBar(QFrame):
         if replacement != original:
             fragment_cursor.insertText(replacement)
             self.editor.setTextCursor(fragment_cursor)
+
+    def _comment_syntax(self) -> Tuple[str, str, str, Tuple[str, ...]]:
+        config = (getattr(self.editor, "language_config", None)
+                  or getattr(self.modern_editor, "language_config", None))
+        defaults = {'"', "'"}
+        return (
+            getattr(config, "line_comment", "") or "",
+            getattr(config, "block_comment_start", "") or "",
+            getattr(config, "block_comment_end", "") or "",
+            tuple(getattr(config, "string_delimiters", None) or defaults),
+        )
+
+    def remove_all_comments(self):
+        """Remove every comment from the file, keeping strings and code intact."""
+        text = self.editor.toPlainText()
+        if not text.strip():
+            return False
+        line_comment, block_start, block_end, delimiters = self._comment_syntax()
+        stripped, removed = CommentStripper.strip_comments(
+            text,
+            language=self._detect_language(),
+            line_comment=line_comment,
+            block_start=block_start,
+            block_end=block_end,
+            string_delimiters=delimiters,
+        )
+        if not removed:
+            self._format_message("Комментарии: в файле нет ни одного комментария.")
+            return False
+        self._replace_document(stripped)
+        self._format_message(f"Комментарии: удалено — {removed}.")
+        return True
 
     def generate_docstring_current(self):
         """Generate high-quality documentation for the function or class under cursor, or selected block."""

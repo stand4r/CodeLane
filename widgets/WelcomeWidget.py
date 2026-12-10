@@ -1,8 +1,10 @@
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 from design.brand_mark import KvelyraLockup
 from widgets.ProjectManager import project_manager
 
 
+@designer_form
 class AnimatedCard(QtWidgets.QFrame):
     """Card widget with smooth hover transitions, custom painting, and non-blocking children."""
     clicked = QtCore.pyqtSignal()
@@ -106,6 +108,7 @@ class AnimatedCard(QtWidgets.QFrame):
 ClickableFrame = AnimatedCard
 
 
+@designer_form
 class Ui_Welcome(QtWidgets.QWidget):
     recent_project_requested = QtCore.pyqtSignal(object)
     open_project_requested = QtCore.pyqtSignal()

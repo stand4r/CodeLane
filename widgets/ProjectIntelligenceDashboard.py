@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 import json
@@ -256,6 +257,7 @@ class GraphNodeItem(QtWidgets.QGraphicsObject):
         event.accept()
 
 
+@designer_form
 class ProjectGraphView(QtWidgets.QGraphicsView):
     node_activated = QtCore.pyqtSignal(str)
 
@@ -446,6 +448,7 @@ class ProjectGraphView(QtWidgets.QGraphicsView):
         super().wheelEvent(event)
 
 
+@designer_form
 class ProjectGraphEditorWidget(QtWidgets.QWidget):
     """Full editor-tab graph workbench.
 
@@ -671,6 +674,7 @@ class ProjectGraphEditorWidget(QtWidgets.QWidget):
         self.analysis = getattr(self.engine, 'analysis', None)
         self._populate()
 
+@designer_form
 class QualityBadgeWidget(QtWidgets.QWidget):
     """Pristine circular quality gauge displaying exact numeric percentage and radial score arc."""
     def __init__(self, parent=None):
@@ -748,6 +752,7 @@ class QualityBadgeWidget(QtWidgets.QWidget):
             painter.drawText(rect, QtCore.Qt.AlignmentFlag.AlignCenter, "—")
 
 
+@designer_form
 class ProjectIntelligenceDashboard(QtWidgets.QWidget):
     analysis_ready = QtCore.pyqtSignal(object)
     analysis_failed = QtCore.pyqtSignal(str)

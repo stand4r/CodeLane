@@ -9,6 +9,12 @@ import pytest
 from app.main_window import ModernMainWindow
 from core.run_profiles import run_file_path
 
+# Редактор профилей — настоящий виджет, ему нужен QApplication (как в других
+# тестовых модулях проекта). conftest уже выставил QT_QPA_PLATFORM до импорта.
+from PyQt6 import QtWidgets  # noqa: E402
+
+_APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
 
 class _FakeDialog:
     """Подмена модального диалога: запоминает текст вместо показа."""

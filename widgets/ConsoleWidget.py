@@ -1,4 +1,5 @@
 """Bottom workbench panel with terminal, problems and project tasks."""
+from ui.designer import designer_form
 import weakref
 from pathlib import Path
 from design.icons import line_icon, set_line_icon
@@ -30,6 +31,7 @@ def _weak_slot(method):
     return _slot
 
 
+@designer_form
 class ConsoleWidget(QtWidgets.QWidget):
     """Provide a useful, dark, structured bottom panel for the active file."""
     def __init__(self, parent=None):

@@ -1,7 +1,9 @@
 """Keyboard shortcut reference for PyScribe."""
+from ui.designer import designer_form
 from PyQt6 import QtWidgets, QtCore
 
 
+@designer_form
 class KeyboardShortcutsDialog(QtWidgets.QDialog):
     """Show the complete keyboard map without exposing shortcuts in normal UI."""
 

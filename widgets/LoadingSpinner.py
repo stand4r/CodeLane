@@ -1,7 +1,9 @@
 """PyScribe widgets/LoadingSpinner.py: Reusable animated spinners and loading overlays."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class LoadingSpinner(QtWidgets.QWidget):
     """Smooth, high-fps circular arc spinner with antialiased rendering."""
 
@@ -74,6 +76,7 @@ class LoadingSpinner(QtWidgets.QWidget):
         painter.drawArc(rect, start_angle, span_angle)
 
 
+@designer_form
 class MiniSpinner(QtWidgets.QWidget):
     """Compact 16x16 spinner ideal for status bars and toolbars."""
 
@@ -118,6 +121,7 @@ class MiniSpinner(QtWidgets.QWidget):
         painter.drawArc(rect, int(-self.angle * 16), int(-100 * 16))
 
 
+@designer_form
 class LoadingOverlay(QtWidgets.QWidget):
     """Modern translucent overlay displaying an animated spinner, title, details, and progress."""
 

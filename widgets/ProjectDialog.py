@@ -1,3 +1,4 @@
+from ui.designer import designer_form
 from core.logging_config import get_logger
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QFileDialog, QTextEdit,
@@ -9,6 +10,7 @@ from dataclasses import replace
 import datetime
 from widgets.ProjectManager import ProjectConfig, project_manager
 
+@designer_form
 class _ProjectLabel(QLabel):
     def __init__(self, text, name):
         super().__init__()
@@ -35,6 +37,7 @@ class _ProjectLabel(QLabel):
         ))
 
 
+@designer_form
 class ModernProjectCard(QFrame):
     """Современная карточка проекта"""
     
@@ -136,6 +139,7 @@ class ModernProjectCard(QFrame):
         if self.parent_dialog:
             self.parent_dialog.configure_project(self.project)
 
+@designer_form
 class ProjectDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -317,6 +321,7 @@ class ProjectDialog(QDialog):
                 return
             self.load_all_projects()
 
+@designer_form
 class NewProjectDialog(QDialog):
     """Диалог создания нового проекта"""
     
@@ -535,6 +540,7 @@ yarn-error.log*
             logger.exception("Ошибка creating project structure: ")
 
 
+@designer_form
 class ProjectConfigDialog(QDialog):
     def __init__(self, project_config, parent=None):
         super().__init__(parent)

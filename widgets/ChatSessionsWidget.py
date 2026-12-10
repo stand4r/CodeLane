@@ -1,4 +1,5 @@
 """Visible list of project chats with quick switching and creation."""
+from ui.designer import designer_form
 
 from PyQt6 import QtCore, QtWidgets
 
@@ -26,6 +27,7 @@ def _relative_stamp(stamp: str) -> str:
     return previous.toString("dd.MM.yy")
 
 
+@designer_form
 class _ElidedLabel(QtWidgets.QLabel):
     """Single-line label that shortens its text instead of widening the card."""
 
@@ -45,6 +47,7 @@ class _ElidedLabel(QtWidgets.QLabel):
             super().setText(shortened)
 
 
+@designer_form
 class _ChatCard(QtWidgets.QFrame):
     """One chat row: title on top, message count and date underneath."""
 
@@ -77,6 +80,7 @@ class _ChatCard(QtWidgets.QFrame):
             widget.style().polish(widget)
 
 
+@designer_form
 class ChatSessionsWidget(QtWidgets.QWidget):
     """Every saved conversation of the current project in one compact list.
 

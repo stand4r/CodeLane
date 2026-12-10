@@ -1,6 +1,7 @@
 """Small interactive frontend for Python's built-in pdb debugger."""
 
 from __future__ import annotations
+from ui.designer import designer_form
 
 import re
 from pathlib import Path
@@ -19,6 +20,7 @@ def parse_pdb_location(output: str):
     return last.group(1), int(last.group(2))
 
 
+@designer_form
 class PythonDebugger(QtWidgets.QWidget):
     position_changed = QtCore.pyqtSignal(str, int)
     start_requested = QtCore.pyqtSignal()

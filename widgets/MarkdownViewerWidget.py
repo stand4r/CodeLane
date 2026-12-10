@@ -1,4 +1,5 @@
 """A native Markdown reading view with navigation and live editor updates."""
+from ui.designer import designer_form
 from bisect import bisect_right
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ class _ReadingBrowser(QtWidgets.QTextBrowser):
         return None
 
 
+@designer_form
 class MarkdownViewerWidget(QtWidgets.QWidget):
     open_editor_requested = QtCore.pyqtSignal(str)
     open_preview_requested = QtCore.pyqtSignal(str)

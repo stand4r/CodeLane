@@ -16,6 +16,7 @@ The panel keeps the same public API used by ``ModernMainWindow`` and the tests
 ``copy_last_answer``, ``stop_request``, ``clear_conversation``, ``refresh_status``).
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import html
 import json
@@ -384,6 +385,7 @@ class AIWorker(QtCore.QThread):
                 self.temp_files_removed.emit(removed)
 
 
+@designer_form
 class _QuickAIResult(QtWidgets.QDialog):
     """Show an independent, single-agent request outside the team chat."""
 
@@ -524,6 +526,7 @@ class _WidgetDocumentInterface(QtCore.QObject):
             pass
 
 
+@designer_form
 class _CompletionPopup(QtWidgets.QListWidget):
     """Inline popup for ``/`` commands and ``@`` file mentions."""
 
@@ -581,6 +584,7 @@ class _CompletionPopup(QtWidgets.QListWidget):
         super().keyPressEvent(event)
 
 
+@designer_form
 class _TranscriptView(QtWidgets.QTextBrowser, QtGui.QTextObjectInterface):
     """Read-only transcript that can host real widgets (chat bubbles).
 
@@ -632,6 +636,7 @@ class _TranscriptView(QtWidgets.QTextBrowser, QtGui.QTextObjectInterface):
         self._interfaces[id(widget)] = interface
         interface.drawObject(painter, rect, doc, posInDocument, fmt)
 
+@designer_form
 class _ComposerInput(QtWidgets.QPlainTextEdit):
     """Auto-growing multi-line input (Enter sends, Shift+Enter inserts a line)."""
 
@@ -703,6 +708,7 @@ class _ComposerInput(QtWidgets.QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+@designer_form
 class _RoundActionButton(QtWidgets.QAbstractButton):
     """Circular action button painted by hand (send / stop).
 
@@ -751,6 +757,7 @@ class _RoundActionButton(QtWidgets.QAbstractButton):
         super().leaveEvent(event)
 
 
+@designer_form
 class _ContextChip(QtWidgets.QToolButton):
     """Small pill in the composer toolbar (file / selection / problems)."""
 
@@ -764,6 +771,7 @@ class _ContextChip(QtWidgets.QToolButton):
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
 
 
+@designer_form
 class AIAgentPanel(QtWidgets.QWidget):
     """Chat panel for the Kvelyra AI agent (DeepSeek Harness style)."""
 
@@ -4452,6 +4460,7 @@ def _stream_format() -> QtGui.QTextCharFormat:
     return fmt
 
 
+@designer_form
 class _BubbleFrame(QtWidgets.QFrame):
     """Container for one chat message.
 
@@ -4468,6 +4477,7 @@ class _BubbleFrame(QtWidgets.QFrame):
             "aiUserBubblePill" if side == "out" else "aiAssistantBubbleBody")
 
 
+@designer_form
 class _UserBubble(QtWidgets.QWidget):
     """One chat message.
 

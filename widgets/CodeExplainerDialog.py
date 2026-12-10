@@ -1,8 +1,10 @@
 """Kvelyra widgets/CodeExplainerDialog.py: Professional Code Intelligence & Complexity Inspector."""
+from ui.designer import designer_form
 from PyQt6 import QtGui, QtWidgets
 from typing import Dict, Any
 
 
+@designer_form
 class CodeExplainerDialog(QtWidgets.QDialog):
     """Visual dialog providing code explanation, complexity analysis, and architectural review questions."""
 

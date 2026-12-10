@@ -1,5 +1,6 @@
 """Viewer for SVG pictures. Zoom stays sharp because the file is drawn as vectors."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 
@@ -19,6 +20,7 @@ def _svg_item(path: str) -> QtSvgWidgets.QGraphicsSvgItem:
     return item
 
 
+@designer_form
 class VectorImageViewerWidget(QtWidgets.QWidget):
     def __init__(self, file_path, parent=None):
         super().__init__(parent)

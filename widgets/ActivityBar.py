@@ -1,4 +1,5 @@
 """Compact navigation rail for the workbench."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from design import icons as codicons
@@ -10,6 +11,7 @@ ICON_SIZE = 20
 ICON_SIZE_DEFAULT = ICON_SIZE
 
 
+@designer_form
 class _ActivityIndicator(QtWidgets.QWidget):
     """2px accent stripe drawn on the left edge of the active item."""
 
@@ -52,6 +54,7 @@ class _ActivityIndicator(QtWidgets.QWidget):
         painter.end()
 
 
+@designer_form
 class ActivityBar(QtWidgets.QFrame):
     """VS Code-like vertical activity bar with independent states for panels,
     terminal and settings."""

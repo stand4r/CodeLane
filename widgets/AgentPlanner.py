@@ -1,4 +1,5 @@
 """Persistent one-shot assignments for an open project."""
+from ui.designer import exec_designer, designer_form
 from pathlib import Path
 import time
 
@@ -18,6 +19,7 @@ STATES = {"queued": "Ожидает", "running": "Выполняется", "done
 PAUSED_INTERRUPTED = "Приостановлено · прервано"
 
 
+@designer_form
 class AgentPlanner(QtWidgets.QWidget):
     @staticmethod
     def cache_dir():
@@ -299,7 +301,7 @@ class AgentPlanner(QtWidgets.QWidget):
                                              dialog.accept()))
         self.editing = True
         try:
-            accepted = dialog.exec()
+            accepted = exec_designer(dialog, 'widgets/AgentPlanner/AgentPlanner/edit.ui')
         finally:
             self.editing = False
         if accepted or removed:

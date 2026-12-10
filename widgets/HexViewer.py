@@ -13,6 +13,7 @@ Features:
 - Pure dark theme styling matching PyScribe IDE.
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import base64
 import datetime
@@ -139,6 +140,7 @@ class HexTableModel(QtCore.QAbstractTableModel):
         return self.index(r, c)
 
 
+@designer_form
 class DataInspectorWidget(QtWidgets.QWidget):
     """Detailed byte interpreter (Inspector) for the selected offset."""
 
@@ -290,6 +292,7 @@ class DataInspectorWidget(QtWidgets.QWidget):
             self.lbl_float64.setText("-")
 
 
+@designer_form
 class HexViewer(QtWidgets.QWidget):
     """High-performance Hex Viewer with inspector, search, and export."""
 

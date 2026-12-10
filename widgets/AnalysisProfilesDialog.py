@@ -1,7 +1,9 @@
 """Project analysis selection expressed as goals and concrete checks."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class AnalyzerProfilesEditor(QtWidgets.QWidget):
     apply_requested = QtCore.pyqtSignal(list)
     open_analysis_requested = QtCore.pyqtSignal()
@@ -215,6 +217,7 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
             self._syncing = False
 
 
+@designer_form
 class ProjectAnalyzerDialog(QtWidgets.QDialog):
     """Compatibility wrapper for callers that need a modal profile chooser."""
 

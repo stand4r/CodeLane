@@ -283,6 +283,98 @@ def test_format_python_preserves_logic_and_is_undoable():
     assert editor.get_code() == source
 
 
+def test_strip_all_comments_keeps_strings_and_is_undoable():
+    from widgets.CodeLensBar import CommentStripper
+
+    source = (
+        "# module header\n"
+        "def f(x):\n"
+        '    """Doc with # inside."""\n'
+        '    return "# not a comment"  # trailing note\n'
+        "\n"
+        "# trailing block\n"
+    )
+    stripped, removed = CommentStripper.strip_comments(source)
+    assert removed == 3
+    assert "# module header" not in stripped
+    assert "# trailing note" not in stripped
+    assert "# trailing block" not in stripped
+    assert "Doc with # inside." in stripped
+    assert '"# not a comment"' in stripped
+    ast.parse(stripped)
+
+    editor = _make_editor(source)
+    assert editor.code_lens.remove_all_comments()
+    assert editor.get_code() == stripped
+    editor.editor.undo()
+    assert editor.get_code() == source
+
+
+def test_strip_comments_handles_block_comments_and_strings_in_other_languages():
+    from widgets.CodeLensBar import CommentStripper
+
+    source = 'const a = "// keep";\n/* block\n   comment */\nconst b = 1; // tail\n'
+    stripped, removed = CommentStripper.strip_comments(
+        source, language="js", line_comment="//", block_start="/*", block_end="*/",
+    )
+    assert removed == 2
+    assert stripped.splitlines() == ['const a = "// keep";', "const b = 1;"]
+
+
+def test_codelens_format_menu_removes_comments_from_the_file():
+    editor = _make_editor("x = 1  # note\ny = 2\n")
+    menu = editor.clean_code_btn.menu()
+    labels = [action.text() for action in menu.actions()]
+    strip_action = next(a for a in menu.actions() if "Удалить все комментарии" in a.text())
+    assert any("Форматировать весь файл" in label for label in labels)
+    strip_action.trigger()
+    assert editor.get_code() == "x = 1\ny = 2\n"
+    editor.editor.undo()
+    assert editor.get_code() == "x = 1  # note\ny = 2\n"
+
+
+def test_strip_comments_keeps_shebang_and_encoding_directives():
+    from widgets.CodeLensBar import CommentStripper
+
+    source = "#!/usr/bin/env python\n# -*- coding: utf-8 -*-\nvalue = 1  # tail\n"
+    stripped, removed = CommentStripper.strip_comments(source)
+    assert removed == 1
+    assert stripped.startswith("#!/usr/bin/env python")
+    assert "# -*- coding: utf-8 -*-" in stripped
+    assert "# tail" not in stripped
+    assert stripped.endswith("value = 1\n")
+
+
+def test_strip_comments_leaves_the_file_alone_when_blocks_are_unbalanced():
+    from widgets.CodeLensBar import CommentStripper
+
+    source = "a = 1\n/* never closed\nb = 2  // tail\n"
+    assert CommentStripper.strip_comments(
+        source, language="js", line_comment="//", block_start="/*", block_end="*/",
+    ) == (source, 0)
+
+
+def test_strip_comments_handles_block_only_languages():
+    from widgets.CodeLensBar import CommentStripper
+
+    source = "<p>a</p><!-- note\nsecond line -->\n<p>b</p>\n"
+    stripped, removed = CommentStripper.strip_comments(
+        source, language="html", line_comment="", block_start="<!--", block_end="-->",
+    )
+    assert removed == 1
+    assert stripped.splitlines() == ["<p>a</p>", "<p>b</p>"]
+
+
+def test_strip_comments_reports_nothing_to_do_and_is_idempotent():
+    from widgets.CodeLensBar import CommentStripper
+
+    assert CommentStripper.strip_comments("") == ("", 0)
+    assert CommentStripper.strip_comments("x = 1\ny = 2\n") == ("x = 1\ny = 2\n", 0)
+    once, removed = CommentStripper.strip_comments("x = 1  # note\n")
+    assert removed == 1 and once == "x = 1\n"
+    assert CommentStripper.strip_comments(once) == (once, 0)
+
+
 def test_save_preserves_an_externally_edited_file_and_allows_a_copy(tmp_path):
     from app.file_manager import FileManager
 

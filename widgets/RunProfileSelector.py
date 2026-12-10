@@ -1,5 +1,6 @@
 """Выбор профиля запуска (.kvelyra/run.json) в верхней панели Kvelyra."""
 from __future__ import annotations
+from ui.designer import designer_form
 
 from PyQt6 import QtCore, QtWidgets
 
@@ -7,6 +8,7 @@ from design.icons import codicon_icon
 from widgets.editor_tab_chrome import editor_tab_codicon_color
 
 
+@designer_form
 class RunProfileSelector(QtWidgets.QWidget):
     """Комбобокс профилей запуска с кнопками «Запустить» и «Отладка».
 

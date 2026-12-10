@@ -1,8 +1,10 @@
 """Kvelyra widgets/AboutDialog.py: modern About dialog."""
+from ui.designer import designer_form
 from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class AboutDialog(QtWidgets.QDialog):
     """Modern, sleek About dialog for Kvelyra."""
 

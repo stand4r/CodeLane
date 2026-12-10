@@ -1,0 +1,40 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>_ContextChip</class>
+ <widget class="QToolButton" name="Form">
+  <property name="toolTip">
+   <string>Прикрепить содержимое текущего файла</string>
+  </property>
+  <property name="text">
+   <string>Файл</string>
+  </property>
+  <property name="checkable">
+   <bool>true</bool>
+  </property>
+  <property name="iconSize">
+   <size>
+    <width>16</width>
+    <height>16</height>
+   </size>
+  </property>
+  <property name="autoRaise">
+   <bool>false</bool>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>640</width>
+    <height>480</height>
+   </rect>
+  </property>
+ </widget>
+ <resources />
+ <connections />
+</ui>

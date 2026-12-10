@@ -5,6 +5,7 @@ The strokes are filled polygons and the name is an outline, so the edges stay
 cut at whatever size and screen density the window is painted.
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import math
 
@@ -75,6 +76,7 @@ def wordmark_font(pixel_size: int) -> QtGui.QFont:
     return font
 
 
+@designer_form
 class KvelyraMark(QtWidgets.QWidget):
     """The two strokes alone, for the title bar and other small slots."""
 
@@ -92,6 +94,7 @@ class KvelyraMark(QtWidgets.QWidget):
         painter.end()
 
 
+@designer_form
 class KvelyraLockup(QtWidgets.QWidget):
     """Welcome-page lockup: the two strokes, then the name in italic."""
 

@@ -9,6 +9,7 @@ Two paths are supported (see :mod:`services.updater`):
   installer with silent flags (it closes and restarts the running app).
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 from pathlib import Path
 from typing import Optional
@@ -46,6 +47,7 @@ def run_git_update():
     return updater.git_update()
 
 
+@designer_form
 class UpdateDialog(QtWidgets.QDialog):
     """«Доступно обновление» with release notes, progress and install buttons."""
 

@@ -1,3 +1,4 @@
+from ui.designer import designer_form
 from pathlib import Path
 
 from PyQt6 import QtWidgets
@@ -17,6 +18,7 @@ def is_runnable_file(path):
     return bool(path) and Path(path).suffix.lower() in RUNNABLE_SUFFIXES
 
 
+@designer_form
 class EditorRunControls(QtWidgets.QWidget):
     def __init__(self, window, group, parent):
         super().__init__(parent)

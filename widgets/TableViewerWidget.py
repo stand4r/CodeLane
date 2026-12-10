@@ -15,6 +15,7 @@ Features:
 - Seamless toggle to text/code editor.
 """
 from __future__ import annotations
+from ui.designer import designer_form
 
 import csv
 import json
@@ -151,6 +152,7 @@ class TableSortFilterProxy(QtCore.QSortFilterProxyModel):
         return left_data < right_data
 
 
+@designer_form
 class TableViewerWidget(QtWidgets.QWidget):
     """Full-featured viewer widget for tables (CSV, TSV, Excel)."""
 

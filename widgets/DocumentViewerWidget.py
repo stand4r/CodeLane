@@ -1,4 +1,5 @@
 """Read-only, theme-aware viewer for Office and OpenDocument text."""
+from ui.designer import designer_form
 from pathlib import Path
 
 from design.icons import set_line_icon
@@ -57,6 +58,7 @@ def _make_layout(path, preview, dark, gui_thread):
     return preview, document, page_count, paper, ink
 
 
+@designer_form
 class _LoadingArc(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
@@ -88,6 +90,7 @@ class _LoadingArc(QtWidgets.QWidget):
         painter.end()
 
 
+@designer_form
 class _PageCanvas(QtWidgets.QAbstractScrollArea):
     """Paint only visible pages of a locally laid-out text document."""
 
@@ -257,6 +260,7 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
         painter.end()
 
 
+@designer_form
 class DocumentViewerWidget(QtWidgets.QWidget):
     """Read document packages and lay out their pages without a converter."""
 

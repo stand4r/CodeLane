@@ -1,3 +1,4 @@
+from ui.designer import designer_form
 from core.activity_log import record_action
 from core.logging_config import get_logger
 import re
@@ -58,6 +59,7 @@ class SelectionMode(Enum):
     RECTANGLE = "rectangle"
 
 
+@designer_form
 class EnhancedTextEdit(QPlainTextEdit):
     """Улучшенный текстовый редактор с поддержкой прямоугольного выделения"""
     
@@ -287,6 +289,7 @@ class EnhancedTextEdit(QPlainTextEdit):
         self.delete_rectangle_selection()
 
 
+@designer_form
 class LineNumberArea(QWidget):
     """Область для отображения номеров строк"""
     
@@ -555,6 +558,7 @@ class SmartCompleter(QCompleter):
             model.endResetModel()
 
 
+@designer_form
 class CodeEditor(EnhancedTextEdit):
     """Основной редактор кода с поддержкой различных языков и прямоугольного выделения"""
     
@@ -2050,6 +2054,7 @@ class CodeEditor(EnhancedTextEdit):
         self.analysis_timer.start(450)
 
 
+@designer_form
 class ModernCodeEditor(QWidget):
     """Современный редактор кода с поддержкой различных языков и прямоугольного выделения"""
     
@@ -2196,6 +2201,11 @@ class ModernCodeEditor(QWidget):
 
         act_clean_sel = clean_menu.addAction("Форматировать выделенный фрагмент")
         act_clean_sel.triggered.connect(self.format_selection)
+
+        clean_menu.addSeparator()
+        act_strip_comments = clean_menu.addAction("Удалить все комментарии из файла")
+        act_strip_comments.setToolTip("Убрать построчные и блочные комментарии, не затрагивая строковые литералы")
+        act_strip_comments.triggered.connect(self.remove_all_comments)
 
         self.clean_code_btn.setMenu(clean_menu)
         sb_layout.addWidget(self.clean_code_btn)
@@ -2379,6 +2389,12 @@ class ModernCodeEditor(QWidget):
     def format_selection(self):
         if hasattr(self, 'code_lens') and self.code_lens:
             self.code_lens.format_selection()
+
+    def remove_all_comments(self):
+        """Удалить все комментарии из файла (пункт меню «Форматировать»)."""
+        if hasattr(self, 'code_lens') and self.code_lens:
+            return self.code_lens.remove_all_comments()
+        return False
 
     def action_goto_definition(self):
         return self.editor.action_goto_definition()

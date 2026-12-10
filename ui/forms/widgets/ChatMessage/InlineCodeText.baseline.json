@@ -1,0 +1,130 @@
+{
+ "properties": {
+  "Form": {
+   "styleSheet": [
+    "property",
+    [
+     [
+      "name",
+      "styleSheet"
+     ]
+    ],
+    "",
+    [
+     [
+      "string",
+      [],
+      "QTextBrowser { background: transparent; border: none; }",
+      []
+     ]
+    ]
+   ],
+   "placeholderText": [
+    "property",
+    [
+     [
+      "name",
+      "placeholderText"
+     ]
+    ],
+    "",
+    [
+     [
+      "string",
+      [],
+      "",
+      []
+     ]
+    ]
+   ],
+   "sizePolicy": [
+    "property",
+    [
+     [
+      "name",
+      "sizePolicy"
+     ]
+    ],
+    "",
+    [
+     [
+      "sizepolicy",
+      [
+       [
+        "hsizetype",
+        "Expanding"
+       ],
+       [
+        "vsizetype",
+        "Fixed"
+       ]
+      ],
+      "",
+      [
+       [
+        "horstretch",
+        [],
+        "0",
+        []
+       ],
+       [
+        "verstretch",
+        [],
+        "0",
+        []
+       ]
+      ]
+     ]
+    ]
+   ],
+   "geometry": [
+    "property",
+    [
+     [
+      "name",
+      "geometry"
+     ]
+    ],
+    "",
+    [
+     [
+      "rect",
+      [],
+      "",
+      [
+       [
+        "x",
+        [],
+        "0",
+        []
+       ],
+       [
+        "y",
+        [],
+        "0",
+        []
+       ],
+       [
+        "width",
+        [],
+        "640",
+        []
+       ],
+       [
+        "height",
+        [],
+        "480",
+        []
+       ]
+      ]
+     ]
+    ]
+   ]
+  }
+ },
+ "layouts": {},
+ "classes": {
+  "Form": "QTextBrowser"
+ },
+ "containers": {}
+}

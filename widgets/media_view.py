@@ -1,7 +1,9 @@
 """Shared zoom-and-pan surface for raster and vector pictures."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class ZoomGraphicsView(QtWidgets.QGraphicsView):
     """Wheel and toolbar zoom. Drag pans. The picture stays sharp as a scene item."""
 

@@ -1,4 +1,5 @@
 """Structured, live viewer for agent team journals."""
+from ui.designer import designer_form
 
 import html
 import re
@@ -9,6 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 DIFF_COLORS = {"+": "#3fb950", "-": "#f85149", "@": "#58a6ff"}
 
 
+@designer_form
 class AgentJournalWidget(QtWidgets.QWidget):
     """Journal of one agent run plus undo controls for its recorded edits.
 

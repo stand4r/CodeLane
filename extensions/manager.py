@@ -58,8 +58,15 @@ class ExtensionManager:
 
         project_extensions = []
         if root:
-            for folder in (PROJECT_FOLDER,) + LEGACY_PROJECT_FOLDERS + (".pyscribe",):
-                project_extensions.extend(self.discover([root / folder / "extensions"]))
+            folders = dict.fromkeys((PROJECT_FOLDER, *LEGACY_PROJECT_FOLDERS, ".pyscribe"))
+            seen_dirs = set()
+            for folder in folders:
+                for directory, manifest in self.discover([root / folder / "extensions"]):
+                    key = directory.resolve()
+                    if key in seen_dirs:
+                        continue
+                    seen_dirs.add(key)
+                    project_extensions.append((directory, manifest))
         if project_extensions and confirm and confirm(root):
             for directory, manifest in project_extensions:
                 self._activate(directory, manifest)

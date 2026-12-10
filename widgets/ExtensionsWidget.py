@@ -1,9 +1,11 @@
 """Manage installed extensions and their context actions."""
+from ui.designer import designer_form
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtCore import QUrl
 
 
+@designer_form
 class ExtensionsWidget(QtWidgets.QWidget):
     """Manage installed extensions from application settings."""
     def __init__(self, extension_manager, parent=None):

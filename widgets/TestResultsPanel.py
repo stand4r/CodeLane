@@ -1,4 +1,5 @@
 """Run pytest in the project's interpreter and display machine-readable results."""
+from ui.designer import designer_form
 
 import json
 import time
@@ -63,6 +64,7 @@ def normalize_nodeids(value) -> list:
     return ordered
 
 
+@designer_form
 class TestResultsPanel(QtWidgets.QWidget):
     run_finished = QtCore.pyqtSignal(int)
 

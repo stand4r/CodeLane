@@ -17,6 +17,7 @@ Key behaviours
 
 Public classes: ``InteractiveTerminalEdit``, ``TerminalTab``, ``TerminalWidget``.
 """
+from ui.designer import designer_form
 import os
 import base64
 import platform
@@ -89,6 +90,7 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+@designer_form
 class CompletionPopup(QtWidgets.QListWidget):
     """Lightweight, animated completion popup anchored under the typed token.
 
@@ -181,6 +183,7 @@ class CompletionPopup(QtWidgets.QListWidget):
         super().keyPressEvent(event)
 
 
+@designer_form
 class InteractiveTerminalEdit(QtWidgets.QTextEdit):
     """Direct in-buffer interactive terminal screen.
 
@@ -763,6 +766,7 @@ def object_alive(obj) -> bool:
     return True
 
 
+@designer_form
 class TerminalTab(QtWidgets.QWidget):
     """One shell session rendered inside the terminal panel."""
 
@@ -2119,6 +2123,7 @@ class TerminalTab(QtWidgets.QWidget):
         super().closeEvent(event)
 
 
+@designer_form
 class TerminalWidget(QtWidgets.QWidget):
     """VS Code / Linux-style integrated terminal panel with in-buffer typing."""
 

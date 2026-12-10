@@ -1,4 +1,5 @@
 """Process and thread usage for launches belonging to the active project."""
+from ui.designer import designer_form
 import os
 import time
 
@@ -48,6 +49,7 @@ def collect_snapshot(roots, previous):
     return rows, samples
 
 
+@designer_form
 class ProjectTaskManager(QtWidgets.QWidget):
     def __init__(self, terminal, parent=None):
         super().__init__(parent)

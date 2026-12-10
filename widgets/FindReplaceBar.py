@@ -1,4 +1,5 @@
 """PyScribe widgets/FindReplaceBar.py: in-editor find and replace overlay."""
+from ui.designer import designer_form
 from design.icons import set_line_icon
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt
@@ -9,6 +10,7 @@ from PyQt6.QtWidgets import (
 )
 
 
+@designer_form
 class FindReplaceBar(QFrame):
     """Modern in-editor find & replace bar matching VS Code aesthetics."""
 

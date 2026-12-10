@@ -1,6 +1,7 @@
 """Compact development dashboard shown when a project is open."""
 
 from __future__ import annotations
+from ui.designer import designer_form
 
 import subprocess
 import time
@@ -14,6 +15,7 @@ from core.subprocess_utils import run_hidden
 from widgets.TodoPanel import CheckCircleButton
 
 
+@designer_form
 class _ClickableLabel(QtWidgets.QLabel):
     clicked = QtCore.pyqtSignal()
 
@@ -40,6 +42,7 @@ class _ClickableLabel(QtWidgets.QLabel):
         super().mouseReleaseEvent(event)
 
 
+@designer_form
 class CenterTaskRow(QtWidgets.QFrame):
     """Compact task row for the project center «Текущая работа» card."""
 
@@ -160,6 +163,7 @@ def _plural_changed_files(count: int) -> str:
     return "изменённых файлов"
 
 
+@designer_form
 class CenterGitChangeRow(QtWidgets.QFrame):
     """One line from ``git status --porcelain`` in the repository card."""
 
@@ -209,6 +213,7 @@ class CenterGitChangeRow(QtWidgets.QFrame):
         super().mouseReleaseEvent(event)
 
 
+@designer_form
 class ProjectCenter(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)

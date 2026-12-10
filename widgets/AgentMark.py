@@ -1,8 +1,10 @@
 """Kvelyra's three flowing lanes, painted at native display resolution."""
+from ui.designer import designer_form
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
+@designer_form
 class AgentMark(QtWidgets.QWidget):
     def __init__(self, *, small=False, parent=None):
         super().__init__(parent)

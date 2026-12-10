@@ -1,4 +1,5 @@
 """Database explorer, connection profiles and SQL editor."""
+from ui.designer import exec_designer, designer_form
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ def button(layout, text, callback):
     return widget
 
 
+@designer_form
 class ServerProfileDialog(QtWidgets.QDialog):
     def __init__(self, parent, profile=None, installations=()):
         super().__init__(parent)
@@ -344,6 +346,7 @@ class DatabaseManager(QtCore.QObject):
         return True
 
 
+@designer_form
 class DatabaseWorkbench(QtWidgets.QWidget):
     PAGE_SIZE = 200
 
@@ -828,7 +831,7 @@ class DatabaseWorkbench(QtWidgets.QWidget):
         actions.rejected.connect(dialog.reject)
         layout.addWidget(actions)
         dialog.resize(480, min(560, 140 + 42 * len(inputs)))
-        if not dialog.exec():
+        if not exec_designer(dialog, 'widgets/DatabaseWorkspace/DatabaseWorkbench/_new_record.ui'):
             return None
         return {name: edit.text() if mode.currentIndex() == 1 else None
                 for name, mode, edit in inputs if mode.currentIndex()}
@@ -895,7 +898,7 @@ class DatabaseWorkbench(QtWidgets.QWidget):
         layout.addLayout(actions)
         add_column()
         dialog.resize(560, 330)
-        dialog.exec()
+        exec_designer(dialog, 'widgets/DatabaseWorkspace/DatabaseWorkbench/create_table.ui')
 
     def bind(self):
         if not self.profile:
@@ -1067,7 +1070,7 @@ class DatabaseWorkbench(QtWidgets.QWidget):
         contents.setPlainText("NULL" if value is None else value.hex() if isinstance(value, bytes) else str(value))
         layout.addWidget(contents)
         dialog.resize(700, 440)
-        dialog.exec()
+        exec_designer(dialog, 'widgets/DatabaseWorkspace/DatabaseWorkbench/_show_result_cell.ui')
 
     def _templates(self):
         if not self.profile:
