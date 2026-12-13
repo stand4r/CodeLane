@@ -14,6 +14,7 @@ class CustomDialog(QDialog):
         self.buttonBox = QDialogButtonBox(QBtn)
         ok_btn = self.buttonBox.button(QDialogButtonBox.StandardButton.Ok)
         if ok_btn:
+            ok_btn.setObjectName("primary")
             ok_btn.setText("ОК")
         self.buttonBox.accepted.connect(self.accept)
 
@@ -21,12 +22,9 @@ class CustomDialog(QDialog):
         self.layout.setContentsMargins(20, 16, 20, 16)
         self.layout.setSpacing(12)
         message = QLabel(text)
-        message.setStyleSheet("font-size: 13px;")
+        message.setObjectName("dialogMessage")
+        self.setMinimumWidth(340)
         message.setWordWrap(True)
         self.layout.addWidget(message)
         self.layout.addWidget(self.buttonBox)
         self.setLayout(self.layout)
-        self.setStyleSheet("""
-            QDialog { border-radius: 10px; }
-            QPushButton { border-radius: 6px; min-width: 80px; min-height: 28px; padding: 4px 12px; }
-        """)

@@ -50,7 +50,7 @@ QFrame#explorerHeader {
 }
 
 /* Text roles — only three sizes exist in the chrome. */
-QLabel#appTitle { color: @glass_text@; font-size: 13px; font-weight: 600; }
+QLabel#appTitle { color: @glass_text@; font-size: 14px; font-weight: 500; }
 
 /* Sidebar section title: VS Code "ПРОВОДНИК" style — 11px, uppercase, tracked */
 QLabel#sideTitle,
@@ -81,16 +81,6 @@ QToolButton:hover  { background: #2A2D2E; color: #E7E7E7; }
 QToolButton:pressed,
 QToolButton:checked { background: #37373D; color: @interaction_text@; }
 QToolButton:disabled { color: #5A5A5A; }
-
-/* Top bar menu buttons: exactly as VS Code (30px strip, 24px hits). */
-QToolButton#workbenchMenuButton {
-    min-height: 24px;
-    max-height: 24px;
-    padding: 0 8px;
-    color: #CCCCCC;
-    font-size: 13px;
-    border-radius: 8px;
-}
 
 /* Native window controls (min / max / close) */
 QToolButton#windowControl,
@@ -164,7 +154,7 @@ QTreeView#fileExplorer::item {
     background: transparent;
 }
 QTreeView#fileExplorer::item:hover { background: #2A2D2E; }
-QTreeView#fileExplorer::item:selected { background: #04395E; color: #FFFFFF; }
+QTreeView#fileExplorer::item:selected { background: #04395E; color: @interaction_text@; }
 QTreeView#fileExplorer::branch,
 QTreeView#fileExplorer::branch:hover,
 QTreeView#fileExplorer::branch:selected {
@@ -180,7 +170,7 @@ QListWidget::item {
     background: transparent;
 }
 QListWidget::item:hover { background: #2A2D2E; }
-QListWidget::item:selected { background: #04395E; color: #FFFFFF; }
+QListWidget::item:selected { background: #04395E; color: @interaction_text@; }
 QListWidget#extensionsList::item,
 QListWidget#quickOpenList::item,
 QListWidget#gitFiles::item,
@@ -204,7 +194,7 @@ QDoubleSpinBox {
     padding: 0 6px;
     font-size: 13px;
     selection-background-color: #04395E;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
 }
 QLineEdit:hover,
 QComboBox:hover,
@@ -230,7 +220,7 @@ QComboBox QAbstractItemView {
     color: #CCCCCC;
     border: 1px solid #454545;
     selection-background-color: #04395E;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
     outline: none;
 }
 
@@ -244,19 +234,20 @@ QPushButton {
     font-size: 13px;
 }
 QPushButton:hover { background: #3A3A3A; border-color: #3A3A3A; }
-QPushButton:pressed { background: #2A2A2A; color: #FFFFFF; }
+QPushButton:pressed { background: #2A2A2A; color: @interaction_text@; }
 QPushButton:disabled { background: #2A2A2A; color: #6E6E6E; }
 QPushButton#primary {
     background: #0E639C;
-    color: #FFFFFF;
+    color: @on_accent@;
     border: 1px solid #0E639C;
 }
-QPushButton#primary:hover { background: #1177BB; border-color: #1177BB; }
-QPushButton#primary:pressed { background: #0D598D; }
+QPushButton#primary:hover { background: @accent_hover@; border-color: @accent_hover@; }
+QPushButton#primary:pressed { background: @glass_focus@; }
+QPushButton#primary:disabled { background: @glass_hover@; border-color: @soft_border@; color: @muted_text@; }
 
 QPushButton#gitCommitButton {
     background: #2EA043;
-    color: #FFFFFF;
+    color: #101810;
     border: 1px solid #2EA043;
 }
 QPushButton#gitCommitButton:hover { background: #3FB950; border-color: #3FB950; }
@@ -320,9 +311,9 @@ QWidget#projectCenterViewport {
     color: @glass_text@;
 }
 QFrame#centerCard {
-    background: @glass_surface@;
-    border: 1px solid @glass_border@;
-    border-radius: 9px;
+    background: @panel@;
+    border: 1px solid @soft_border@;
+    border-radius: 11px;
 }
 QFrame#centerCard QWidget#centerMetricCell {
     background: transparent;
@@ -330,47 +321,41 @@ QFrame#centerCard QWidget#centerMetricCell {
 QWidget#projectCenter QWidget#centerMetricCell {
     background: transparent;
 }
-QLabel#centerTitle { color: @glass_text@; font-size: 21px; font-weight: 700; }
+QLabel#centerTitle { color: @glass_text@; font-size: 21px; font-weight: 600; }
 QLabel#cardTitle {
     color: @glass_text@;
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 600;
     min-width: 0px;
 }
 QLabel#centerMuted { color: @muted_text@; font-size: 12px; }
 QLabel#centerValue { color: @glass_text@; font-size: 13px; }
 QLabel#summaryLabel {
     color: @muted_text@;
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     letter-spacing: 0.4px;
     background: transparent;
 }
 QLabel#summaryValue {
     color: @glass_text@;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
     background: transparent;
 }
 QLabel#centerAnalysisValue {
     color: @glass_text@;
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
 }
 QLabel#centerAnalysisValue:hover {
     color: #58A6FF;
-}
-QLabel#centerAnalysisHint {
-    color: @muted_text@;
-    font-size: 11px;
-    font-weight: 600;
-    padding-top: 4px;
 }
 QFrame#centerSummaryDivider {
     background: @glass_border@;
     border: none;
     max-height: 1px;
-    margin: 8px 0 6px 0;
+    margin: 0;
 }
 QFrame#centerTaskRow {
     background: @omni_pill_bg@;
@@ -397,7 +382,7 @@ QLabel#centerTaskBadgeDoing {
     border: 1px solid #234E7B;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 QLabel#centerTaskSection {
@@ -422,7 +407,7 @@ QLabel#centerScenarioPrefix {
 QLabel#centerScenarioName {
     color: @glass_text@;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     background: transparent;
 }
 QLabel#centerScenarioStep {
@@ -444,7 +429,7 @@ QLabel#centerTaskAnchorMark {
     border: 1px solid #234E7B;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     font-family: "@mono_font@", "Cascadia Mono", "Consolas", monospace;
 }
@@ -468,7 +453,7 @@ QLabel#centerGitBadgeModified {
     border: 1px solid #6B5420;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     min-width: 54px;
 }
@@ -478,7 +463,7 @@ QLabel#centerGitBadgeAdded {
     border: 1px solid #2A6E3D;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 QLabel#centerGitBadgeDeleted {
@@ -487,7 +472,7 @@ QLabel#centerGitBadgeDeleted {
     border: 1px solid #6E2626;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 QLabel#centerGitBadgeNew {
@@ -496,7 +481,7 @@ QLabel#centerGitBadgeNew {
     border: 1px solid #3D434D;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 QLabel#centerGitMore {
@@ -516,8 +501,8 @@ QLabel#centerRunBadge {
     border: 1px solid #234E7B;
     border-radius: 4px;
     padding: 2px 7px;
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
 }
 QLabel#centerRunProfileName {
     color: @glass_text@;
@@ -542,30 +527,33 @@ QWidget#projectCenter QPushButton#centerRunSecondaryButton:hover {
     color: @glass_text@;
 }
 QWidget#projectCenter QPushButton#primaryCenterButton:hover {
-    background: #106EBE;
-    border-color: #106EBE;
+    background: @accent_hover@;
+    border-color: @accent_hover@;
 }
 QWidget#projectCenter QLineEdit {
     background: @omni_pill_bg@;
     color: @glass_text@;
     border: 1px solid @glass_border@;
     border-radius: 6px;
-    padding: 6px 8px;
+    padding: 0 8px;
+    min-height: 32px;
 }
 QWidget#projectCenter QLineEdit:focus { border-color: @glass_focus@; }
 QWidget#projectCenter QPushButton {
-    background: @glass_hover@;
+    background: #242424;
     color: @glass_text@;
-    border: 1px solid @glass_border@;
-    border-radius: 6px;
-    padding: 6px 10px;
-    font-weight: 600;
+    border: 1px solid @soft_border@;
+    border-radius: 7px;
+    min-height: 32px;
+    padding: 0 12px;
+    font-weight: 500;
 }
-QWidget#projectCenter QPushButton:hover { background: @glass_border@; }
+QWidget#projectCenter QPushButton:hover { background: @glass_hover@; border-color: @glass_border@; }
 QWidget#projectCenter QPushButton#primaryCenterButton {
     background: #0078D4;
     border-color: #0078D4;
-    color: #FFFFFF;
+    color: @on_accent@;
+    font-weight: 600;
     min-width: 96px;
 }
 QWidget#projectCenter QPushButton#centerAiButton {
@@ -671,7 +659,7 @@ QToolButton[class="lensActionBtn"] {
     max-height: 20px;
 }
 QToolButton[class="lensCrumbBtn"]:hover,
-QToolButton[class="lensActionBtn"]:hover { background: #343437; color: #FFFFFF; }
+QToolButton[class="lensActionBtn"]:hover { background: #343437; color: @interaction_text@; }
 QToolButton[class="lensCrumbBtn"]:pressed,
 QToolButton[class="lensActionBtn"]:pressed { background: #3D3D40; }
 QLabel[class="lensDivider"] {
@@ -718,7 +706,7 @@ QFrame#findReplaceBar QToolButton {
     border-radius: 8px;
     color: #CCCCCC;
 }
-QFrame#findReplaceBar QToolButton:checked { background: #04395E; color: #FFFFFF; }
+QFrame#findReplaceBar QToolButton:checked { background: #04395E; color: @interaction_text@; }
 QFrame#findReplaceBar QPushButton { min-height: 22px; max-height: 22px; padding: 0 8px; font-size: 12px; }
 QFrame#findReplaceBar QLabel { color: #9D9D9D; font-size: 12px; }
 
@@ -810,7 +798,7 @@ QTreeWidget#taskManagerTree::item:hover {
 }
 QTreeWidget#taskManagerTree::item:selected {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
 }
 QTreeWidget#taskManagerTree QHeaderView::section {
     background: @glass_surface@;
@@ -922,7 +910,7 @@ QListWidget#terminalCompletion::item:selected {
 /* Problem counter sits on the panel strip */
 QLabel#consoleBadge {
     background: #4D4D4D;
-    color: #FFFFFF;
+    color: @interaction_text@;
     border: none;
     border-radius: 9px;
     min-width: 18px;
@@ -958,7 +946,7 @@ QListWidget#problemsList {
     font-size: 13px;
 }
 QListWidget#problemsList::item { min-height: 22px; padding: 0 8px; border-bottom: none; }
-QListWidget#problemsList::item:selected { background: #04395E; color: #FFFFFF; }
+QListWidget#problemsList::item:selected { background: #04395E; color: @interaction_text@; }
 
 /* ---------- AI agent panel (DeepSeek Harness / opencode style) ----------- */
 QWidget#aiAgentPanel { background: #151517; border: none; }
@@ -975,7 +963,7 @@ QLabel#aiHeaderTitle {
     font-size: 14px;
     font-weight: 600;
 }
-QLabel#aiStatusDot { color: #E2B86B; font-size: 13px; padding: 0 4px; }
+QLabel#aiStatusDot { color: @chat_warning@; font-size: 13px; padding: 0 4px; }
 QToolButton#aiIconButton {
     background: transparent;
     border: none;
@@ -996,7 +984,7 @@ QTextBrowser#aiChat {
     font-size: 13px;
     padding: 0 8px;
     selection-background-color: #2C5A7A;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
 }
 
 /* User message bubble embedded in the transcript */
@@ -1058,7 +1046,7 @@ QPlainTextEdit#aiInput {
     padding: 2px 4px;
     font-size: 13.5px;
     selection-background-color: #2C5A7A;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
 }
 QPlainTextEdit#aiInput:focus { border: none; }
 
@@ -1139,7 +1127,7 @@ QLabel#aiAssistantBubbleText {
     color: #E6E6E8;
     font-size: 13.5px;
     selection-background-color: #2C5A7A;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
 }
 
 
@@ -1183,7 +1171,7 @@ QPlainTextEdit#chatCodeView {
     border-bottom-left-radius: 8px;
     border-bottom-right-radius: 8px;
     selection-background-color: #2C5A7A;
-    selection-color: #FFFFFF;
+    selection-color: @interaction_text@;
 }
 /* Hover actions under an assistant answer */
 QWidget#aiMessageActions { background: transparent; }
@@ -1264,7 +1252,7 @@ QListWidget#aiCompletion {
     font-size: 12px;
 }
 QListWidget#aiCompletion::item { min-height: 20px; padding: 0 6px; border-radius: 8px; }
-QListWidget#aiCompletion::item:selected { background: #3A3A3C; color: #FFFFFF; }
+QListWidget#aiCompletion::item:selected { background: #04395E; color: @interaction_text@; }
 
 QGroupBox#aiMcpGroup {
     border: 1px solid #2B2B2B;
@@ -1289,7 +1277,7 @@ QMenu::item {
     border-radius: 0;
     margin: 0;
 }
-QMenu::item:selected { background: #04395E; color: #FFFFFF; }
+QMenu::item:selected { background: #04395E; color: @interaction_text@; }
 QMenu::item:disabled { color: #6E6E6E; }
 QMenu::separator { height: 1px; background: #454545; margin: 4px 8px; }
 QMenu::indicator { width: 16px; height: 16px; left: 6px; }
@@ -1329,7 +1317,7 @@ QToolButton#analysisProfile {
     font-size: 13px;
 }
 QToolButton#analysisProfile:hover { background: #2A2D2E; }
-QToolButton#analysisProfile:checked { background: #04395E; border-color: #007FD4; color: #FFFFFF; }
+QToolButton#analysisProfile:checked { background: #04395E; border-color: #007FD4; color: @interaction_text@; }
 
 /* ---------- Settings, Git, documents ------------------------------------ */
 QFrame#gitPanel,
@@ -1400,21 +1388,48 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
 /* ---------- Welcome ------------------------------------------------------ */
 QWidget#Main { background: #1E1E1E; }
-QFrame#welcomeAction {
-    background: #252526;
-    border: 1px solid #2B2B2B;
-    border-radius: 8px;
+#welcomeContent, #welcomeBrand, #welcomeRecentSection,
+#welcomeRecentSection QScrollArea, #welcomeRecentSection QScrollArea QWidget,
+QFrame#welcomeAction, QFrame#welcomeProject {
+    background: transparent;
+    border: none;
 }
-QFrame#welcomeAction:hover { background: #2A2D2E; border-color: #007FD4; }
-QFrame#welcomeAction:hover QLabel { background: transparent; color: @interaction_text@; }
+QFrame#welcomeAction, QFrame#welcomeProject {
+    qproperty-cardSurface: #242424;
+    qproperty-cardHover: @card_hover@;
+    qproperty-cardBorder: @card_border@;
+    qproperty-cardAccent: @glass_focus@;
+}
+QLabel#welcomeProjectName {
+    color: @glass_text@;
+    font-weight: 500;
+}
+QLabel#welcomeActionDescription, QLabel#welcomeProjectPath,
+QLabel#welcomeProjectTime, QLabel#welcomeMuted, QLabel#searchResultCount {
+    color: @muted_text@;
+    font-size: 12px;
+}
 QLabel#welcomeTitle { color: #CCCCCC; font-size: 24px; font-weight: 300; }
-QLabel#welcomeShortcut {
-    color: #9D9D9D;
-    background: #313131;
-    border: 1px solid #454545;
-    border-radius: 8px;
-    padding: 1px 5px;
-    font-size: 11px;
+QLabel#welcomeActionTitle { color: @glass_text@; font-size: 15px; font-weight: 600; }
+QLabel#welcomeSectionTitle {
+    color: @glass_text@;
+    font-size: 16px;
+    font-weight: 600;
+    padding: 6px 0 2px;
+}
+QLabel#welcomeShortcut { background: transparent; color: @muted_text@; font-size: 12px; }
+QPushButton#welcomeCommands {
+    padding: 2px 10px;
+    border-radius: 7px;
+    border: 1px solid @soft_border@;
+    background: transparent;
+    color: @muted_text@;
+    font-size: 12px;
+}
+QPushButton#welcomeCommands:hover, QPushButton#welcomeCommands:focus {
+    background: @glass_hover@;
+    color: @glass_text@;
+    border-color: @glass_focus@;
 }
 QToolButton:disabled, QPushButton:disabled, QLabel:disabled { color: #6E6E6E; }
 QTabBar::tab:focus, QTreeView#fileExplorer::item:focus { outline: none; }
@@ -1674,6 +1689,7 @@ QToolButton#gitAction:hover { background: @glass_hover@; }
 QToolButton#gitAction:pressed, QToolButton#gitAction:open { border-color: @glass_focus@; }
 QToolButton#gitAction::menu-indicator { image: none; width: 0; }
 
+QToolButton#gitLoginAction { color: @glass_focus@; font-weight: 600; padding: 2px 6px; }
 QToolButton#gitBranchButton {
     background: @omni_pill_bg@;
     border: 1px solid @glass_border@;
@@ -1755,7 +1771,7 @@ QWidget#projectIntelligence QToolButton#intelligenceHeaderBtn:hover {
 }
 QWidget#projectIntelligence QToolButton#intelligenceHeaderBtnPrimary {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
     border: 1px solid @glass_focus@;
     border-radius: 6px;
     padding: 4px 10px;
@@ -1809,7 +1825,7 @@ QWidget#projectIntelligence QLabel#intelligenceMetricLabel {
 }
 QWidget#projectIntelligence QTreeWidget::item:selected {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
 }
 QWidget#projectIntelligence QLineEdit,
 QWidget#projectIntelligence QComboBox {
@@ -1918,7 +1934,7 @@ QWidget#analysisChooser QPushButton#secondaryAction:hover {
 }
 QWidget#analysisChooser QPushButton#primary {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
     border: 1px solid @glass_focus@;
     font-weight: 600;
 }
@@ -2030,7 +2046,7 @@ QWidget#runProfilesEditor QListWidget#runProfileList::item {
 }
 QWidget#runProfilesEditor QListWidget#runProfileList::item:selected {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
 }
 QWidget#runProfilesEditor QListWidget#runProfileList::item:hover {
     background: @glass_hover@;
@@ -2074,7 +2090,7 @@ QWidget#runProfilesEditor QPushButton#secondaryAction:hover {
 }
 QWidget#runProfilesEditor QPushButton#primary {
     background: @glass_focus@;
-    color: @interaction_text@;
+    color: @on_accent@;
     border: 1px solid @glass_focus@;
     font-weight: 600;
 }
@@ -2159,16 +2175,18 @@ QTextBrowser#updateNotes {
     color: @glass_text@;
     font-size: 13px;
 }
+QLabel#updateStatus[error="true"] { color: @terminal_error@; }
 QPushButton#updateAction {
     background: @glass_focus@;
-    color: #FFFFFF;
+    color: @on_accent@;
     border: none;
     border-radius: 6px;
-    padding: 7px 16px;
+    padding: 0 16px;
+    min-height: 32px;
     font-weight: 600;
 }
-QPushButton#updateAction:hover { background: @glass_focus@; }
-QPushButton#updateAction:disabled { background: @glass_border@; color: #8B949E; }
+QPushButton#updateAction:hover { background: @accent_hover@; }
+QPushButton#updateAction:disabled { background: @glass_hover@; color: @muted_text@; }
 
 /* ---- PDF viewer ----------------------------------------------------------- */
 QWidget#pdfToolbar {
@@ -2271,24 +2289,38 @@ QWidget#settingsWorkbench QGroupBox {
 }
 QListWidget#settingsNavigation {
     color: @glass_text@;
-    padding: 8px 10px 8px 12px;
+    padding: 2px 12px 10px 0;
     border-right: 1px solid @soft_border@;
     outline: 0;
 }
 QListWidget#settingsNavigation::item {
-    min-height: 24px;
+    min-height: 26px;
     padding: 4px 10px;
     border-radius: 7px;
 }
 QListWidget#settingsNavigation::item:disabled {
-    color: #A8A8A8;
-    font-size: 10px;
-    padding-top: 9px;
+    color: @muted_text@;
+    padding-top: 10px;
 }
-QListWidget#settingsNavigation::item:selected,
-QListWidget#settingsNavigation::item:hover:enabled {
-    background: @glass_hover@;
+QListWidget#settingsNavigation::item:hover:enabled { background: @glass_hover@; }
+QListWidget#settingsNavigation::item:selected {
+    background: #264F78;
     color: @glass_text@;
+}
+QWidget#settingsWorkbench QSlider::groove:horizontal {
+    background: @glass_border@;
+    height: 4px;
+    border-radius: 2px;
+}
+QWidget#settingsWorkbench QSlider::sub-page:horizontal {
+    background: @glass_focus@;
+    border-radius: 2px;
+}
+QWidget#settingsWorkbench QSlider::handle:horizontal {
+    background: @glass_focus@;
+    width: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
 }
 QScrollArea#settingsPageScroll,
 QScrollArea#settingsPageScroll > QWidget,
@@ -2318,8 +2350,8 @@ QLabel#settingsSectionTitle {
     color: @glass_text@;
     font-weight: 600;
     font-size: 14px;
-    border-bottom: 1px solid @glass_border@;
-    padding: 8px 0 4px;
+    border-bottom: 1px solid @soft_border@;
+    padding: 12px 0 7px;
 }
 QWidget#settingsWorkbench QLabel#settingsHint {
     color: #A8A8A8;
@@ -2356,27 +2388,39 @@ QWidget#databaseWorkbench QTableCornerButton::section {
     border: none;
 }
 
-QWidget#workbenchMenuStrip { background: transparent; }
+/* Two-row title bar */
+QFrame#workbenchTopBar, QWidget#titleRow, QWidget#workbenchMenuStrip {
+    background: @title_surface@;
+}
+QWidget#brandGroup { background: transparent; }
+QWidget#workbenchMenuStrip { border-top: 1px solid @title_divider@; }
 QToolButton#workbenchMenuButton {
     background: transparent;
-    color: @glass_text@;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 0 6px;
+    color: @muted_text@;
+    border: none;
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: 12px;
 }
-QToolButton#workbenchMenuButton:hover,
-QToolButton#workbenchMenuButton:open {
+QToolButton#workbenchMenuButton:hover, QToolButton#workbenchMenuButton:open,
+QToolButton#topProjectChip:hover, QToolButton#topProjectChip:focus {
     background: @glass_hover@;
-    border-color: @glass_border@;
+    color: @glass_text@;
 }
 QToolButton#workbenchMenuButton::menu-indicator { image: none; width: 0; }
+QToolButton#topProjectChip {
+    background: transparent;
+    color: @muted_text@;
+    border: none;
+    border-radius: 5px;
+    padding: 4px 3px;
+    font-size: 11px;
+}
 QFrame#omniSearchPill {
     background-color: @omni_pill_bg@;
     border: 1px solid @omni_pill_border@;
     border-radius: 9px;
     margin: 0 4px;
-    min-height: 28px;
-    max-height: 30px;
 }
 QFrame#omniSearchPill:hover {
     background-color: @glass_hover@;
@@ -2386,7 +2430,7 @@ QFrame#omniSearchPill:focus {
     background-color: @glass_hover@;
     border: 1px solid @glass_focus@;
 }
-QLabel#omniSearchPrompt { background: transparent; color: @glass_text@; }
+QLabel#omniSearchPrompt { background: transparent; color: @glass_text@; font-size: 11px; }
 QLabel#omniSearchShortcut {
     background: transparent;
     color: @muted_text@;
@@ -2426,7 +2470,7 @@ QLabel#workbenchMenuSection {
 }
 
 /* Refined workbench surfaces and interaction states. */
-QFrame#workbenchSeparator { background: @glass_border@; border: none; }
+QFrame#workbenchSeparator { background: @title_divider@; border: none; }
 QFrame#activityBar { border-right: 1px solid @soft_border@; }
 QFrame#explorerHeader { border-bottom: 1px solid @soft_border@; }
 QWidget#agentWorkspace { background: #181818; }
@@ -2545,7 +2589,7 @@ QLabel#sideTitle, QLabel#explorerSectionTitle {
 QPushButton {
     border: 1px solid @soft_border@;
     border-radius: 8px;
-    padding: 5px 12px;
+    padding: 0 12px;
     background: @glass_surface@;
     color: @glass_text@;
 }
@@ -2556,7 +2600,7 @@ QPushButton:disabled { color: @muted_text@; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     border: 1px solid @soft_border@;
     border-radius: 7px;
-    padding: 4px 8px;
+    padding: 0 8px;
     selection-background-color: #264F78;
     selection-color: @interaction_text@;
 }
@@ -2618,7 +2662,7 @@ QPushButton#agentWelcomeAction:hover, QPushButton#agentWelcomeAction:focus {
     background: @agent_tint@; border-color: @agent_accent@;
 }
 QFrame#aiComposer { background: @agent_card@; border: 1px solid @agent_composer_edge@; border-radius: 21px; }
-QPlainTextEdit#aiComposerInput { background: transparent; border: none; color: @glass_text@; font-size: 12px; }
+QPlainTextEdit#aiComposerInput { background: transparent; border: none; color: @glass_text@; font-size: 14px; }
 QFrame#aiComposer:hover { border-color: @muted_text@; }
 QFrame#aiComposer[inputFocused="true"] { border-color: @agent_accent@; }
 QToolButton#aiAccessMode, QToolButton#aiScopeButton, QToolButton#aiModelButton,
@@ -2648,3 +2692,136 @@ QPushButton#agentJournalButton:hover { background: @agent_tint@; }
 QPushButton#agentStopButton:disabled, QPushButton#agentJournalButton:disabled {
     background: transparent; color: @muted_text@; border-color: @agent_edge@;
 }
+
+
+/* Dialogs use the same field heights, text hierarchy and keyboard focus. */
+QLabel#dialogTitle {
+    color: @glass_text@;
+    font-size: 21px;
+    font-weight: 600;
+    padding-bottom: 4px;
+}
+QLabel#dialogSectionTitle { color: @glass_text@; font-size: 14px; font-weight: 600; }
+QLabel#dialogMessage { color: @glass_text@; font-size: 14px; padding: 6px 0 12px; }
+QLabel#loadingLabel, QLabel#dialogHint, QLabel#dialogPath { color: @muted_text@; font-size: 12px; }
+QLabel#dialogPath { font-family: "@mono_font@"; }
+QFrame#dialogSection {
+    border-radius: 9px;
+    border: 1px solid @soft_border@;
+    background: @glass_surface@;
+    padding: 6px;
+}
+QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox, QDialog QComboBox,
+QWidget#ArgsWindow QLineEdit, QWidget#settingsWorkbench QLineEdit, QWidget#settingsWorkbench QComboBox {
+    min-height: 32px;
+    border-radius: 7px;
+}
+QDialog QPushButton, QWidget#ArgsWindow QPushButton {
+    min-height: 32px;
+    padding: 0 14px;
+    border-radius: 7px;
+}
+QDialog QPushButton#jumpBtn, QDialog QPushButton#primary, QWidget#ArgsWindow QPushButton#primary, QFrame#settingsFooter QPushButton#primary {
+    background: @glass_focus@;
+    border: 1px solid @glass_focus@;
+    color: @on_accent@;
+    font-weight: 600;
+}
+QDialog QPushButton#jumpBtn:hover, QDialog QPushButton#primary:hover, QWidget#ArgsWindow QPushButton#primary:hover, QFrame#settingsFooter QPushButton#primary:hover {
+    background: @accent_hover@;
+    border-color: @accent_hover@;
+}
+QDialog QPushButton#jumpBtn:disabled, QDialog QPushButton#primary:disabled, QFrame#settingsFooter QPushButton#primary:disabled {
+    color: @muted_text@;
+    border-color: @soft_border@;
+    background: @glass_hover@;
+}
+QTextEdit#projectDescription {
+    padding: 8px;
+    border: 1px solid @soft_border@;
+    border-radius: 7px;
+    background: #242424;
+    color: @glass_text@;
+}
+QTextEdit#projectDescription:focus { border-color: @glass_focus@; }
+QDialog#symbolNavigation QTreeWidget {
+    background: @panel@;
+    border: 1px solid @soft_border@;
+    border-radius: 8px;
+    padding: 4px;
+}
+QDialog#symbolNavigation QTreeWidget::item { padding: 6px 4px; }
+QDialog#symbolNavigation QTreeWidget::item:selected { background: #264F78; color: @glass_text@; }
+
+/* Files and commands */
+QFrame#launcher {
+    background: @panel@;
+    border: 1px solid @glass_border@;
+    border-radius: 14px;
+}
+QFrame#launcher QLineEdit {
+    border: 1px solid @glass_border@;
+    background: #242424;
+    color: @glass_text@;
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 15px;
+    border-radius: 8px;
+}
+QFrame#launcher QLineEdit:focus { border-color: @glass_focus@; }
+QFrame#launcher QListWidget {
+    background: transparent;
+    color: @glass_text@;
+    border: none;
+    outline: 0;
+}
+QFrame#launcher QListWidget::item { padding: 7px 10px; border-radius: 6px; }
+QFrame#launcher QListWidget::item:hover { background: @glass_hover@; }
+QFrame#launcher QListWidget::item:selected { background: #264F78; color: @glass_text@; }
+QFrame#launcherFooter { background: transparent; border-top: 1px solid @soft_border@; }
+QFrame#launcherFooter QLabel { font-size: 12px; color: @muted_text@; }
+
+QFrame#dialogRule { background: @soft_border@; max-height: 1px; }
+QLabel#complexityBadge {
+    color: @glass_text@; background: #264F78; border-radius: 6px; padding: 5px 9px;
+}
+QTabWidget#explanationTabs::pane { background: @panel@; border: 1px solid @soft_border@; }
+QTextBrowser#explanationText { background: transparent; border: none; color: @glass_text@; }
+QAbstractButton[analysisAction] {
+    padding: 4px 8px; border-radius: 6px; color: @glass_text@;
+    background: @glass_surface@; border: 1px solid @soft_border@;
+}
+QAbstractButton[analysisAction]:hover { background: @glass_hover@; }
+QAbstractButton[analysisAction="primary"] {
+    background: @glass_focus@; border-color: @glass_focus@; color: @on_accent@; font-weight: 600;
+}
+QAbstractButton[analysisAction="primary"]:hover { background: @accent_hover@; }
+QAbstractButton[analysisAction]:disabled { background: transparent; color: @muted_text@; border-color: @soft_border@; }
+QLabel#analysisSummary { color: @glass_text@; font-size: 12px; }
+
+/* Tasks and scenarios */
+QLabel#todoTitle, QLabel#scenarioTitle { font-size: 17px; font-weight: 600; color: @glass_text@; }
+QLabel#todoSubtitle, QLabel#scenarioPath { font-size: 12px; color: @muted_text@; }
+QLabel#taskAnchorHint { font-size: 11px; color: @muted_text@; }
+QFrame#taskCard, QFrame#addCapsule {
+    background: @glass_surface@; border: 1px solid @soft_border@; border-radius: 9px;
+}
+QFrame#addCapsule { padding: 4px; background: #242424; }
+QLineEdit#taskInput {
+    background: transparent; color: @glass_text@; border: none; padding: 0;
+}
+QLineEdit#taskInput:focus { border-bottom: 1px solid @glass_focus@; border-radius: 0; }
+QFrame#taskCard:hover { background: @glass_hover@; border-color: @glass_border@; }
+QLabel#taskTitle { color: @glass_text@; font-weight: 500; }
+QLabel#taskDoneTitle { color: @muted_text@; }
+QLabel#taskLink { color: @glass_focus@; font-size: 11px; }
+QToolButton#msGhostBtn::menu-indicator { image: none; width: 0; }
+QPushButton#taskDoneHeader {
+    text-align: left; color: @muted_text@; font-size: 12px; background: transparent; border: none;
+}
+QPushButton#taskDoneHeader:hover { color: @glass_text@; background: @glass_hover@; }
+QFrame#scenarioPopup { background: @glass_menu@; border: 1px solid @glass_border@; border-radius: 8px; }
+QFrame#scenarioPopup QPushButton { background: transparent; text-align: left; padding: 4px 10px; border: none; }
+QFrame#scenarioPopup QPushButton:hover { background: @glass_hover@; }
+QFrame#scenarioPopup QPushButton#scenarioPopupLine:enabled { background: #264F78; color: @glass_text@; }
+QTextEdit#scenarioEditor { background: #181818; color: @glass_text@; font-size: 14px; border: none; }

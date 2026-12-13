@@ -5,6 +5,7 @@ from ui.designer import designer_form
 import time
 from pathlib import Path
 
+from design.colors import workbench_accent
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.project_tasks import TaskAnchor, TaskStore
@@ -106,31 +107,6 @@ class _FormatPopup(QtWidgets.QFrame):
         self.line_button.setObjectName("scenarioPopupLine")
         for button in (self.bold_button, self.italic_button, self.line_button):
             layout.addWidget(button)
-        self.setStyleSheet("""
-            QFrame#scenarioPopup {
-                background: #252526;
-                border: 1px solid #3C3C3C;
-                border-radius: 6px;
-            }
-            QPushButton {
-                background: transparent;
-                color: #E8E8E8;
-                border: none;
-                border-radius: 4px;
-                text-align: left;
-                padding: 6px 14px;
-                font-size: 13px;
-            }
-            QPushButton:hover { background: #2A2D2E; }
-            QPushButton#scenarioPopupLine {
-                background: #264F78;
-                color: #FFFFFF;
-            }
-            QPushButton#scenarioPopupLine:disabled {
-                background: transparent;
-                color: #6A6A6A;
-            }
-        """)
 
     def _button(self, text: str, slot) -> QtWidgets.QPushButton:
         button = QtWidgets.QPushButton(text, self)
@@ -152,10 +128,6 @@ class ScenarioEditor(QtWidgets.QTextEdit):
         self.setAcceptRichText(True)
         self.setUndoRedoEnabled(True)
         self.document().setDocumentMargin(18)
-        self.setStyleSheet(
-            "QTextEdit#scenarioEditor { background: #181818; color: #D4D4D4; "
-            "font-family: 'Segoe UI'; font-size: 14px; }"
-        )
         self._press_pos = QtCore.QPoint()
 
     def mousePressEvent(self, event):
@@ -176,7 +148,7 @@ class ScenarioEditor(QtWidgets.QTextEdit):
         super().paintEvent(event)
         painter = QtGui.QPainter(self.viewport())
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(QtGui.QColor("#5EA6FF"))
+        painter.setBrush(QtGui.QColor(workbench_accent()))
         scroll = self.verticalScrollBar().value()
         block = self.document().begin()
         while block.isValid():
@@ -262,7 +234,6 @@ class ScenarioPanel(QtWidgets.QWidget):
 
         self.popup = _FormatPopup(self)
         self.popup.hide()
-        self._apply_chrome()
 
     def _tool(self, text, tip, slot, *, bold=False, italic=False):
         button = QtWidgets.QToolButton(self)
@@ -277,23 +248,6 @@ class ScenarioPanel(QtWidgets.QWidget):
         button.setFont(font)
         button.setFixedSize(32, 28)
         return button
-
-    def _apply_chrome(self):
-        self.setStyleSheet("""
-            QLabel#scenarioTitle { color: #FFFFFF; font-size: 16px; font-weight: 600; background: transparent; }
-            QLabel#scenarioPath { color: #8A8A8A; font-size: 12px; background: transparent; }
-            QToolButton#scenarioTool {
-                background: transparent; color: #D4D4D4; border: none; border-radius: 4px;
-            }
-            QToolButton#scenarioTool:hover { background: #2A2D2E; }
-            QComboBox#scenarioPicker {
-                background: #1E1E1E; color: #D4D4D4; border: 1px solid #2A2D2E;
-                border-radius: 4px; padding: 4px 8px; font-size: 13px;
-            }
-            QComboBox#scenarioPicker QAbstractItemView {
-                background: #252526; color: #D4D4D4; selection-background-color: #264F78;
-            }
-        """)
 
     def _notify_scenario_changed(self):
         self.scenario_changed.emit()
@@ -507,7 +461,7 @@ class ScenarioPanel(QtWidgets.QWidget):
         cursor.setBlockFormat(fmt)
         char = QtGui.QTextCharFormat()
         if level:
-            char.setForeground(QtGui.QColor("#5EA6FF"))
+            char.setForeground(QtGui.QColor(workbench_accent()))
             char.setFontWeight(QtGui.QFont.Weight.DemiBold)
         else:
             char.setForeground(QtGui.QColor("#D4D4D4"))
@@ -558,7 +512,7 @@ class ScenarioPanel(QtWidgets.QWidget):
             chip = QtGui.QTextCharFormat()
             chip.setAnchor(True)
             chip.setAnchorHref(href)
-            chip.setForeground(QtGui.QColor("#5EA6FF"))
+            chip.setForeground(QtGui.QColor(workbench_accent()))
             after.insertText(" " + label, chip)
         self.editor.setTextCursor(cursor)
 

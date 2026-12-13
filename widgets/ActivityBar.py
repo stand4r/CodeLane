@@ -1,5 +1,6 @@
 """Compact navigation rail for the workbench."""
 from ui.designer import designer_form
+from design.colors import workbench_accent
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from design import icons as codicons
@@ -18,7 +19,7 @@ class _ActivityIndicator(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self._accent = QtGui.QColor("#0078D4")
+        self._accent = QtGui.QColor(workbench_accent())
         from widgets.animations import DURATION, motion_duration
         self._anim = QtCore.QPropertyAnimation(self, b"geometry", self)
         self._anim.setDuration(motion_duration(DURATION["fast"]))
@@ -148,7 +149,7 @@ class ActivityBar(QtWidgets.QFrame):
         if palette.window().color().lightness() >= 128:
             role = QtGui.QPalette.ColorRole
             return palette.color(role.WindowText).name() if highlighted else "#5A5A5A"
-        return "#FFFFFF" if highlighted else "#868686"
+        return palette.windowText().color().name() if highlighted else "#96958F"
 
     def _set_hover(self, button, hovering: bool):
         if button is None:
@@ -174,7 +175,8 @@ class ActivityBar(QtWidgets.QFrame):
         if button is None or not button.isVisible():
             self._indicator.hide_indicator()
             return
-        rect = QtCore.QRect(0, button.y(), 2, button.height())
+        self._indicator.set_accent(workbench_accent())
+        rect = QtCore.QRect(0, button.y() + 6, 3, button.height() - 12)
         self._indicator.animate_to(rect)
 
     def set_sidebar_active(self, key):
@@ -189,7 +191,7 @@ class ActivityBar(QtWidgets.QFrame):
     def set_terminal_active(self, active: bool):
         self.terminal_active = bool(active)
         self._update_button_visual(getattr(self, "terminal_button", None), self.terminal_active)
-        self._indicator.set_accent("#0078D4")
+        self._indicator.set_accent(workbench_accent())
         if self.terminal_active:
             # Terminal / settings indicators use the bottom status-edge colour.
             self._move_indicator(self.terminal_button)

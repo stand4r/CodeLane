@@ -2,8 +2,22 @@
 
 from __future__ import annotations
 
-# Each preset follows the same roles: surfaces step in luminance together,
-# accent is a softened blue (no neon cyan), selection is a blend of editor + accent.
+# Match saved copies of the previous Graphite preset without losing custom colors.
+LEGACY_GRAPHITE = {
+    "accent_color": "#8BA3B8",
+    "app_background": "#16181B",
+    "editor_background": "#1C1F23",
+    "sidebar_background": "#16181B",
+    "panel_background": "#141618",
+    "input_background": "#262A30",
+    "hover_background": "#2E3339",
+    "active_background": "#383D45",
+    "selection_background": "#3A4A5C",
+    "border_color": "#2E3238",
+    "text_primary": "#E2E5EA",
+    "text_secondary": "#9EA5AD",
+}
+
 THEMES = {
     "midnight": {
         "accent_color": "#5EA6FF",
@@ -34,18 +48,18 @@ THEMES = {
         "text_secondary": "#919CAE",
     },
     "graphite": {
-        "accent_color": "#8BA3B8",
-        "app_background": "#16181B",
-        "editor_background": "#1C1F23",
-        "sidebar_background": "#16181B",
-        "panel_background": "#141618",
-        "input_background": "#262A30",
-        "hover_background": "#2E3339",
-        "active_background": "#383D45",
-        "selection_background": "#3A4A5C",
-        "border_color": "#2E3238",
-        "text_primary": "#E2E5EA",
-        "text_secondary": "#9EA5AD",
+        "accent_color": "#F09A72",
+        "app_background": "#191918",
+        "editor_background": "#222220",
+        "sidebar_background": "#191918",
+        "panel_background": "#1E1E1C",
+        "input_background": "#2D2D2A",
+        "hover_background": "#343430",
+        "active_background": "#403F3B",
+        "selection_background": "#50382D",
+        "border_color": "#393935",
+        "text_primary": "#F2EFE9",
+        "text_secondary": "#B0ADA5",
     },
     "nord": {
         "accent_color": "#81A1C1",
@@ -129,18 +143,18 @@ TERMINAL_COLORS = {
         "warning": "#C9A85E",
     },
     "graphite": {
-        "surface": "#1C1F23",
-        "toolbar": "#262A30",
-        "border": "#353A42",
-        "hover": "#2E3339",
-        "selection": "#3A4A5C",
-        "selected_text": "#E2E5EA",
-        "output": "#B8BFC8",
-        "muted": "#8E959D",
-        "accent": "#8BA3B8",
-        "path": "#9DB4C8",
-        "error": "#D97A72",
-        "warning": "#C4A55A",
+        "surface": "#1E1E1C",
+        "toolbar": "#262623",
+        "border": "#393935",
+        "hover": "#343430",
+        "selection": "#50382D",
+        "selected_text": "#F2EFE9",
+        "output": "#DDDAD2",
+        "muted": "#ACA89E",
+        "accent": "#F09A72",
+        "path": "#A4C9BD",
+        "error": "#FF9186",
+        "warning": "#E6BE79",
     },
     "nord": {
         "surface": "#3B4252",

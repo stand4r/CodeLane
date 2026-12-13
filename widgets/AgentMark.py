@@ -1,5 +1,6 @@
 """Kvelyra's three flowing lanes, painted at native display resolution."""
 from ui.designer import designer_form
+from design.colors import workbench_accent
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -15,11 +16,11 @@ class AgentMark(QtWidgets.QWidget):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         p.scale(self.width() / 210, self.height() / 82)
-        dark = self.palette().color(QtGui.QPalette.ColorRole.Window).lightness() < 138
+        ink = QtGui.QColor(workbench_accent())
         gradient = QtGui.QLinearGradient(10, 58, 202, 20)
-        gradient.setColorAt(0, QtGui.QColor("#7098eb" if dark else "#4762af"))
-        gradient.setColorAt(.55, QtGui.QColor("#a297ed" if dark else "#7756a6"))
-        gradient.setColorAt(1, QtGui.QColor("#79d3c5" if dark else "#2b827a"))
+        gradient.setColorAt(0, ink.darker(115))
+        gradient.setColorAt(.55, ink)
+        gradient.setColorAt(1, ink.lighter(122))
         pen = QtGui.QPen(QtGui.QBrush(gradient), 4 if self.width() > 40 else 8)
         pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
         p.setPen(pen)

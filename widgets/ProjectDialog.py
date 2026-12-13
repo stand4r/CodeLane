@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                              QMessageBox, QWidget, QFormLayout, QComboBox, QFrame, QScrollArea, QMenu, QSizePolicy)
 from PyQt6.QtCore import QEvent, Qt
 from pathlib import Path
-from pathlib import Path
+from design.icons import line_icon
 from dataclasses import replace
 import datetime
 from widgets.ProjectManager import ProjectConfig, project_manager
@@ -158,8 +158,12 @@ class ProjectDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
 
+        title = QLabel("Проекты")
+        title.setObjectName("dialogTitle")
+        layout.addWidget(title)
         header = QHBoxLayout()
         self.search_edit = QLineEdit()
+        self.search_edit.addAction(line_icon("search"), QLineEdit.ActionPosition.LeadingPosition)
         self.search_edit.setPlaceholderText("Поиск по названию или пути")
         self.search_edit.textChanged.connect(self.filter_projects)
         header.addWidget(self.search_edit, 1)
@@ -167,6 +171,7 @@ class ProjectDialog(QDialog):
         folder.clicked.connect(self.quick_open_folder)
         header.addWidget(folder)
         create = QPushButton("Новый проект")
+        create.setObjectName("primary")
         create.clicked.connect(self.show_new_project_dialog)
         header.addWidget(create)
         layout.addLayout(header)
@@ -328,23 +333,23 @@ class NewProjectDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Создание нового проекта")
-        self.setMinimumSize(500, 400)
+        self.setMinimumSize(540, 400)
         self.setup_ui()
     
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(25, 25, 25, 25)
+        layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(20)
         
         # Заголовок
-        title_label = QLabel("Создание нового проекта")
-        title_label.setStyleSheet("font-size: 20px; font-weight: bold; color: #FFFFFF;")
+        title_label = QLabel("Новый проект")
+        title_label.setObjectName("dialogTitle")
         layout.addWidget(title_label)
         
         # Форма
         form_layout = QFormLayout()
-        form_layout.setSpacing(15)
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form_layout.setSpacing(12)
+        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         
         # Название проекта
         self.name_edit = QLineEdit()
@@ -373,17 +378,19 @@ class NewProjectDialog(QDialog):
             "go run main.go",
             "Своя команда…"
         ])
-        self.command_combo.currentTextChanged.connect(self.on_command_changed)
         form_layout.addRow("Команда запуска:", self.command_combo)
         
         # Кастомная команда (скрыта по умолчанию)
         self.custom_command_edit = QLineEdit()
         self.custom_command_edit.setPlaceholderText("Введите команду запуска…")
-        self.custom_command_edit.setVisible(False)
         form_layout.addRow("Своя команда:", self.custom_command_edit)
+        self.form_layout = form_layout
+        form_layout.setRowVisible(self.custom_command_edit, False)
+        self.command_combo.currentTextChanged.connect(self.on_command_changed)
         
         # Описание
         self.description_edit = QTextEdit()
+        self.description_edit.setObjectName("projectDescription")
         self.description_edit.setMaximumHeight(80)
         self.description_edit.setPlaceholderText("Описание проекта (необязательно)…")
         form_layout.addRow("Описание:", self.description_edit)
@@ -399,7 +406,7 @@ class NewProjectDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         
         self.create_btn = QPushButton("Создать проект")
-        self.create_btn.setObjectName("create-btn")
+        self.create_btn.setObjectName("primary")
         self.create_btn.clicked.connect(self.create_project)
         self.create_btn.setEnabled(False)
         
@@ -423,7 +430,7 @@ class NewProjectDialog(QDialog):
     
     def on_command_changed(self, text):
         """Обработчик изменения команды запуска"""
-        self.custom_command_edit.setVisible(text == "Своя команда…")
+        self.form_layout.setRowVisible(self.custom_command_edit, text == "Своя команда…")
     
     def validate_form(self):
         """Проверка валидности формы"""
@@ -546,39 +553,33 @@ class ProjectConfigDialog(QDialog):
         super().__init__(parent)
         self.project_config = project_config
         self.setWindowTitle(f"Настроить проект: {project_config.name}")
-        self.setMinimumSize(500, 400)
+        self.setMinimumSize(540, 400)
         self.setup_ui()
     
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(25, 25, 25, 25)
+        layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(20)
         
         # Заголовок
-        title_label = QLabel("Project Configuration")
-        title_label.setStyleSheet("font-size: 20px; font-weight: bold; color: #FFFFFF;")
+        title_label = QLabel("Настройки проекта")
+        title_label.setObjectName("dialogTitle")
         layout.addWidget(title_label)
         
         # Информация о проекте
         info_frame = QFrame()
-        info_frame.setStyleSheet("""
-            QFrame {
-                background-color: #3E3E42;
-                border-radius: 6px;
-                padding: 15px;
-            }
-        """)
+        info_frame.setObjectName("dialogSection")
         info_layout = QVBoxLayout(info_frame)
         
-        info_title = QLabel("Project Information")
-        info_title.setStyleSheet("font-size: 14px; font-weight: bold; color: #FFFFFF; margin-bottom: 10px;")
+        info_title = QLabel("Сведения о проекте")
+        info_title.setObjectName("dialogSectionTitle")
         info_layout.addWidget(info_title)
         
         # Путь проекта
         path_layout = QHBoxLayout()
         path_layout.addWidget(QLabel("Расположение:"))
         path_label = QLabel(self.project_config.root_path)
-        path_label.setStyleSheet("color: #CCCCCC; font-family: 'Consolas', monospace;")
+        path_label.setObjectName("dialogPath")
         path_label.setWordWrap(True)
         path_layout.addWidget(path_label, 1)
         info_layout.addLayout(path_layout)
@@ -593,7 +594,7 @@ class ProjectConfigDialog(QDialog):
         except Exception:
             created_date = "Неизвестно"
         created_label = QLabel(created_date)
-        created_label.setStyleSheet("color: #CCCCCC;")
+        created_label.setObjectName("dialogHint")
         created_layout.addWidget(created_label)
         info_layout.addLayout(created_layout)
         
@@ -601,8 +602,8 @@ class ProjectConfigDialog(QDialog):
         
         # Форма настроек
         form_layout = QFormLayout()
-        form_layout.setSpacing(15)
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form_layout.setSpacing(12)
+        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         
         # Название проекта
         self.name_edit = QLineEdit(self.project_config.name)
@@ -645,6 +646,7 @@ class ProjectConfigDialog(QDialog):
         
         # Описание проекта
         self.description_edit = QTextEdit()
+        self.description_edit.setObjectName("projectDescription")
         self.description_edit.setMaximumHeight(100)
         self.description_edit.setPlainText(self.project_config.description)
         self.description_edit.setPlaceholderText("Описание проекта...")
@@ -666,7 +668,7 @@ class ProjectConfigDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         
         save_btn = QPushButton("Сохранить изменения")
-        save_btn.setObjectName("save-btn")
+        save_btn.setObjectName("primary")
         save_btn.clicked.connect(self.save_config)
         
         button_layout.addWidget(test_btn)

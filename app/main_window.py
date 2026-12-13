@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6 import QtWidgets, QtCore, QtGui
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import QIcon, QPalette, QColor
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QFileDialog, QMessageBox,
     QDialog, QVBoxLayout, QLabel, QPushButton
@@ -62,14 +62,13 @@ from widgets.ProjectIntelligenceDashboard import ProjectGraphEditorWidget
 from widgets.ProjectCenter import ProjectCenter
 from widgets.EditorRunControls import EditorRunControls, is_runnable_file
 from extensions import ExtensionManager
-from design.themes import THEMES
 
 from app.ui_manager import UIManager
 from app.file_manager import FileManager
 from app.project_handler import ProjectHandler
 from app.code_runner import CodeRunner
 from app.controller import WorkbenchController
-from app.styling import _load_design_qss
+from app.styling import _load_design_qss, apply_workbench_style
 
 if TYPE_CHECKING:
     from app.application import ApplicationManager
@@ -405,52 +404,11 @@ class ModernMainWindow(QMainWindow):
         # back. The application-level stylesheet is the single source of truth.
         app = QtWidgets.QApplication.instance()
         if app is not None:
-            sm = get_settings_manager()
-            s = sm.get_all_settings()
-            preset = THEMES.get(str(s.get("theme", "midnight")), THEMES.get("dark", {}))
-            colors = {k: s.get(k, v) for k, v in preset.items()}
-            palette = QPalette()
-            palette.setColor(QPalette.ColorRole.Window, QColor(colors.get("app_background", "#181818")))
-            palette.setColor(QPalette.ColorRole.WindowText, QColor(colors.get("text_primary", "#D4D4D4")))
-            palette.setColor(QPalette.ColorRole.Base, QColor(colors.get("editor_background", "#1E1E1E")))
-            palette.setColor(QPalette.ColorRole.AlternateBase, QColor(colors.get("panel_background", "#181818")))
-            palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(colors.get("input_background", "#242424")))
-            palette.setColor(QPalette.ColorRole.ToolTipText, QColor(colors.get("text_primary", "#D4D4D4")))
-            palette.setColor(QPalette.ColorRole.Text, QColor(colors.get("text_primary", "#D4D4D4")))
-            palette.setColor(QPalette.ColorRole.Button, QColor(colors.get("input_background", "#242424")))
-            palette.setColor(QPalette.ColorRole.ButtonText, QColor(colors.get("text_primary", "#D4D4D4")))
-            palette.setColor(QPalette.ColorRole.Highlight, QColor(colors.get("selection_background", "#264F78")))
-            palette.setColor(QPalette.ColorRole.HighlightedText, QColor(colors.get("text_primary", "#D4D4D4")))
-            palette_signature = tuple(colors.get(key) for key in (
-                "app_background", "text_primary", "editor_background", "panel_background",
-                "input_background", "selection_background"))
-            if getattr(app, "_codelane_palette_signature", None) != palette_signature:
-                app.setPalette(palette)
-                app._codelane_palette_signature = palette_signature
-            self.app_manager.settings = s
-
-            qss = _load_design_qss(self.app_manager.base_path)
-            from app.styling import resolve_ui_font, user_appearance_qss
-            # An empty setting means "auto": pick the best installed face.
-            ui_font = str(s.get('ui_font') or '').strip() or resolve_ui_font()
-            ui_font_size = max(12, min(15, int(s.get('ui_font_size', 13))))
-            # Only *user-configurable* values are appended here. All structure
-            # (radii, paddings, row heights) lives in design/theme.qss so the
-            # chrome stays uniform; overriding it here caused the "mismatched
-            # widget sizes" look this block used to produce.
-            qss += "\n/* User appearance overrides */\n"
-            qss += user_appearance_qss(s, ui_font_size)
-            # Accessibility: apply the global workbench scale to every metric.
-            from app.ui_scale import apply_ui_scale, effective_scale
-            scale = effective_scale(self.screen(), s.get('ui_scale_percent', 100))
-            self._current_ui_scale = scale
-            apply_ui_scale(app, scale, stylesheet_provider=lambda: qss)
-            # Keep native dialogs and popups on the same face as the stylesheet.
-            from app.styling import ui_qfont
-            font = ui_qfont(9)
-            font.setPointSizeF(9 * scale / 100)
-            if app.font() != font:
-                app.setFont(font)
+            settings = get_settings_manager().get_all_settings()
+            self.app_manager.settings = settings
+            self._current_ui_scale = apply_workbench_style(
+                app, self.app_manager.base_path, self.screen(), settings
+            )
         self.apply_interface_settings()
         if getattr(self, "top_bar", None) is not None:
             self.top_bar.refresh_search_pill()
@@ -2512,7 +2470,7 @@ class ModernMainWindow(QMainWindow):
     def apply_builtin_extensions(self):
         activity = self.activity_bar
         enabled = {key: self.extension_enabled(key) for key in ("todo", "ai", "git", "intelligence")}
-        self.top_bar.agent_button.setVisible(enabled["ai"])
+        self.top_bar.set_agent_enabled(enabled["ai"])
         center_tab = self._find_special_tab("projectCenter")
         if center_tab:
             center = center_tab[0].widget(center_tab[1])

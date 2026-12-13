@@ -74,7 +74,7 @@ class AboutDialog(QtWidgets.QDialog):
     def _create_separator() -> QtWidgets.QFrame:
         line = QtWidgets.QFrame()
         line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
-        line.setStyleSheet("background: #25303C; max-height: 1px;")
+        line.setObjectName("dialogRule")
         return line
 
     @staticmethod

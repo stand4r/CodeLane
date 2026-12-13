@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from typing import Optional
 
+from design.colors import workbench_accent
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, pyqtSignal
 
@@ -67,7 +68,7 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
 
         if self.isChecked():
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QtGui.QColor("#0078D4"))
+            painter.setBrush(QtGui.QColor(workbench_accent()))
             painter.drawEllipse(rect)
 
             painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
@@ -78,15 +79,17 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
             painter.drawLine(p1, p2)
             painter.drawLine(p2, p3)
         else:
-            border_color = QtGui.QColor("#0078D4" if self._hovered else "#6E7681")
+            border_color = QtGui.QColor(workbench_accent() if self._hovered else "#6E7681")
             painter.setPen(QtGui.QPen(border_color, 1.8))
-            painter.setBrush(QtGui.QColor("#0078D4" if self._hovered else "transparent"))
+            painter.setBrush(QtGui.QColor(workbench_accent() if self._hovered else "transparent"))
             if self._hovered:
-                painter.setBrush(QtGui.QColor(0, 120, 212, 40))
+                fill = QtGui.QColor(workbench_accent())
+                fill.setAlpha(40)
+                painter.setBrush(fill)
             painter.drawEllipse(rect)
 
             if self._hovered:
-                painter.setPen(QtGui.QPen(QtGui.QColor("#0078D4"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                painter.setPen(QtGui.QPen(QtGui.QColor(workbench_accent()), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                 x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
                 p1 = QtCore.QPointF(x + w * 0.28, y + h * 0.52)
                 p2 = QtCore.QPointF(x + w * 0.45, y + h * 0.70)
@@ -226,20 +229,6 @@ class TaskCardWidget(QtWidgets.QFrame):
         self.setObjectName("taskCard")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._build_ui()
-        self._apply_style()
-
-    def _apply_style(self):
-        self.setStyleSheet("""
-            QFrame#taskCard {
-                background: #252931;
-                border: 1px solid #343A46;
-                border-radius: 10px;
-            }
-            QFrame#taskCard:hover {
-                background: #2D3440;
-                border-color: #465367;
-            }
-        """)
 
     def _build_ui(self):
         layout = QtWidgets.QHBoxLayout(self)
@@ -260,16 +249,13 @@ class TaskCardWidget(QtWidgets.QFrame):
         self.title_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
 
         font = self.title_label.font()
-        font.setPointSize(10)
         if self.task.is_done:
             font.setStrikeOut(True)
             self.title_label.setFont(font)
-            self.title_label.setStyleSheet("color: #A4AAB5; background: transparent;")
+            self.title_label.setObjectName("taskDoneTitle")
         else:
             self.title_label.setFont(font)
-            self.title_label.setStyleSheet(
-                "color: #EDEDED; font-weight: 500; background: transparent;"
-            )
+            self.title_label.setObjectName("taskTitle")
         body_layout.addWidget(self.title_label)
 
         meta_layout = QtWidgets.QHBoxLayout()
@@ -291,7 +277,7 @@ class TaskCardWidget(QtWidgets.QFrame):
 
         if self.task.source == "scenario" and not self.task.is_done:
             scenario_lbl = QtWidgets.QLabel("Сценарий")
-            scenario_lbl.setStyleSheet("color: #5EA6FF; font-size: 11px; background: transparent;")
+            scenario_lbl.setObjectName("taskLink")
             meta_layout.addWidget(scenario_lbl)
 
         if self.task.status == "doing" and not self.task.is_done:
@@ -349,24 +335,6 @@ class TaskCardWidget(QtWidgets.QFrame):
 
     def contextMenuEvent(self, event):
         menu = QtWidgets.QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background: #1E1E22;
-                border: 1px solid #323238;
-                color: #EDEDED;
-                padding: 4px;
-                border-radius: 6px;
-            }
-            QMenu::item {
-                padding: 6px 18px;
-                border-radius: 4px;
-                font-size: 12px;
-            }
-            QMenu::item:selected {
-                background: #0078D4;
-                color: #FFFFFF;
-            }
-        """)
 
         act_toggle = menu.addAction(
             line_icon("back" if self.task.is_done else "check"),
@@ -445,6 +413,7 @@ class TodoPanel(QtWidgets.QWidget):
         self.completed_collapsed: bool = False
 
         self._build_ui()
+        self._render_tasks()
 
     def _build_ui(self):
         main_layout = QtWidgets.QVBoxLayout(self)
@@ -460,7 +429,7 @@ class TodoPanel(QtWidgets.QWidget):
         top_row.setSpacing(6)
 
         title_lbl = QtWidgets.QLabel("Задачи")
-        title_lbl.setStyleSheet("font-size: 23px; font-weight: 700; color: #F4F6FA;")
+        title_lbl.setObjectName("todoTitle")
         top_row.addWidget(title_lbl)
 
         top_row.addStretch()
@@ -483,25 +452,13 @@ class TodoPanel(QtWidgets.QWidget):
         header_layout.addLayout(top_row)
 
         self.subtitle_lbl = QtWidgets.QLabel(self._get_formatted_date())
-        self.subtitle_lbl.setStyleSheet("font-size: 11px; color: #9E9EA7;")
+        self.subtitle_lbl.setObjectName("todoSubtitle")
         header_layout.addWidget(self.subtitle_lbl)
 
         main_layout.addLayout(header_layout)
 
         self.add_capsule = QtWidgets.QFrame()
         self.add_capsule.setObjectName("addCapsule")
-        self.add_capsule.setStyleSheet("""
-            QFrame#addCapsule {
-                background: #232328;
-                border: 1px solid #33333C;
-                border-radius: 8px;
-                padding: 4px 6px;
-            }
-            QFrame#addCapsule:focus-within {
-                background: #28282E;
-                border: 1px solid #0078D4;
-            }
-        """)
         add_layout = QtWidgets.QVBoxLayout(self.add_capsule)
         add_layout.setContentsMargins(6, 4, 6, 4)
         add_layout.setSpacing(6)
@@ -519,17 +476,8 @@ class TodoPanel(QtWidgets.QWidget):
         input_row.addWidget(add_button)
 
         self.input_task_title = QtWidgets.QLineEdit()
-        self.input_task_title.setPlaceholderText("Добавить задачу (Enter)...")
-        self.input_task_title.setStyleSheet("""
-            QLineEdit {
-                background: transparent;
-                border: none;
-                color: #EDEDED;
-                font-size: 13px;
-                padding: 2px 0;
-            }
-            QLineEdit:focus { border: none; }
-        """)
+        self.input_task_title.setPlaceholderText("Новая задача…")
+        self.input_task_title.setObjectName("taskInput")
         self.input_task_title.returnPressed.connect(self._create_quick_task)
         input_row.addWidget(self.input_task_title, 1)
 
@@ -554,9 +502,6 @@ class TodoPanel(QtWidgets.QWidget):
         self.anchor_hint = QtWidgets.QLabel("")
         self.anchor_hint.setObjectName("taskAnchorHint")
         self.anchor_hint.setWordWrap(True)
-        self.anchor_hint.setStyleSheet(
-            "color: #8E8E98; font-size: 10px; background: transparent;"
-        )
         add_layout.addWidget(self.anchor_hint)
         self._refresh_anchor_hint()
 
@@ -578,21 +523,6 @@ class TodoPanel(QtWidgets.QWidget):
         self.scroll_area.setWidget(self.cards_container)
         main_layout.addWidget(self.scroll_area, 1)
 
-        # Ghost buttons general styling
-        self.setStyleSheet("""
-            QToolButton#msGhostBtn {
-                background: transparent;
-                border: 1px solid transparent;
-                border-radius: 4px;
-                padding: 4px;
-            }
-            QToolButton#msGhostBtn::menu-indicator { image: none; width: 0; }
-            QToolButton#msGhostBtn:hover, QToolButton#msGhostBtn:focus {
-                background: #27272D;
-                border-color: #383842;
-            }
-        """)
-
     def _get_formatted_date(self) -> str:
         days = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
         months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
@@ -602,7 +532,6 @@ class TodoPanel(QtWidgets.QWidget):
 
     def _build_more_menu(self):
         menu = QtWidgets.QMenu(self.btn_more)
-        menu.setStyleSheet(self._menu_style())
 
         act_md = menu.addAction(line_icon("document"), "Экспорт в Markdown (TODO.md)")
         act_md.triggered.connect(self._export_markdown)
@@ -616,26 +545,6 @@ class TodoPanel(QtWidgets.QWidget):
         act_clear_done.triggered.connect(self._clear_done_tasks)
 
         self.btn_more.setMenu(menu)
-
-    def _menu_style(self) -> str:
-        return """
-            QMenu {
-                background: #1E1E22;
-                border: 1px solid #323238;
-                color: #EDEDED;
-                padding: 4px;
-                border-radius: 6px;
-            }
-            QMenu::item {
-                padding: 6px 18px;
-                border-radius: 4px;
-                font-size: 12px;
-            }
-            QMenu::item:selected {
-                background: #0078D4;
-                color: #FFFFFF;
-            }
-        """
 
     def set_project(self, project_root: Optional[str | Path]):
         self.root_path = Path(project_root).resolve() if project_root else None
@@ -678,16 +587,10 @@ class TodoPanel(QtWidgets.QWidget):
         if anchor is not None:
             self.anchor_hint.setText(f"Метка: {anchor.label}")
             self.anchor_hint.setToolTip(anchor.describe)
-            self.anchor_hint.setStyleSheet(
-                "color: #7EE787; font-size: 10px; background: transparent;"
-            )
         else:
             self.anchor_hint.setText("Без привязки к месту в проекте")
             self.anchor_hint.setToolTip(
                 "Откройте файл или документ и включите метку, чтобы задача привязалась к объекту кода"
-            )
-            self.anchor_hint.setStyleSheet(
-                "color: #8E8E98; font-size: 10px; background: transparent;"
             )
 
     def showEvent(self, event):
@@ -829,20 +732,7 @@ class TodoPanel(QtWidgets.QWidget):
             set_line_icon(done_header_btn, "chevron-right" if self.completed_collapsed else "chevron-down", size=16)
             done_header_btn.setText("Завершено")
             done_header_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            done_header_btn.setStyleSheet("""
-                QPushButton {
-                    background: transparent;
-                    color: #8E8E98;
-                    border: none;
-                    text-align: left;
-                    font-size: 12px;
-                    font-weight: 600;
-                    padding: 8px 4px 4px 4px;
-                }
-                QPushButton:hover {
-                    color: #D4D4D8;
-                }
-            """)
+            done_header_btn.setObjectName("taskDoneHeader")
             done_header_btn.clicked.connect(self._toggle_completed_section)
             self.cards_layout.addWidget(done_header_btn)
 
@@ -866,19 +756,19 @@ class TodoPanel(QtWidgets.QWidget):
             empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
             icon_lbl = QtWidgets.QLabel()
-            icon_lbl.setPixmap(line_icon("checklist", "#78B9FF").pixmap(38, 38))
+            icon_lbl.setPixmap(line_icon("checklist", workbench_accent()).pixmap(38, 38))
             icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_l.addWidget(icon_lbl)
 
             msg_title = QtWidgets.QLabel("Список задач пуст")
             msg_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            msg_title.setStyleSheet("color: #EDEDED; font-size: 14px; font-weight: 600;")
+            msg_title.setObjectName("dialogSectionTitle")
             empty_l.addWidget(msg_title)
 
             msg_desc = QtWidgets.QLabel("Добавьте задачу, чтобы спланировать работу.")
             msg_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
             msg_desc.setWordWrap(True)
-            msg_desc.setStyleSheet("color: #71717A; font-size: 12px;")
+            msg_desc.setObjectName("dialogHint")
             empty_l.addWidget(msg_desc)
 
             self.cards_layout.addWidget(empty_frame)

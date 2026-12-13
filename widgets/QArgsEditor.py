@@ -21,19 +21,15 @@ class ArgsWindow(QtWidgets.QWidget):
     def setupUi(self):
         self.setObjectName("ArgsWindow")
         self.setWindowTitle("Параметры запуска файла")
-        self.setFixedSize(580, 200)
-        self.setStyleSheet("""
-            QWidget { background-color: #1e1e1e; color: #d4d4d4; , sans-serif; font-size: 12px; }
-            QLineEdit { background-color: #252526; border: 1px solid #3c3c3c; border-radius: 4px; padding: 6px; color: #ffffff; }
-            QLineEdit:focus { border: 1px solid #007acc; }
-            QPushButton { background-color: #0e639c; color: white; border: none; border-radius: 4px; padding: 6px 16px; font-weight: 600; }
-            QPushButton:hover { background-color: #1177bb; }
-        """)
+        self.setMinimumSize(580, 210)
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
+        heading = QtWidgets.QLabel("Параметры запуска")
+        heading.setObjectName("dialogTitle")
+        layout.addWidget(heading)
         layout.addLayout(self._create_header_info())
         layout.addLayout(self._create_args_input())
         layout.addLayout(self._create_button_row())
@@ -43,17 +39,17 @@ class ArgsWindow(QtWidgets.QWidget):
         row.setSpacing(16)
 
         f_lbl = QtWidgets.QLabel("Файл:")
-        f_lbl.setStyleSheet("color: #888888; font-weight: 600;")
+        f_lbl.setObjectName("dialogHint")
         self.file_label = QtWidgets.QLabel(self.filename)
-        self.file_label.setStyleSheet("color: #58a6ff; font-weight: bold;")
+        self.file_label.setObjectName("dialogSectionTitle")
         row.addWidget(f_lbl)
         row.addWidget(self.file_label)
         row.addSpacing(20)
 
         l_lbl = QtWidgets.QLabel("Язык:")
-        l_lbl.setStyleSheet("color: #888888; font-weight: 600;")
+        l_lbl.setObjectName("dialogHint")
         self.language_label = QtWidgets.QLabel(self.lang.capitalize())
-        self.language_label.setStyleSheet("color: #4ec9b0; font-weight: bold;")
+        self.language_label.setObjectName("dialogSectionTitle")
         row.addWidget(l_lbl)
         row.addWidget(self.language_label)
         row.addStretch()
@@ -64,7 +60,7 @@ class ArgsWindow(QtWidgets.QWidget):
         row.setSpacing(10)
 
         label = QtWidgets.QLabel("Аргументы:")
-        label.setStyleSheet("color: #cccccc;")
+        label.setObjectName("dialogHint")
         self.args_edit = QtWidgets.QLineEdit()
         self.args_edit.setPlaceholderText("Например: --debug --port 8080 -v")
         self.args_edit.setText(self.exist_args)
@@ -79,13 +75,13 @@ class ArgsWindow(QtWidgets.QWidget):
         self.pushButton = QtWidgets.QPushButton("Сохранить")
         self.pushButton.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.pushButton.clicked.connect(self.saveSettings)
-        row.addWidget(self.pushButton)
+        self.pushButton.setObjectName("primary")
 
         cancel_btn = QtWidgets.QPushButton("Отмена")
-        cancel_btn.setStyleSheet("background-color: #333333; color: #cccccc;")
         cancel_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         cancel_btn.clicked.connect(self.close)
         row.addWidget(cancel_btn)
+        row.addWidget(self.pushButton)
         return row
 
     def saveSettings(self):

@@ -1,0 +1,12 @@
+342 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+343 INFO: Python: 3.15.2
+415 INFO: Platform: Windows-11-10.0.26300-SP0
+415 INFO: Python environment: E:\Kvelyra\.venv
+373 ERROR: Could not load 'sarif': No module named 'sarif_om'
+330 ERROR: Could not load 'sarif': No module named 'sarif_om'
+329 ERROR: Could not load 'sarif': No module named 'sarif_om'
+215065 WARNING: Hidden import "psycopg_binary._uuid" not found!
+226468 WARNING: Hidden import "pysqlite2" not found!
+226468 WARNING: Hidden import "MySQLdb" not found!
+warning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+245101 WARNING: Library not found: could not resolve 'python3t.dll', dependency of 'E:\\Kvelyra\\.venv\\Lib\\site-packages\\cryptography\\hazmat\\bindings\\_rust.pyd'.

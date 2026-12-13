@@ -8,7 +8,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.database_workspace import (
     CONNECTION_SUFFIX, ENGINES, DatabaseProfile, DatabaseSession, connection_file_id, csv_preview, discover_local,
-    project_connection_password, read_binding, read_connection_file, read_profiles,
+    load_sqlalchemy, project_connection_password, read_binding, read_connection_file, read_profiles,
     save_binding, save_profiles, write_connection_file,
 )
 from core.file_snapshot import snapshot_bytes, snapshot_file, write_if_unchanged
@@ -551,6 +551,12 @@ class DatabaseWorkbench(QtWidgets.QWidget):
         return True
 
     def connect_profile(self, profile, password):
+        try:
+            load_sqlalchemy()
+        except ImportError as exc:
+            self.status.setText(f"SQLAlchemy не установлен: {exc}")
+            return
+
         def connect():
             session = DatabaseSession(profile, password)
             return session, session.schemas()

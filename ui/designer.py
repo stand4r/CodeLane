@@ -11,6 +11,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import stat
 import xml.etree.ElementTree as ET
 
 from PyQt6 import QtCore, QtGui, QtWidgets, sip, uic
@@ -409,9 +410,14 @@ def _description(document):
 
 def _read_form(path):
     baseline_path = path.with_suffix(".baseline.json")
-    if not path.is_file() or not baseline_path.is_file():
+    try:
+        form = path.stat()
+        baseline_info = baseline_path.stat()
+    except OSError:
         return None
-    stamp = (path.stat().st_mtime_ns, baseline_path.stat().st_mtime_ns)
+    if not stat.S_ISREG(form.st_mode) or not stat.S_ISREG(baseline_info.st_mode):
+        return None
+    stamp = (form.st_mtime_ns, baseline_info.st_mtime_ns)
     cached = _cache.get(path)
     if cached and cached[0] == stamp:
         return cached[1]

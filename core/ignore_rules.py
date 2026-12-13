@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from fnmatch import fnmatch
+from fnmatch import translate
+import re
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
 
 __all__ = [
     "IGNORED_DIR_NAMES",
@@ -123,15 +124,13 @@ def should_skip_dir(name: str) -> bool:
     return False
 
 
+_GENERATED_FILE = re.compile("|".join(map(translate, IGNORED_FILE_PATTERNS)))
+
+
 def should_skip_file(path: Path) -> bool:
     """True for generated, binary or lock files."""
     name = path.name.lower()
-    if name in IGNORED_FILE_NAMES:
-        return True
-    for pattern in IGNORED_FILE_PATTERNS:
-        if fnmatch(name, pattern):
-            return True
-    return False
+    return name in IGNORED_FILE_NAMES or _GENERATED_FILE.match(name) is not None
 
 
 def _load_patterns(root: Path) -> List[str]:
@@ -152,18 +151,31 @@ def _load_patterns(root: Path) -> List[str]:
     return patterns
 
 
-def _matches_patterns(relative_posix: str, patterns: Sequence[str]) -> bool:
-    if not patterns:
-        return False
-    parts = relative_posix.split("/")
+def _compile_ignore_rules(patterns):
+    """Normalize once per scan, preserving fnmatch's platform case rules."""
+    names = set()
+    name_globs = []
+    path_globs = []
     for pattern in patterns:
+        normalized = os.path.normcase(pattern)
         if "/" in pattern:
-            if fnmatch(relative_posix, pattern) or fnmatch(relative_posix, f"{pattern}/*"):
-                return True
+            path_globs.append(re.compile(translate(normalized)).match)
+        elif any(char in pattern for char in "*?["):
+            name_globs.append(re.compile(translate(normalized)).match)
         else:
-            if any(fnmatch(part, pattern) for part in parts):
-                return True
-    return False
+            names.add(normalized)
+
+    def matches(name, relative):
+        # Every parent was already tested before entering its directory.
+        key = os.path.normcase(name)
+        if key in names or any(match(key) for match in name_globs):
+            return True
+        if path_globs:
+            path = os.path.normcase(relative)
+            return any(match(path) for match in path_globs)
+        return False
+
+    return matches
 
 
 def walk_files(root: Path, *, extensions: Optional[Iterable[str]] = None,
@@ -186,6 +198,7 @@ def walk_files(root: Path, *, extensions: Optional[Iterable[str]] = None,
         return result
     allowed = {ext.lower() for ext in extensions} if extensions else None
     patterns = _load_patterns(root) if use_ignore_files else []
+    ignored = _compile_ignore_rules(patterns) if patterns else None
     root_str = str(root)
 
     stack: List[Tuple[str, str]] = [(root_str, "")]
@@ -219,7 +232,7 @@ def walk_files(root: Path, *, extensions: Optional[Iterable[str]] = None,
                             result.skipped_dirs += 1
                             result._note_dir(entry.name)
                             continue
-                        if patterns and _matches_patterns(relative, patterns):
+                        if ignored and ignored(entry.name, relative):
                             result.skipped_dirs += 1
                             result._note_dir(entry.name)
                             continue
@@ -232,7 +245,7 @@ def walk_files(root: Path, *, extensions: Optional[Iterable[str]] = None,
                         continue
                     if allowed is not None and path.suffix.lower() not in allowed:
                         continue
-                    if patterns and _matches_patterns(relative, patterns):
+                    if ignored and ignored(entry.name, relative):
                         result.skipped_files += 1
                         continue
                     if max_bytes:

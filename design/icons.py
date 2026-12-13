@@ -251,6 +251,15 @@ def codicon_label(name: str, size: int = 16, color: str = "#CCCCCC", parent=None
 # Shared stroke icons, in a 20 × 20 view box. These are rendered at paint
 # time so the same outline stays crisp at different zoom levels and DPIs.
 _LINE_PATHS = {
+    "folder": "M2.5 6V4h6l2 2h7v10h-15z M3 8.5h14",
+    "file": "M5 2.5h6l4 4v11H5z M11 3v4h4 M8 10h4 M8 13h3",
+    "new-file": "M5 2.5h6l4 4v11H5z M11 3v4h4 M10 9v6 M7 12h6",
+    "terminal": "M3 5l5 5-5 5 M10 15h7",
+    "sliders": "M3 6h4 M11 6h6 M3 14h7 M14 14h3 M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M10 14a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+    "extensions": "M3 3h5v5H3z M12 3h5v5h-5z M3 12h5v5H3z M12 12h5v5h-5z",
+    "spark": "M10 2c0 5.5 2.5 8 8 8-5.5 0-8 2.5-8 8 0-5.5-2.5-8-8-8 5.5 0 8-2.5 8-8z",
+    "history": "M3 10a7 7 0 1 0 2-5L3 7 M3 3v4h4 M10 6v4l3 2",
+
     "back": "M12 5 7 10l5 5 M7 10h9",
     "forward": "M8 5l5 5-5 5 M4 10h9",
     "first": "M5 5v10 M13 5l-5 5 5 5 M8 10h8",

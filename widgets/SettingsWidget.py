@@ -1,6 +1,6 @@
 from ui.designer import exec_designer, designer_form, designer_fragment
 from core.activity_log import record_action
-from design.icons import set_line_icon
+from design.icons import line_icon, set_line_icon
 import os
 from PyQt6 import QtWidgets, QtCore, QtGui
 from utils.settings_manager import get_settings_manager
@@ -100,7 +100,8 @@ class SettingsWidget(QtWidgets.QWidget):
         self._navigation = QtWidgets.QListWidget()
         self._navigation.setObjectName("settingsNavigation")
         self._navigation.setAccessibleName("Разделы настроек")
-        self._navigation.setFixedWidth(204)
+        self._navigation.setFixedWidth(218)
+        self._navigation.setIconSize(QtCore.QSize(17, 17))
         self._navigation.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body.addWidget(self._navigation)
         self._pages = QtWidgets.QStackedWidget()
@@ -128,15 +129,24 @@ class SettingsWidget(QtWidgets.QWidget):
                  self._system_page),
             )),
         )
+        section_icons = {
+            "Оформление": "sliders", "Редактор": "code", "Терминал": "terminal",
+            "Проекты и сеанс": "folder", "Компиляторы": "checklist", "ИИ-агент": "spark",
+            "Расширения": "extensions", "Система": "info",
+        }
         self._nav_items = []
         self._page_builders = {}
         for group, sections in groups:
             heading = QtWidgets.QListWidgetItem(group.upper())
+            font = heading.font()
+            font.setPixelSize(11)
+            font.setWeight(QtGui.QFont.Weight.DemiBold)
+            heading.setFont(font)
             heading.setFlags(QtCore.Qt.ItemFlag.NoItemFlags)
             self._navigation.addItem(heading)
             for label, description, build in sections:
                 index = self._pages.count()
-                item = QtWidgets.QListWidgetItem(label)
+                item = QtWidgets.QListWidgetItem(line_icon(section_icons[label]), label)
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, index)
                 self._nav_items.append(item)
                 self._navigation.addItem(item)
@@ -429,13 +439,9 @@ class SettingsWidget(QtWidgets.QWidget):
 
         detect_btn = QtWidgets.QPushButton('Автопоиск инструментов в системе')
         set_line_icon(detect_btn, 'search')
-        detect_btn.setStyleSheet("""
-            QPushButton { background-color: #0078D4; color: #FFFFFF; font-weight: 600; padding: 6px 14px; border-radius: 6px; }
-            QPushButton:hover { background-color: #1A8AD8; }
-        """)
         status_lbl = QtWidgets.QLabel('')
         status_lbl.setWordWrap(True)
-        status_lbl.setStyleSheet('color: #75BEFF; font-size: 11px;')
+        status_lbl.setObjectName('settingsHint')
 
         def _do_detect():
             from utils.toolchain_detector import detect_all_toolchains

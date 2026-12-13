@@ -52,17 +52,17 @@ class SearchPanel(QtWidgets.QWidget):
 
     def _build(self):
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(12)
+        layout.setContentsMargins(12, 0, 12, 12)
+        layout.setSpacing(8)
 
         title_row = QtWidgets.QHBoxLayout()
         title = QtWidgets.QLabel('ПОИСК')
         title.setObjectName('sideTitle')
-        title.setStyleSheet("font-size: 11px; font-weight: 700; color: #8B949E; letter-spacing: 1px;")
+        title.setMinimumHeight(35)
         title_row.addWidget(title)
         title_row.addStretch()
         self.result_count = QtWidgets.QLabel('')
-        self.result_count.setStyleSheet('color:#858585; font-size:11px;')
+        self.result_count.setObjectName("searchResultCount")
         from widgets.LoadingSpinner import MiniSpinner
         self.search_spinner = MiniSpinner(self)
         self.search_spinner.hide()
@@ -290,7 +290,10 @@ class SearchPanel(QtWidgets.QWidget):
                 break
             rows = []
             for line_no, line in enumerate(text.splitlines(), 1):
-                count = sum(1 for _ in pattern.finditer(line))
+                # Avoid allocating a generator for every non-matching line.
+                count = 0
+                for _ in pattern.finditer(line):
+                    count += 1
                 if count:
                     snippet = line.strip()
                     rows.append((line_no, snippet if len(snippet) <= 180 else snippet[:177] + '…'))

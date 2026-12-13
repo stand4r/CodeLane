@@ -219,23 +219,37 @@ def _load_design_qss(base_path: Path) -> str:
             ]).name()
 
         light = theme == "light"
-        if light:
-            # Older rules still use literal colors for neutral surfaces and text.
-            for literals, target in (
-                (("#151517", "#141416"), colors["panel_background"]),
-                (("#1F1F22", "#18181B"), colors["input_background"]),
-                (("#313131",), tint(0.12)),
-                (("#252526", "#202024"), tint(0.045)),
-                (("#232325", "#2C2C2E", "#2C2C30", "#343436", "#3A3A3A"), tint(0.12)),
-                (("#2A2A2C", "#2E2E32", "#353539", "#454545", "#4A4A4C"), tint(0.27)),
-                (("#CCCCCC", "#E7E7E7", "#EDEDED", "#F0F0F0", "#E6E6E8", "#D8D8DA"), colors["text_primary"]),
-                (("#BBBBBB", "#8C8C8C", "#9D9D9D", "#868686", "#A0A0A2", "#AAAAAD", "#8A8A8E", "#8B949E"), colors["text_secondary"]),
-                (("#7FB3E8", "#8FB4D9"), "#245580"),
-            ):
-                token_map.update(dict.fromkeys(literals, target))
-        qss = re.sub(r"#[0-9A-Fa-f]{6}\b", lambda match: token_map.get(match[0], match[0]), qss)
+        # Resolve legacy literals in one pass, including user overrides.
+        for literals, target in (
+            ("151517 141416 252526 202024", colors["panel_background"]),
+            ("1F1F22 18181B 313131", colors["input_background"]),
+            ("232325 2C2C2E 2C2C30 343436 343437 3A3A3A", colors["hover_background"]),
+            ("2A2A2A 2A2D33 313134 323234 333335 3D3D40 4D4D4D", colors["active_background"]),
+            ("2A2A2C 2E2E32 353539 3A3A3C 3A3A3E 3A3A3F 3D434D", colors["border_color"]),
+            ("3C3C3C 404046 424242 454545 4A4A4C", tint(0.27)),
+            ("4F4F4F", tint(0.42)),
+            ("CCCCCC E7E7E7 EDEDED F0F0F0 E6E6E8 D8D8DA", colors["text_primary"]),
+            ("BBBBBB 8C8C8C 9D9D9D 868686 A0A0A2 AAAAAD 8A8A8E 8B949E "
+             "90959E 777A80 A4AAB5 6E6E6E 6E6E70 5E5E62 5A5A5A", colors["text_secondary"]),
+            ("1A2433 1A2330 1C2D42 2C5A7A", selection),
+            ("234E7B 3D4A5C 3D5A78", colors["border_color"]),
+            ("58A6FF 5EA6FF 79B8FF 7FB3E8 8FB4D9 0E639C", accent),
+        ):
+            token_map.update({"#" + value: target for value in literals.split()})
+        qss = re.sub(r"#[0-9A-Fa-f]{6}\b", lambda m: token_map.get(m[0].upper(), m[0]), qss)
 
+        # Choose the more legible black/white foreground by relative luminance.
+        def linear(c):
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+        r, g, b, _ = QColor(accent).getRgbF()
+        luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        dark_ink = luminance > 0.179
         glass_tokens = {
+            "@on_accent@": "#000000" if dark_ink else "#FFFFFF",
+            "@accent_hover@": (QColor(accent).lighter(110) if dark_ink else QColor(accent).darker(110)).name(),
+            "@card_hover@": colors["hover_background"],
+            "@card_border@": colors["border_color"],
             "@agent_canvas@": "#f8f8fb" if light else "#18191e",
             "@agent_panel@": "#f1f2f7" if light else "#202127",
             "@agent_card@": "#ffffff" if light else "#292b33",
@@ -262,6 +276,20 @@ def _load_design_qss(base_path: Path) -> str:
             "@omni_pill_border@": colors.get("border_color", "#2A3542"),
             "@omni_pill_border_hover@": QColor(colors.get("border_color", "#2A3542")).lighter(112).name(),
         }
+        if theme == "graphite":
+            glass_tokens.update({
+                "@agent_canvas@": colors["editor_background"],
+                "@agent_panel@": colors["panel_background"],
+                "@agent_card@": colors["input_background"],
+                "@agent_edge@": colors["border_color"],
+                "@agent_composer_edge@": tint(0.32),
+                "@agent_accent@": accent,
+                "@agent_tint@": selection,
+            })
+        graphite_header = theme == "graphite" and colors["app_background"] == preset["app_background"]
+        glass_tokens["@title_surface@"] = "#17181B" if graphite_header else colors["app_background"]
+        glass_tokens["@title_divider@"] = "#26282D" if graphite_header else colors["border_color"]
+        glass_tokens["@panel@"] = colors["panel_background"]
         for token, value in glass_tokens.items():
             qss = qss.replace(token, value)
         for role, value in terminal_colors(theme).items():
@@ -296,9 +324,10 @@ def user_appearance_qss(settings: dict, ui_font_size: int) -> str:
     terminal_font_size = int(settings.get("terminal_font_size", 12) or 12)
     tab_height = int(settings.get('tab_height', 35) or 35)
     chip_px = max(12, ui_font_size)
-    return f"""QWidget {{ font-family: '{ui_family}'; font-size: {ui_font_size}px; color: {text_primary}; }}
+    return f"""QWidget {{ font-family: '{ui_family}'; font-size: {ui_font_size}px; }}
+* {{ color: {text_primary}; }}
 QMainWindow, QDialog {{ background: {app_background}; }}
-QFrame#workbenchTopBar, QFrame#activityBar, QFrame#sidePanel, QFrame#explorerHeader {{ background: {app_background}; }}
+QFrame#activityBar, QFrame#sidePanel, QFrame#explorerHeader {{ background: {app_background}; }}
 QLabel#aiUserBubbleText, QLabel#aiAssistantBubbleText, QPlainTextEdit#aiInput {{
     font-size: {ui_font_size + 1}px;
 }}
@@ -338,15 +367,14 @@ class _WorkbenchStyle(QtWidgets.QProxyStyle):
         return super().pixelMetric(metric, option, widget)
 
 
-def setup_application_style(app: QApplication, base_path: Path):
-    """Apply persisted theme and uniform typography before the first workbench widget is created."""
-    app.setStyle(_WorkbenchStyle("Fusion"))
-    app_font = ui_qfont(9)
-    app.setFont(app_font)
-    sm = get_settings_manager()
-    settings = sm.get_all_settings()
+def _apply_palette(app, settings):
     preset = THEMES.get(str(settings.get("theme", "dark")), THEMES["dark"])
     colors = {k: settings.get(k, v) for k, v in preset.items()}
+    signature = tuple(colors[key] for key in (
+        "app_background", "text_primary", "editor_background", "panel_background",
+        "input_background", "selection_background"))
+    if getattr(app, "_codelane_palette_signature", None) == signature:
+        return
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(colors["app_background"]))
     palette.setColor(QPalette.ColorRole.WindowText, QColor(colors["text_primary"]))
@@ -360,7 +388,30 @@ def setup_application_style(app: QApplication, base_path: Path):
     palette.setColor(QPalette.ColorRole.Highlight, QColor(colors["selection_background"]))
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(colors["text_primary"]))
     app.setPalette(palette)
-    app.setStyleSheet(_load_design_qss(base_path))
+    app._codelane_palette_signature = signature
+
+
+def apply_workbench_style(app, base_path, screen, settings):
+    """Install the final stylesheet before constructing the widget tree."""
+    from app.ui_scale import apply_ui_scale, effective_scale
+
+    _apply_palette(app, settings)
+    size = max(12, min(15, int(settings.get("ui_font_size", 13))))
+    qss = _load_design_qss(base_path) + "\n" + user_appearance_qss(settings, size)
+    scale = effective_scale(screen, settings.get("ui_scale_percent", 100))
+    apply_ui_scale(app, scale, stylesheet_provider=lambda: qss)
+    font = ui_qfont(9)
+    font.setPointSizeF(9 * scale / 100)
+    if app.font() != font:
+        app.setFont(font)
+    return scale
+
+
+def setup_application_style(app: QApplication, base_path: Path):
+    """Apply persisted theme and uniform typography before the first workbench widget is created."""
+    app.setStyle(_WorkbenchStyle("Fusion"))
+    app.setFont(ui_qfont(9))
+    apply_workbench_style(app, base_path, app.primaryScreen(), get_settings_manager().get_all_settings())
     # Prefer the official mark (two slashes) for the window/taskbar icon.
     icon_candidates = [
         base_path / "src" / "Kvelyra.ico",

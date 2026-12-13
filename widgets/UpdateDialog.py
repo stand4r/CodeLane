@@ -137,23 +137,8 @@ class UpdateDialog(QtWidgets.QDialog):
         self.action_btn.setDefault(True)
         self.action_btn.setEnabled(False)
         self.action_btn.clicked.connect(self._on_action)
-        self._style_action_button()
         buttons.addWidget(self.action_btn)
         root.addLayout(buttons)
-
-    def _style_action_button(self):
-        """Primary button follows the user's accent colour (QSS tokens may vary)."""
-        try:
-            from utils.settings_manager import get_settings_manager
-            accent = str(get_settings_manager().get_setting("accent_color", "#5EA6FF")
-                         or "#5EA6FF")
-        except Exception:  # noqa: BLE001
-            accent = "#5EA6FF"
-        self.action_btn.setStyleSheet(
-            "QPushButton { background:%s; color:#FFFFFF; border:none;"
-            " border-radius:6px; padding:7px 16px; font-weight:600; }"
-            "QPushButton:hover { background:%s; }"
-            "QPushButton:disabled { background:#3A3A3E; color:#8B949E; }" % (accent, accent))
 
     def _set_busy(self, busy: bool):
         self.action_btn.setEnabled(not busy)
@@ -162,7 +147,9 @@ class UpdateDialog(QtWidgets.QDialog):
 
     def _status(self, text: str, error: bool = False):
         self.status_label.setText(text)
-        self.status_label.setStyleSheet("color:#E58A8A;" if error else "color:#8B949E;")
+        self.status_label.setProperty("error", error)
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
 
     # Checking
     def _start_check(self):

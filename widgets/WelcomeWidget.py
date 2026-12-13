@@ -1,17 +1,34 @@
 from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 from design.brand_mark import KvelyraLockup
+from design.icons import line_icon
 from widgets.ProjectManager import project_manager
+
+
+def _card_color(name, role):
+    def read(card):
+        return getattr(card, name, card.palette().color(role))
+
+    def write(card, color):
+        setattr(card, name, color)
+        card.update()
+
+    return QtCore.pyqtProperty(QtGui.QColor, read, write)
 
 
 @designer_form
 class AnimatedCard(QtWidgets.QFrame):
     """Card widget with smooth hover transitions, custom painting, and non-blocking children."""
     clicked = QtCore.pyqtSignal()
+    cardSurface = _card_color("_surface", QtGui.QPalette.ColorRole.Base)
+    cardHover = _card_color("_hover", QtGui.QPalette.ColorRole.AlternateBase)
+    cardBorder = _card_color("_border", QtGui.QPalette.ColorRole.Mid)
+    cardAccent = _card_color("_accent", QtGui.QPalette.ColorRole.Highlight)
 
     def __init__(self, parent=None, has_accent_bar=False):
         super().__init__(parent)
         self.has_accent_bar = has_accent_bar
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
         self._hover_progress = 0.0
         self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_Hover, True)
@@ -69,39 +86,47 @@ class AnimatedCard(QtWidgets.QFrame):
             self.clicked.emit()
         super().mousePressEvent(event)
 
+    def keyPressEvent(self, event):
+        if event.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter, QtCore.Qt.Key.Key_Space):
+            if not event.isAutoRepeat():
+                self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def paintEvent(self, event):
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
 
-        p = max(0.0, min(1.0, self._hover_progress))
-        # At rest the card keeps a faint surface plus a subtle hairline border so
-        # it never blends into the page background; hovering fades both up.
-        if p <= 0.001:
-            bg_col = QtGui.QColor(0x25, 0x25, 0x26, 120)
-        else:
-            bg_col = QtGui.QColor(
-                int(0x25 + (0x2A - 0x25) * p),
-                int(0x25 + (0x2D - 0x25) * p),
-                int(0x26 + (0x2E - 0x26) * p),
-                int(120 + 135 * p),
-            )
-        # Rest border is intentionally low-contrast (#3A3A3C) but visible.
-        r_br = int(0x3A + (0x45 - 0x3A) * p)
-        br_col = QtGui.QColor(r_br, r_br, r_br, int(150 + 105 * p))
+        p = 1.0 if self.hasFocus() else max(0.0, min(1.0, self._hover_progress))
+
+        def blend(start, end, amount):
+            return QtGui.QColor.fromRgbF(*(
+                a + (b - a) * amount for a, b in zip(start.getRgbF(), end.getRgbF())
+            ))
+
+        bg_col = blend(self.cardSurface, self.cardHover, p)
+        br_col = blend(self.cardBorder, self.cardAccent, 0.45 * p)
 
         rect = QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setPen(QtGui.QPen(br_col, 1.0))
-        painter.setBrush(QtGui.QBrush(bg_col))
-        painter.drawRoundedRect(rect, 4.0, 4.0)
-
-        # Left accent line (VS Code uses it only for the focused list item).
-        if self.has_accent_bar and p > 0.01:
-            accent_col = QtGui.QColor(0x00, 0x78, 0xD4, int(255 * p))
+        if self.has_accent_bar:
             painter.setPen(QtCore.Qt.PenStyle.NoPen)
-            painter.setBrush(QtGui.QBrush(accent_col))
-            bar_height = (rect.height() - 16) * p
-            bar_top = rect.top() + (rect.height() - bar_height) / 2
-            painter.drawRoundedRect(QtCore.QRectF(rect.left(), bar_top, 2.0, bar_height), 1.0, 1.0)
+            bg_col.setAlphaF(p)
+        else:
+            painter.setPen(QtGui.QPen(br_col, 1.0))
+        painter.setBrush(bg_col)
+        painter.drawRoundedRect(rect, 9.0, 9.0)
+        if self.hasFocus():
+            painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            painter.setPen(QtGui.QPen(self.cardAccent, 1.5))
+            painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)
+        if self.has_accent_bar:
+            symbol = QtCore.QRect(10, (self.height() - 20) // 2, 20, 20)
+            ink = self.cardAccent if p else self.palette().windowText().color()
+        else:
+            symbol = QtCore.QRect(14, 14, 24, 24)
+            ink = self.cardAccent
+        line_icon(getattr(self, "symbol", "folder"), ink.name()).paint(painter, symbol)
 
 
 # Alias for backward compatibility
@@ -122,7 +147,6 @@ class Ui_Welcome(QtWidgets.QWidget):
         self.setObjectName('Main')
         self._build()
         self.apply_styles()
-        self.retranslateUi()
         self.refresh_recent_projects()
 
     def _build(self):
@@ -138,16 +162,27 @@ class Ui_Welcome(QtWidgets.QWidget):
         row.addStretch(1)
         column = QtWidgets.QVBoxLayout(content)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(20)
+        column.setSpacing(24)
 
         brand = KvelyraLockup(content)
-        column.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        heading = QtWidgets.QHBoxLayout()
+        heading.addWidget(brand)
+        heading.addStretch()
+        command = QtWidgets.QPushButton("Палитра команд    Ctrl+Shift+P")
+        command.setObjectName("welcomeCommands")
+        command.setToolTip("Палитра команд (Ctrl+Shift+P)")
+        self.commands_button = command
+        command.setIcon(line_icon("terminal"))
+        command.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        command.clicked.connect(self._open_commands)
+        heading.addWidget(command)
+        column.addLayout(heading)
 
         actions = QtWidgets.QHBoxLayout()
         actions.setSpacing(10)
-        self.open_project_card = self.create_action_card('Открыть проект', 'Открыть папку проекта')
-        self.new_file_card = self.create_action_card('Новый файл', 'Создать новый файл')
-        self.open_file_card = self.create_action_card('Открыть файл', 'Открыть существующий файл')
+        self.open_project_card = self.create_action_card('Открыть проект', 'Ctrl+Shift+O', 'folder')
+        self.new_file_card = self.create_action_card('Новый файл', 'Ctrl+N', 'new-file')
+        self.open_file_card = self.create_action_card('Открыть файл', 'Ctrl+O', 'file')
         actions.addWidget(self.open_project_card, 1)
         actions.addWidget(self.new_file_card, 1)
         actions.addWidget(self.open_file_card, 1)
@@ -156,7 +191,7 @@ class Ui_Welcome(QtWidgets.QWidget):
         section = QtWidgets.QFrame()
         section.setObjectName('welcomeRecentSection')
         sl = QtWidgets.QVBoxLayout(section)
-        sl.setContentsMargins(16, 14, 16, 14)
+        sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(10)
         header = QtWidgets.QHBoxLayout()
         label = QtWidgets.QLabel('Недавние проекты')
@@ -172,7 +207,7 @@ class Ui_Welcome(QtWidgets.QWidget):
         self.recent_container = QtWidgets.QWidget()
         self.recent_layout = QtWidgets.QVBoxLayout(self.recent_container)
         self.recent_layout.setContentsMargins(0, 0, 0, 0)
-        self.recent_layout.setSpacing(6)
+        self.recent_layout.setSpacing(1)
         self.recent_layout.addStretch()
         self.recent_scroll.setWidget(self.recent_container)
         sl.addWidget(self.recent_scroll, 1)
@@ -184,28 +219,48 @@ class Ui_Welcome(QtWidgets.QWidget):
         sl.addWidget(self.empty_recent)
         column.addStretch(1)
 
-    def create_action_card(self, title, description):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = event.size().width() < 570
+        self.commands_button.setText("Команды" if compact else "Палитра команд    Ctrl+Shift+P")
+        for card in self.get_cards().values():
+            label = card.shortcut_label
+            label.setVisible(not compact)
+            card.layout().setContentsMargins(14, 50 if compact else 12, 14, 14)
+
+    def _open_commands(self):
+        show = getattr(self.window(), "show_command_palette", None)
+        if show:
+            show()
+
+    def create_action_card(self, title, shortcut, symbol):
         card = AnimatedCard(has_accent_bar=False)
         card.setObjectName('welcomeAction')
-        card.setMinimumHeight(60)
+        card.setAccessibleName(title)
+        card.symbol = symbol
         layout = QtWidgets.QVBoxLayout(card)
-        layout.setContentsMargins(14, 10, 14, 10)
-        layout.setSpacing(2)
-        t = QtWidgets.QLabel(title); t.setObjectName('welcomeActionTitle')
-        t.setWordWrap(True)
-        t.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        d = QtWidgets.QLabel(description); d.setObjectName('welcomeActionDescription')
-        d.setWordWrap(True)
-        d.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        layout.addWidget(t); layout.addWidget(d)
-        card.title_label = t; card.desc_label = d
+        layout.setContentsMargins(14, 12, 14, 14)
+        layout.setSpacing(12)
+        key = QtWidgets.QLabel(shortcut)
+        key.setObjectName("welcomeShortcut")
+        key.setMinimumHeight(26)
+        card.shortcut_label = key
+        layout.addWidget(key, 0, QtCore.Qt.AlignmentFlag.AlignRight)
+        card.title_label = QtWidgets.QLabel(title)
+        card.title_label.setObjectName("welcomeActionTitle")
+        card.title_label.setWordWrap(True)
+        card.title_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(card.title_label)
+        for label in (key, card.title_label):
+            label.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         return card
 
     def _project_card(self, project):
         card = AnimatedCard(has_accent_bar=True)
         card.setObjectName('welcomeProject')
         layout = QtWidgets.QHBoxLayout(card)
-        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setContentsMargins(42, 8, 12, 8)
+        card.setAccessibleName(project.get_display_name())
 
         name = QtWidgets.QLabel(project.get_display_name())
         name.setObjectName('welcomeProjectName')
@@ -276,21 +331,6 @@ class Ui_Welcome(QtWidgets.QWidget):
 
     def apply_styles(self):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        # Flat, VS Code-like welcome page: one 24px headline, 13px body text,
-        # 12px secondary text and no neon accents. The cards paint their own
-        # surface (AnimatedCard.paintEvent), so their QSS background must stay
-        # transparent or the stylesheet would hide the painted hover state.
-        self.setStyleSheet('''
-            #welcomeContent, #welcomeBrand { background: transparent; }
-            #welcomeTitle { font-size: 24px; font-weight: 300; color: #CCCCCC; background: transparent; }
-            #welcomeAction, #welcomeProject { background: transparent; background-color: transparent; border: none; }
-            #welcomeAction QLabel, #welcomeProject QLabel { background: transparent; background-color: transparent; border: none; }
-            #welcomeActionTitle, #welcomeProjectName { background: transparent; color: #CCCCCC; font-size: 13px; font-weight: 400; }
-            #welcomeActionDescription, #welcomeProjectPath, #welcomeProjectTime, #welcomeMuted { background: transparent; color: #8C8C8C; font-size: 12px; }
-            #welcomeRecentSection { background: transparent; border: none; }
-            #welcomeRecentSection QScrollArea, #welcomeRecentSection QScrollArea > QWidget, #welcomeRecentSection QScrollArea > QWidget > QWidget { background: transparent; border: none; }
-            #welcomeSectionTitle { background: transparent; color: #CCCCCC; font-size: 13px; font-weight: 400; }
-        ''')
         for card in (getattr(self, 'open_project_card', None), getattr(self, 'new_file_card', None),
                      getattr(self, 'open_file_card', None)):
             if card is not None:
@@ -298,11 +338,8 @@ class Ui_Welcome(QtWidgets.QWidget):
 
     def retranslateUi(self):
         self.new_file_card.title_label.setText('Новый файл')
-        self.new_file_card.desc_label.setText('Создать новый файл')
         self.open_file_card.title_label.setText('Открыть файл')
-        self.open_file_card.desc_label.setText('Открыть существующий файл')
         self.open_project_card.title_label.setText('Открыть проект')
-        self.open_project_card.desc_label.setText('Открыть папку проекта')
 
     def connect_signals(self, new_file_handler, open_file_handler, open_project_handler=None):
         self.new_file_card.clicked.connect(new_file_handler)

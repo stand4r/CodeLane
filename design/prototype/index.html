@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kvelyra · Интерактивный прототип</title>
+<style>
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+:root{color-scheme:dark;--base:#131519;--rail:#17191e;--panel:#191b20;--hi:#21242b;--hover:#272b33;--line:#2c2f37;--edge:#393d47;--text:#dce0e8;--muted:#a2a9b7;--dim:#858e9f;--accent:#83d9c1;--ink:#112822;--sel:#223733;--blue:#91bdf6;--violet:#c6a6f4;--gold:#e5be83;--red:#f38e98;--green:#88d7a5;--brand:#acc9e4;--code:#d3d9e2;--string:#b9d694;--num:#efa978;--type:#7bced2;--comment:#8794a6;--shadow:0 14px 60px #0006,0 2px 10px #0002;--ui:'Segoe UI',system-ui,sans-serif;--mono:Consolas,'Liberation Mono',monospace;--left:clamp(220px,17.5vw,304px);--right:clamp(308px,24vw,424px);--bottom:clamp(155px,22.5vh,295px);--size:15px;--row:28px}
+body[data-theme=graphite]{--base:#1b1b1c;--rail:#1e1e1f;--panel:#222223;--hi:#29292b;--hover:#303032;--line:#353537;--edge:#464649;--sel:#303747;--accent:#a9c7ff;--ink:#132339;--brand:#bdceea}
+body[data-theme=light]{color-scheme:light;--base:#fff;--rail:#f3f5f9;--panel:#f7f8fa;--hi:#edf0f5;--hover:#e4e9f0;--line:#dde1e9;--edge:#c4cbd6;--text:#232c3b;--muted:#505c71;--dim:#647189;--accent:#14765e;--ink:#fff;--sel:#dcefe9;--blue:#245eb2;--violet:#8042b8;--gold:#925511;--red:#b73749;--green:#227540;--brand:#416380;--code:#212f43;--string:#45761c;--num:#b34718;--type:#087a85;--comment:#62718a;--shadow:0 14px 55px #34466133}
+body,html,#root{margin:0;height:100%;overflow:hidden}
+body{background:var(--base);color:var(--text);font:13px/1.5 var(--ui);user-select:none}
+button,input,textarea,select{color:inherit;font:inherit;background:none;border:none;outline:none}
+button{border-radius:5px;cursor:pointer;padding:0 8px;min-height:27px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;color:var(--muted);flex:none}
+button:hover,.hover:hover{background:var(--hover);color:var(--text)}
+button:active{filter:brightness(1.15)}button:focus-visible,select:focus-visible,summary:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
+input:not([type=checkbox]),textarea,select{border:1px solid var(--edge);background:var(--base);padding:7px 10px;border-radius:6px;width:100%;min-width:0}
+select{width:auto;cursor:pointer}textarea{resize:vertical}
+input:focus,textarea:focus,select:focus,.composer:focus-within{border-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent);margin:0;cursor:pointer;width:15px;height:15px}
+::placeholder{color:var(--dim)}
+svg{flex:none;vertical-align:middle}
+h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.6px;font-weight:600}h2{font-size:17px}h3{font-size:14px}b,strong,h2,h3{font-weight:600}
+code,pre,.mono{font-family:var(--mono)}pre{margin:0;user-select:text}
+hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.row,.bar,.between,.column,.fill,.head,.tool,.field,.tab,.nav,.tree,.line,.crumb,.item,.actions,.pill,.switches,.status,.titlebar,.menus,.group,.task,.file,.subhead{display:flex;align-items:center;gap:8px;min-width:0}
+.column,.fill,.field{flex-direction:column;align-items:stretch;min-height:0}
+.fill,.grow{flex:1;min-width:0;min-height:0}.fill{gap:0}
+.between,.head,.subhead,.actions,.task{justify-content:space-between}
+.scroll{overflow:auto;min-height:0;min-width:0}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.small,small,kbd{font-size:12px}.muted,small{color:var(--muted)}.dim{color:var(--dim)}.fg{color:var(--text)}.accent{color:var(--accent)}.red{color:var(--red)}.green{color:var(--green)}.gold{color:var(--gold)}.blue{color:var(--blue)}.purple{color:var(--violet)}
+.icon{padding:0;width:27px;min-height:27px;flex:none}
+.primary,.secondary{padding:0 13px;min-height:32px;border-radius:6px;font-weight:500}
+.primary,.primary:hover{background:var(--accent);color:var(--ink);font-weight:600}.primary:hover{filter:brightness(1.08)}
+.secondary{background:var(--hi);border:1px solid var(--edge);color:var(--text)}
+.active,.active:hover{color:var(--accent);background:var(--sel)}
+.pill,kbd{font-family:var(--ui);font-size:11.5px;line-height:18px;background:var(--hi);border:1px solid var(--line);padding:0 6px;border-radius:5px;color:var(--muted);white-space:nowrap;flex:none}
+.badge{font:11px/17px var(--ui);background:var(--hover);padding:0 5px;border-radius:6px}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+#root{display:flex;flex-direction:column}
+.titlebar,.menus{background:var(--rail);flex:none;border-bottom:1px solid var(--line);gap:3px}
+.titlebar{height:48px;padding-left:14px}.brand{gap:8px;font-size:14px;font-weight:600;letter-spacing:.1px;margin-right:12px;color:var(--text);padding:0 3px}
+.project{max-width:22vw}.branch{max-width:17vw}
+.command{height:29px;width:clamp(215px,20vw,320px);border:1px solid var(--line);border-radius:9px;justify-content:start;background:var(--hi);margin-right:10px;gap:9px;font-size:12px;padding:0 9px 0 11px}
+.command kbd{background:none;line-height:16px;font-size:11px;border-color:var(--edge);color:var(--muted)}
+.window{width:42px;height:100%;border-radius:0}.close:hover{background:#c43f50;color:white}
+.divider{height:15px;width:1px;background:var(--edge);margin:0 5px}
+.menus{padding:0 11px 0 54px;height:33px;gap:2px;font-size:12.5px}.menus button{padding:0 10px;min-height:25px}.menus .icon{padding:0}.mobilemenu{display:none}
+.shell{display:flex;flex:1;min-height:0;position:relative}
+.rail{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 0 8px;width:52px;flex:none;border-right:1px solid var(--line);background:var(--rail);overflow-y:auto;scrollbar-width:none}
+.rail button{width:37px;height:37px;min-height:37px;position:relative;color:var(--dim);border-radius:9px}
+.rail button:hover{color:var(--text)}.rail button.active{color:var(--accent)}
+.rail button.active:before{content:'';position:absolute;left:-8px;width:3px;height:21px;top:8px;background:var(--accent);border-radius:0 3px 3px 0}
+.rail .divider{height:1px;width:23px;margin:5px 0;background:var(--line)}
+.count{position:absolute;top:1px;right:0;background:var(--accent);border:2px solid var(--rail);color:var(--ink);font:bold 10px/14px var(--ui);border-radius:9px;min-width:18px}
+.side,.agent,.bottom{background:var(--panel);position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;flex:none}
+.side{width:var(--left);border-right:1px solid var(--line)}
+.agent{width:var(--right);border-left:1px solid var(--line)}
+.bottom{height:min(var(--bottom),54%);border-top:1px solid var(--line);background:var(--base)}
+.grip{position:absolute;top:0;bottom:0;right:-3px;width:5px;cursor:ew-resize;z-index:5;touch-action:none}
+.agent .grip{left:-3px}.bottom .grip{left:0;top:-3px;height:5px;right:0;width:auto;cursor:ns-resize}
+.grip:hover,.grip.drag{background:var(--accent);opacity:.7}
+.head{height:41px;flex:none;padding:0 10px 0 16px;border-bottom:1px solid var(--line);font-weight:600}
+.head .row,.tool{gap:1px}.subhead{text-transform:uppercase;letter-spacing:.85px;font-size:10.5px;font-weight:600;color:var(--muted);padding:12px 14px 6px}
+.tree,.item,.file{justify-content:flex-start;width:100%;text-align:left;min-height:var(--row);padding-right:10px;gap:7px;color:var(--text);font-size:13px;border-radius:4px}
+.tree{position:relative;color:color-mix(in srgb,var(--text) 91%,var(--muted));padding-left:calc(5px + var(--level)*17px)}
+.tree .arrow{width:11px;color:var(--dim)}.tree.selected,.selected{background:var(--sel);color:var(--text)}
+.tree:after{content:'';position:absolute;width:1px;left:calc(11px + (var(--level) - 1)*17px);height:100%;background:var(--line)}
+.tree[data-depth="0"]:after{display:none}.tree .letter{font-size:11px;font-weight:600}
+.files{padding:3px 7px 10px}.group{font-size:12px;font-weight:600;justify-content:start;width:100%;padding:0 12px;min-height:33px;border-top:1px solid var(--line);border-radius:0;flex:none}
+.tabbar{display:flex;align-items:stretch;flex:none;height:41px;background:var(--panel);border-bottom:1px solid var(--line)}
+.tabs{display:flex;min-width:0;overflow:auto;scrollbar-width:none}.tab{padding:0 7px 0 14px;gap:9px;min-width:max-content;cursor:pointer;color:var(--muted);border-right:1px solid var(--line);position:relative}
+.tab.on{background:var(--base);color:var(--text);box-shadow:0 1px var(--base),inset 0 2px var(--accent)}
+.tab:not(.on):hover{background:var(--hi)}.tab .icon{width:20px;min-height:20px}.tab:not(:hover,:focus-within,.on) button{visibility:hidden}
+.tabbar>.tool{padding:0 7px;margin-left:auto}
+.crumb{padding:0 16px;gap:6px;min-height:33px;font-size:12px;color:var(--muted);overflow:hidden;white-space:nowrap;flex:none}
+.crumb button{padding:0 2px;min-height:21px;font-size:12px}
+.editor{display:flex;min-height:0;flex:1;position:relative}
+.source{flex:1;min-width:0;overflow:auto;padding:6px 0 60px;user-select:text;position:relative}
+.source pre{width:max-content;min-width:100%}.line{font:var(--size)/1.59 var(--mono);min-width:100%;gap:0;position:relative;align-items:stretch;color:var(--code)}
+.line.current{background:color-mix(in srgb,var(--hi) 80%,transparent)}
+.ln{user-select:none;text-align:right;width:53px;padding-right:12px;color:var(--dim);font-size:.87em;cursor:pointer;position:sticky;left:0;background:var(--base);z-index:1;flex:none}
+.current .ln{background:var(--hi);color:var(--text)}.stop:before{content:'';position:absolute;left:8px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+.src{padding:0 20px 0 0;margin-left:14px}.indent{display:inline-block;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 4ch)}
+.line.changed:before{position:absolute;left:55px;top:0;bottom:0;content:'';width:2px;background:var(--green)}
+.kw{color:var(--violet)}.fn{color:var(--blue)}.st{color:var(--string)}.self{color:var(--num)}.ty{color:var(--type)}.co{color:var(--comment);font-style:italic}
+.map{width:65px;flex:none;cursor:pointer;padding-top:6px;position:relative;overflow:hidden;opacity:.78}
+.map canvas{width:100%;display:block}.map i{position:absolute;left:0;right:0;top:5px;background:#94a6ba1a;height:64px}
+.split{display:flex;flex:1;min-height:0}.split>section+section{border-left:1px solid var(--line)}
+.bar{height:38px;border-bottom:1px solid var(--line);padding:0 9px 0 14px;flex:none;gap:12px;overflow:auto;scrollbar-width:none}
+.bar>button{height:100%;border-radius:0;position:relative;font-size:12.5px;padding:0 2px}
+.bar .on{color:var(--text);box-shadow:inset 0 -2px var(--accent);font-weight:500}
+.console{padding:12px 20px;font:13.5px/1.62 var(--mono);user-select:text;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.cursor{display:inline-block;width:7px;height:14px;background:var(--muted);vertical-align:middle}
+.status{height:25px;flex:none;background:var(--rail);border-top:1px solid var(--line);font-size:11.5px;padding:0 7px;gap:1px;color:var(--muted);overflow:hidden;white-space:nowrap}
+.status button{padding:0 6px;min-height:22px;gap:5px}
+.thread{padding:17px 17px 12px;line-height:1.58;user-select:text;font-size:13.5px}
+.question{background:var(--hover);padding:11px 14px;border-radius:12px 12px 3px 12px;margin:0 0 20px 8%;overflow-wrap:anywhere}
+.reply{margin:10px 0 12px}.step{gap:9px;font-size:12.5px;color:var(--muted);min-height:26px}
+.patch,.box,.composer{border-radius:10px;border:1px solid var(--edge);overflow:hidden}
+.patch{margin-top:16px;background:var(--base);font-size:12px}
+.patch>div{padding:9px 12px}.patch .file{min-height:32px;padding:0 12px}.patch .actions{border-top:1px solid var(--line);margin-top:5px}
+.patch button.secondary,.patch .primary{min-height:27px}
+.compose{padding:8px 13px 13px}
+.composer{background:var(--hi);padding:11px;box-shadow:0 3px 10px #0001;border-radius:13px}
+.composer textarea{padding:8px 2px;border:0;resize:none;background:none;display:block;font-size:13px}
+.composer .primary{min-height:28px;width:28px;border-radius:8px}.composer .row{gap:3px}
+.composer button{padding:0 6px;font-size:12px}.composer .pill{max-width:100%;display:inline-flex}
+.pad{padding:12px}.box{padding:16px;background:var(--panel);border-color:var(--line)}
+.page{width:min(100%,1040px);padding:clamp(18px,2.4vw,40px);margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.page .box{flex:none}.page p,.dialog p{color:var(--muted);line-height:1.55}.page .item{min-height:36px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
+.stat{font-size:25px;font-weight:500;margin-top:6px}
+.task{padding:10px 3px;justify-content:start}.task+.task{border-top:1px solid var(--line)}.done{text-decoration:line-through;color:var(--dim)}
+.table{border-collapse:collapse;white-space:nowrap;width:100%;user-select:text}th,td{padding:9px 12px;border:1px solid var(--line);text-align:left}
+th{background:var(--hi);font-weight:500}tr:hover{background:var(--hi)}
+.graph{position:relative;aspect-ratio:2.05;background:radial-gradient(var(--edge) .7px,transparent 1px) center/14px 14px;min-width:480px}
+.graph>svg{width:100%;height:100%}.node{position:absolute;transform:translate(-50%,-50%);border:1px solid currentColor;background:var(--panel);font:13px var(--mono);height:35px;padding:0 12px}
+.paper{padding:8% 10%;max-width:670px;margin:auto;background:white;color:#20324b;min-height:590px;user-select:text}.paper p{color:#475368;font-size:15px;margin:14px 0}
+.overlay{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;background:#05080e70;z-index:20;padding:14px}
+.dialog,.popover{background:var(--panel);border:1px solid var(--edge);box-shadow:var(--shadow);border-radius:13px;display:flex;flex-direction:column;overflow:hidden;max-height:94vh;width:min(100%,var(--w,490px))}
+.dialog .head{font-size:15px;height:54px;padding:0 17px 0 22px}.inside{padding:20px 22px;overflow:auto;min-height:0}.inside>.column{gap:16px}
+.dialog .actions{border-top:1px solid var(--line);padding:13px 20px;justify-content:end;flex:none}
+.overlay.palette{align-items:start;padding-top:10vh}.palette .dialog{max-height:78vh}.palette .item{min-height:36px}
+.palette input{border:none;background:none;font-size:15px;padding:14px 4px}.palette .head{padding:0 15px}
+.popover{position:fixed;z-index:30;width:268px;padding:5px;border-radius:8px;overflow-y:auto;max-height:85vh}.popover hr{margin:5px}
+.popover .item{min-height:31px}.toast{position:fixed;bottom:37px;right:18px;background:var(--hi);border:1px solid var(--edge);z-index:50;padding:12px 18px;border-radius:9px;box-shadow:var(--shadow)}
+.tile{background:var(--hi);border:1px solid var(--line);padding:11px;min-height:46px;justify-content:start;color:var(--text);overflow:hidden}
+.swatch{height:42px;border-radius:5px;border:1px solid var(--line)}
+.diff{white-space:pre;overflow:auto;line-height:1.8}.plus,.minus{display:block;padding:0 9px;min-width:max-content}.plus{background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green)}.minus{background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--red)}
+@media(max-width:1300px){.map{width:43px}.bar{gap:8px}.branch,.termname{display:none}.menus{padding-left:48px}}
+@media(max-width:1150px){.map,.optional{display:none}.menus{padding-left:13px}.menus button{padding:0 7px}.thread{padding:13px}.command{width:210px}.tabbar>.tool{padding:0 3px}}
+@media(max-width:980px){.agent{position:absolute;right:0;top:0;bottom:0;z-index:7;width:min(380px,92vw);box-shadow:var(--shadow)}.menus{padding-left:6px}.menus button{padding:0 5px}.menus .runlabel{display:none}.status .optional{display:none}.window{width:32px}}
+@media(max-width:775px){.titlebar{padding-left:7px}.menus .mainmenu,.project,.window,.divider.optional,.command kbd,.status .wide,.titlebar .divider{display:none}.mobilemenu{display:flex}.command{flex:1;min-width:34px;width:auto;max-width:240px;margin-right:4px}.side{position:absolute;left:46px;top:0;bottom:0;z-index:6;width:min(290px,100% - 46px);box-shadow:var(--shadow)}.rail{width:46px}.rail button.active:before{left:-5px}.brand{margin:0}.page{padding:16px}.bar{padding-left:9px}.titlebar>.grow{flex:0}.compose{padding:6px}.dialog .inside{padding:15px}.tabbar>.tool .divider{display:none}.src{margin-left:6px}.ln{width:42px}.line.changed:before{left:41px}.crumb{padding:0 7px}.agent{width:calc(100% - 46px)}}
+@media(max-width:520px){.command span,.brand span,.status .medium{display:none}.command{flex:none;width:34px;padding:0;justify-content:center;margin-left:auto}.agent .thread{font-size:13px}.tabbar>.tool .icon:nth-child(2){display:none}.page .between,.patch .actions{flex-wrap:wrap}}
+@media(max-height:620px){.rail{gap:0}.titlebar{height:37px}.menus{height:29px}.rail button{min-height:34px}.composer textarea{height:44px}.bottom{max-height:44%}}
+.tabbar>.tool,.head .tool,.bar .tool{flex:none}.tabbar,.bar,.tabs{min-width:0}
+.status .guide{font-size:11.5px;gap:6px}
+.status>button:first-child{max-width:21vw}
+.side>.head{white-space:nowrap}
+.titlebar>.project,.titlebar>.branch{min-width:0;flex-shrink:1}
+.rail{overscroll-behavior:contain}
+.side>.head>.tool{margin-left:auto}
+.thread .patch .actions{gap:3px}
+button[title]:focus-visible{outline-color:var(--accent)}
+@media(max-height:780px){
+.thread{padding:12px 14px 4px;font-size:13px;line-height:1.45}
+.question{margin-bottom:12px;padding:8px 12px}
+.reply{margin:7px 0}.step{min-height:22px}.patch{margin-top:11px}
+.patch>div{padding:6px 10px}.patch .file{min-height:27px}
+.compose{padding:5px 11px 9px}.composer{padding:8px}
+.composer textarea{height:42px}
+}
+@media(max-width:1050px){.status .guide{display:none}.side>.head{padding:0 7px 0 12px}.side .head button{width:24px}}
+@media(max-width:775px){.bar{gap:6px;padding-right:6px}.bar .tool{position:sticky;right:0;background:var(--base)}.grid{grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr))}.titlebar .command{flex-shrink:1}.grip{display:none}}
+@media(max-width:580px){.bar>button{font-size:12px}.bar .tool{position:static}.status button{padding:0 4px}.status>button:first-child{max-width:26vw}.titlebar .command{margin-left:auto;max-width:210px}.page .row{flex-wrap:wrap}.side .head button{width:26px}}
+@media(max-width:450px){.status .divider{display:none}.status .icon{width:20px}.page{padding:12px}.tabbar>.tool{gap:0}}
+</style></head>
+<body><main id="root"></main><div id="pop"></div><div id="modal"></div><div id="toast" role="status"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={
+files:'M14 2H5v15h3 M9 7h7l5 5v10H9Z M16 7v5h5',
+folder:'M2 6Q2 4 4 4h6l2.5 3H20q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
+open:'M2 18V6q0-2 2-2h5l3 3h7q2 0 2 2 M2 19l3-9h18l-3 10H3Z',
+file:'M5 2h9l5 5v15H5Z M14 2v6h5',addfile:'M13 22H5V2h9l5 5v6M14 2v6h5 M18 15v7m-3.5-3.5h7',
+newfolder:'M12 20H2V5h8l3 3h9v5M18 15v7m-3.5-3.5h7',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15.5 15.5 22 22',
+git:'M8 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M8 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M21 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M5.5 8v8 M18.5 9q0 6-6 6t-5 2',
+play:'M6 3l14 9-14 9Z',bug:'M6 13V9h12v7a6 6 0 0 1-12 0ZM9 9V6a3 3 0 0 1 6 0v3M12 16v5M2 14h4m12 0h4M3 6l3 4m12 0 3-4M3 21l3-4m12 0 3 4',
+todo:'M8 3h8v4H8ZM8 5H4v17h16V5h-4M8 14l3 3 5-6',book:'M5 19V5q0-2 2-2h12v18H7q-4-1 0-4h12M9 7h6M9 11h4',
+graph:'M9 2h6v6H9ZM2 16h6v6H2Zm14 0h6v6h-6ZM12 8v4m-7 4v-4h14v4',
+db:'M3 6a9 3.5 0 1 1 18 0A9 3.5 0 1 1 3 6M3 6v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0',
+ext:'M3 3h7v7H3Zm0 11h7v7H3Zm11 0h7v7h-7ZM18 2l5 5-5 5-5-5Z',
+term:'M3 4h18v16H3ZM7 9l3 3-3 3m6 0h4',
+gear:'M10 2h4l.6 2.6 2 .9L19 4.3l2.7 3.4-1.8 2 .5 2.1L23 13l-1.1 4-2.6-.1-1.5 1.6.3 2.5-4 1.4-1.3-2.2h-2L9.4 22l-3.6-1.8.7-2.4-1.6-1.9-2.5-.1-.8-4 2.5-1.1.7-2L3.2 6.6 6.3 4l2.1 1 1-.5ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+spark:'M10 4Q10 13 2 13q8 0 8 9 0-9 9-9-9 0-9-9ZM19 2v6m-3-3h6',
+split:'M3 4h18v16H3Zm9 0v16',left:'M3 4h18v16H3ZM9 4v16',bottom:'M3 4h18v16H3ZM3 14h18',
+close:'M6 6l12 12M18 6 6 18',min:'M5 12h14',max:'M5 5h14v14H5Z',down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',right:'M9 6l6 6-6 6',back:'M15 6l-6 6 6 6',
+check:'M4 12l5 5L20 6',ok:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 12l3 3 6-6',
+more:'M5 12h.1M12 12h.1M19 12h.1',plus:'M12 5v14M5 12h14',send:'M12 20V4m-7 7 7-7 7 7',
+refresh:'M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6m6 5a9 9 0 0 1-16 4l-2-3m0 6v-6h6',
+history:'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2',
+collapse:'M5 16H2V2h14v3M7 7h15v15H7Zm4 7.5h7',
+warn:'M12 3 1 21h22ZM12 9v5m0 3v.2',error:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9l6 6m0-6-6 6',
+code:'M7 7l-5 5 5 5m10-10 5 5-5 5M14 3l-4 18',braces:'M9 3H6v7l-3 2 3 2v7h3m6-18h3v7l3 2-3 2v7h-3',
+css:'M9 3 6 21M18 3l-3 18M3 9h18M2 15h18',grid:'M3 3h18v18H3ZM3 9h18M3 15h18M9 3v18',
+menu:'M3 6h18M3 12h18M3 18h18',layers:'M12 2 1 8l11 6 11-6ZM2 12l10 6 10-6M2 16l10 6 10-6',
+test:'M8 2h8m-6 0v8L3 21h18l-7-11V2M7 15h10',pen:'M4 15 17 2l5 5L9 20l-6 1Zm10-10 5 5',md:'M2 5h20v14H2Zm4 10V9l3 3 3-3v6m5-6v6m-2-2 2 2 2-2',
+bell:'M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8ZM10 20q2 3 4 0',
+cube:'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10'}
+
+function i(n,s=16,c=''){
+let art=n==='K'?`<path transform="translate(4 0) scale(.87)" fill="var(--brand)" stroke="none" d="M3 1 9 0 5.6 16.8C8.9 13 12.5 9 16.3 8.6C18.5 8.4 18.8 11.8 16.3 12.1C14.7 12.2 14.6 10.8 13.3 11.7L9.2 15.2 13.3 23.5C14.4 25.7 15.3 25.5 17.3 23.2L18 23.9C15.6 28 12.1 29.1 10.3 25.5L6.9 17.5 5.1 19.3 3.5 27H0L4.8 4Q5 2 2.8 2Z"/>`:
+n==='py'?`<g stroke="none"><path fill="#68ade5" d="M5.5 6V3q0-2 6-2t6 2v5q0 3-3 3H9q-4 0-4 5v1H3Q0 17 0 12t3-5h9V6ZM8 3a1 1 0 1 0 .1 0" fill-rule="evenodd"/><path transform="rotate(180 12 12)" fill="#f2cd66" d="M5.5 6V3q0-2 6-2t6 2v5q0 3-3 3H9q-4 0-4 5v1H3Q0 17 0 12t3-5h9V6ZM8 3a1 1 0 1 0 .1 0" fill-rule="evenodd"/></g>`:
+`<path d="${paths[n]||paths.file}"/>`
+return `<svg aria-hidden="true" class="${c}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${n==='more'?3.2:1.65}" stroke-linecap="round" stroke-linejoin="round">${art}</svg>`
+}
+function btn(a,t,c='',title=''){return `<button class="${c}" data-a="${esc(a)}" ${title?`title="${esc(title)}" aria-label="${esc(title)}"`:''}>${t}</button>`}
+const ic=(a,n,title,s=16,c='')=>btn(a,i(n,s),`icon ${c}`,title)
+const cut=t=>`<span class="cut">${esc(t)}</span>`, gap='<div class="grow"></div>', div='<span class="divider"></span>'
+const tool=t=>`<div class="tool">${t}</div>`,head=(t,x='')=>`<div class="head">${t}${tool(x)}</div>`
+const grip=d=>`<div class="grip" data-grip="${d}"></div>`
+const body=t=>`<div class="scroll grow">${t}</div>`,pad=t=>`<div class="pad">${t}</div>`
+const item=(a,n,t,h='',c='')=>btn(a,(n?i(n,16):'')+cut(t)+gap+(h?`<small>${h}</small>`:''),'item '+c)
+const entry=(label,t)=>`<label class="field">${label}${t}</label>`
+const input=(id,v='',p='')=>`<input autocomplete="off" id="${id}" value="${esc(v)}" placeholder="${esc(p)}">`
+const select=(k,vs,v)=>`<select aria-label="${k}" data-key="${k}">${vs.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('')}</select>`
+const menus={
+'Файл':['new','open','projects','save','docs','settings'],
+'Правка':['find','replace','symbols','shortcuts'],
+'Проект':['projects','scenario','todo','analysis','analyzeProfile','tasks','db'],
+'Вид':['welcome','files','split','bottom','agent','theme','focus','atlas'],
+'Запуск':['run','debug','profiles','tests','problems'],
+'Git':['git','branch','diff','capsule'],
+'ИИ':['agent','newchat','history','team','journal','plan','explain'],
+'Инструменты':['palette','terminal','db','ext','docs','settings'],
+'Справка':['atlas','system','shortcuts','update','about']}
+const commands={analyzeProfile:['Профили анализа','graph'],shell:['Интеграция с ОС','term'],hex:['HEX-просмотр','braces'],media:['Изображения и SVG','layers'],
+files:['Проводник','files','Ctrl+Shift+E'],find:['Поиск','search','Ctrl+Shift+F'],git:['Контроль версий','git'],launch:['Запуск и отладка','play'],scenario:['Сценарий','book'],todo:['Задачи','todo','Ctrl+Shift+T'],analysis:['Анализ проекта','graph'],db:['Базы данных','db'],ext:['Расширения','ext'],terminal:['Терминал','term','Ctrl+\u0060'],settings:['Настройки','gear','Ctrl+,'],atlas:['Карта интерфейса','layers','F1'],system:['Дизайн-система','cube'],welcome:['Начальный экран','K'],new:['Создать файл','addfile','Ctrl+N'],open:['Открыть файл','file','Ctrl+P'],projects:['Центр проектов','folder'],save:['Сохранить','check','Ctrl+S'],docs:['Просмотр документов','book'],replace:['Заменить в файлах','pen'],symbols:['Перейти к символу','braces','Ctrl+T'],shortcuts:['Горячие клавиши','menu'],tasks:['Управление задачами','todo'],split:['Разделить редактор','split','Ctrl+\\'],bottom:['Нижняя панель','bottom','Ctrl+J'],agent:['ИИ-агент','spark','Ctrl+Shift+I'],theme:['Цветовая тема','layers'],focus:['Режим фокуса','max','F11'],run:['Запустить проект','play','F5'],debug:['Отладка Python','bug','Shift+F5'],profiles:['Профили запуска','gear'],tests:['Тесты','test'],problems:['Проблемы','warn'],branch:['Ветки Git','git'],diff:['Просмотр изменений','code'],capsule:['Капсула изменений','layers'],newchat:['Новый чат','plus'],history:['История чатов','history'],team:['Команда агентов','spark'],journal:['Журнал правок','history'],plan:['Отложенная задача','todo'],explain:['Объяснить код','code'],palette:['Палитра команд','search','Ctrl+Shift+P'],update:['Обновления','refresh'],about:['О Kvelyra','K'],connect:['Подключение к БД','db'],project:['Новый проект','newfolder'],arguments:['Аргументы запуска','code'],commit:['Создать коммит','git'],folder:['Создать папку','newfolder'],newtask:['Добавить задачу','plus'],newscene:['Новый сценарий','pen'],logs:['Диагностика','term']}
+const sideKeys=['files','find','git','launch','scenario','todo','analysis','db','ext']
+const tabs={welcome:'Добро пожаловать',analysis:'Анализ проекта',db:'Базы данных',diff:'Изменения',settings:'Настройки',docs:'Документы',hex:'HEX · icon_app.png',media:'Просмотр SVG',system:'Дизайн-система',tasks:'Задачи',journal:'Журнал агента',team:'Команда агентов',ext:'Расширения',scenario:'Сценарий'}
+const home='app/main_window.py',style='design/theme.qss', readme='README.md'
+const code={
+[home]:`from pathlib import Path
+
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QMainWindow, QSplitter
+
+from app.styling import setup_application_style
+from app.top_bar import WorkbenchTopBar
+from widgets.Explorer import Explorer
+from widgets.TabWidget import TabWidget
+
+
+class ModernMainWindow(QMainWindow):
+    """Главное окно рабочей среды Kvelyra."""
+
+    def __init__(self, app_manager):
+        super().__init__()
+        self.app_manager = app_manager
+        self.project_root = Path.cwd()
+
+        self._setup_interface()
+        self._setup_connections()
+
+    def _setup_interface(self) -> None:
+        self.setWindowTitle("Kvelyra")
+        self.resize(1440, 900)
+
+        # Основные панели рабочей области
+        self.top_bar = WorkbenchTopBar(self)
+        self.explorer = Explorer(self)
+        self.editor = TabWidget(self)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.explorer)
+        splitter.addWidget(self.editor)
+        splitter.setSizes([260, 920])
+        self.setCentralWidget(splitter)
+
+    def _setup_connections(self) -> None:
+        self.explorer.file_opened.connect(self.editor.open_file)
+        QTimer.singleShot(0, self.restore_session)
+
+    def restore_session(self):
+        self.editor.restore_tabs(self.project_root)
+
+    def toggle_terminal(self):
+        self.terminal.setVisible(not self.terminal.isVisible())`,
+[style]:`/* Kvelyra · Рабочая область */
+QMainWindow {
+    background-color: #131519;
+    color: #dce0e8;
+}
+
+QToolButton {
+    border: none;
+    border-radius: 5px;
+    padding: 4px;
+}
+
+QToolButton:hover {
+    background-color: #272b33;
+}
+
+QTreeView::item:selected {
+    background-color: #223733;
+}`,
+'app/top_bar.py':`from PyQt6.QtWidgets import QWidget, QHBoxLayout
+
+
+class WorkbenchTopBar(QWidget):
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.layout = QHBoxLayout(self)
+        self.layout.setContentsMargins(14, 0, 0, 0)
+        self.layout.setSpacing(4)`,
+'main.py':`import sys
+from PyQt6.QtWidgets import QApplication
+from app.application import ApplicationManager
+
+
+def main():
+    app = QApplication(sys.argv)
+    manager = ApplicationManager(app)
+    manager.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())`,
+'pyproject.toml':`[project]\nname = "Kvelyra"\nversion = "1.3.36"\nrequires-python = ">=3.15"\n\n[tool.pytest.ini_options]\nqt_api = "pyqt6"`,
+'requirements.txt':'PyQt6\nPyQt6-QScintilla\nPillow\nPygments',
+'.gitignore':'.venv/\n__pycache__/\nbuild/\ndist/\n*.pyc\n.pytest_cache/'}
+
+const tree={
+app:['__init__.py','application.py','code_runner.py','controller.py','file_manager.py','main_window.py','project_handler.py','styling.py','top_bar.py','ui_manager.py','ui_scale.py'],
+assets:['icon_app.svg'],config:['settings.json'],core:['database_workspace.py','ignore_rules.py'],design:['brand_mark.py','colors.py','icons.py','theme.qss','themes.py'],docs:['Архитектура.pdf','Отчёт.docx','Задачи.xlsx'],extensions:['extension.json'],services:['language_service.py'],tests:['test_workbench_design.py','test_app_structure.py'],ui:['designer.py'],utils:['settings_manager.py'],widgets:['AIAgentPanel.py','Explorer.py','QCodeEditor.py','TabWidget.py']}
+const roots=['.gitignore','main.py','pyproject.toml',readme,'requirements.txt']
+const filenames=()=>[...Object.keys(tree).flatMap(f=>tree[f].map(x=>f+'/'+x)),...roots]
+const name=p=>Object.hasOwn(tabs,p)?tabs[p]:p.split('/').pop()
+const source=p=>code[p]??(p.endsWith('.py')?`"""Kvelyra · ${p}"""\n\n\nclass ${name(p).slice(0,-3).split('_').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join('')}:\n    pass`:`{\n    "name": "Kvelyra"\n}`)
+const fileIcon=p=>tabs[p]?i(commands[p][1],16,'accent'):i(({py:'py',qss:'css',md:'md',txt:'menu',toml:'gear',gitignore:'git',xlsx:'grid',json:'braces',svg:'layers'})[p.split('.').pop()]||'file',16,p.endsWith('gitignore')?'self':p.endsWith('qss')?'purple':p.endsWith('xlsx')?'green':p.endsWith('pdf')?'red':'blue')
+const mods={[home]:'M',[style]:'M','tests/test_workbench_design.py':'U'}
+let S={pane:innerWidth>775?'files':'',panel:innerHeight>535?'terminal':'',agent:innerWidth>1050,
+tabs:[home,style,readme],active:home,opened:new Set(['app']),branch:'main',split:false,theme:'dark',size:15,compact:false,map:true,current:15,outline:false,fold:false,group:'',session:0,draft:'',prompt:'',profile:'Kvelyra',search:'QSplitter',provider:'Astra 6.3',prefs:'Оформление',table:'projects',sql:'SELECT * FROM projects;',doc:0,focus:false}
+let tasks=[['Привести панели к единой сетке',true],['Проверить масштаб 125%',true],['Добавить восстановление вкладок',false],['Проверить светлую тему',false]]
+let extra=[],bp=new Set(),staged=new Set(),installed=new Set(['Python','Markdown']),forms={},pop='',notice,index=0,oldFocus=null
+function chromeBar(){
+return `<div class="titlebar">
+${btn('welcome',i('K',26)+'<span>Kvelyra</span>','brand','Начальный экран')}${btn('projects',i('open')+cut(S.project||'Kvelyra')+i('down',12),'project','Центр проектов')}${btn('branch',i('git',15)+cut(S.branch)+i('down',12),'branch','Ветки Git')}${gap}
+${btn('open',i('search',15)+`<span class="cut">Файл или команда</span>${gap}<kbd>Ctrl P</kbd>`,'command','Файлы и команды (Ctrl+P)')}
+${ic('split','split','Разделить редактор',17,S.split?'active':'')}${div}
+${ic('min','min','Свернуть в прототипе',17,'window')}${ic('focus',S.focus?'collapse':'max','Режим фокуса',17,'window')}${ic('close','close','Закрыть проект',17,'window close')}</div>
+<div class="menus">${ic('menu','menu','Главное меню',17,'mobilemenu')}${Object.keys(menus).map(m=>btn('menu:'+m,m,'mainmenu')).join('')}${gap}
+${btn('profiles',i('py',14)+cut(S.profile)+i('down',12),'runlabel','Профили запуска')}${ic('run','play','Запустить (F5)',16,'green')}${ic('debug','bug','Отладка (Shift+F5)')}${div}
+${ic('files','left','Левая панель')}${ic('bottom','bottom','Нижняя панель')}${btn('agent',i('spark')+'Агент',S.agent?'active':'','ИИ-агент (Ctrl+Shift+I)')}</div>`
+}
+function rail(){
+const r=k=>btn(k,i(commands[k][1],21)+(k==='git'&&Object.keys(mods).length?`<span class="count">${Object.keys(mods).length}</span>`:''),(S.pane===k||S.active===k&&['settings','ext','db','analysis'].includes(k))?'active':'',commands[k].filter((x,j)=>j!==1).join(' · '))
+return `<nav class="rail">${sideKeys.slice(0,4).map(r).join('')}${div}${sideKeys.slice(4).map(r).join('')}${gap}${r('terminal')}${r('atlas')}${r('settings')}</nav>`
+}
+function status(){
+return `<footer class="status">${btn('branch',i('git',14)+cut(S.branch)+(Object.keys(mods).length?'*':''))}${ic('git','refresh','Панель Git',13)}${div}${btn('problems',i('error',13)+'0 '+i('warn',13)+'0')}${btn('tests',i('ok',13,'green')+'24 теста','wide')}${gap}${btn('atlas',i('layers',13)+'Карта интерфейса · F1','guide')}${gap}
+${btn('symbols','Стр '+S.current+', стлб 5','medium')}${btn('settings','Пробелы: 4','optional')}${btn('settings','UTF-8','wide')}${btn('settings','LF','optional')}${btn('profiles',i('py',14)+'Python 3.15.2 (.venv)','wide')}${div}${ic('logs','bell','Диагностика',14)}</footer>`
+}
+function fileRow(p,d=0){
+return btn('file:'+p,`<span class="arrow"></span>${fileIcon(p)}${cut(name(p))}${gap}<span class="letter ${mods[p]==='U'?'green':'gold'}">${mods[p]||''}</span>`,'tree '+(p===S.active?'selected':''),p).replace('<button',`<button data-depth="${d}" style="--level:${d}"`)
+}
+function explorer(){
+const folders=Object.keys(tree).map((f,j)=>{
+let on=S.opened.has(f)
+return btn('dir:'+f,`<span class="arrow">${i(on?'down':'right',12)}</span>${i(on?'open':'folder',16,['blue','purple','gold','blue','purple','gold','muted','blue','green','purple','muted','blue'][j]||'blue')}${cut(f)}${gap}${Object.keys(mods).some(x=>x.startsWith(f+'/'))?'<span class="dot gold"></span>':''}`,'tree').replace('<button','<button data-depth="0" style="--level:0"')+(on?tree[f].map(x=>fileRow(f+'/'+x,1)).join(''):'')
+}).join('')
+return head('Проводник',ic('new','addfile','Создать файл')+ic('folder','newfolder','Создать папку')+ic('collapse','collapse','Свернуть все')+ic('more','more','Дополнительно'))+
+btn('fold',i(S.fold?'right':'down',14)+'KVELYRA'+gap,'group','Содержимое проекта').replace('class="group"','class="group" style="border:0;font-size:11px;letter-spacing:1px"')+
+body(S.fold?'':`<div class="files">${folders}${roots.map(p=>fileRow(p)).join('')}</div>`)+
+btn('outline',i(S.outline?'down':'right',14)+'Структура'+gap,'group')+(S.outline?`<div class="scroll" style="max-height:25%">${symbols().map(([n,k])=>item('line:'+k,'braces',n)).join('')}</div>`:'')+btn('historyGit',i('right',14)+'История файла'+gap,'group')
+}
+
+function symbols(){return source(S.active).split('\n').flatMap((l,j)=>{let m=l.match(/^\s*(class|def) (\w+)/);return m?[[m[2],j+1]]:[]})}
+function highlight(l){
+let prefix=l.match(/^ +/)?.[0]||''
+return (prefix?`<span class="indent">${prefix}</span>`:'')+l.slice(prefix.length).split(/("""[^"]*"""|"[^"]*"|#. *.*|[A-Za-z_]\w*|\d+)/g).map((w,j,a)=>{
+let c=w[0]==='#'?'co':w[0]==='"'?'st':/^(class|def|import|from|return|if|not|in|pass|as|for)$/.test(w)?'kw':/^(self|None|True|False|\d+)$/.test(w)?'self':/^[A-Z]/.test(w)?'ty':a[j+1]?.startsWith('(')||a[j-2]==='def'?'fn':''
+return c?`<span class="${c}">${esc(w)}</span>`:esc(w)
+}).join('')
+}
+function editor(p,other=false){
+let lines=source(p).split('\n')
+let src=lines.map((l,j)=>`<span data-line="${j+1}" class="line ${j+1===S.current&&!other?'current':''} ${p===home&&[20,21,28,29,30].includes(j+1)?'changed':''}"><span class="ln ${bp.has(p+':'+(j+1))?'stop':''}" data-a="bp:${esc(p)}:${j+1}" title="Точка останова">${j+1}</span><span class="src">${highlight(l)||' '}</span></span>`).join('')
+return `<div class="crumb">${btn('projects','Kvelyra')}${i('right',12)}${p.includes('/')?btn('reveal:'+p,p.split('/')[0])+i('right',12):''}${fileIcon(p)}${cut(name(p))}${p===home?`${i('right',12)}${btn('symbols',i('cube',14,'gold')+'ModernMainWindow')}`:''}</div><div class="editor"><div class="source"><pre>${src}</pre></div>${S.map&&!S.split?'<div class="map" title="Карта кода"><canvas width="110" height="640"></canvas><i></i></div>':''}</div>`
+}
+function minimap(){
+let canvas=$('.map canvas')
+if(!canvas)return
+let ctx=canvas.getContext('2d'),sourceBox=$('.source'),thumb=$('.map i'),map=$('.map')
+all('.source .src').forEach((l,j)=>{
+let x=3
+for(let s of l.childNodes){
+ctx.fillStyle=getComputedStyle(s.nodeType===3?l:s).color
+for(let ch of s.textContent){if(ch!==' ')ctx.fillRect(x,6+6*j,1.1,2.5);x+=1.55}
+}
+})
+const move=()=>{let ratio=canvas.clientWidth/110*6/(S.size*1.59);thumb.style.top=(sourceBox.scrollTop*ratio+4)+'px';thumb.style.height=sourceBox.clientHeight*ratio+'px'}
+sourceBox.onscroll=move;move()
+map.onclick=e=>sourceBox.scrollTop=(e.clientY-map.getBoundingClientRect().top)*110/canvas.clientWidth/6*S.size*1.59-sourceBox.clientHeight/2
+}
+function workspace(){
+return `<div class="tabbar"><div class="tabs">${S.tabs.map(p=>`<div class="tab ${S.active===p?'on':''}" data-a="file:${esc(p)}" tabindex="0">${fileIcon(p)}${esc(name(p))}${ic('del:'+p,'close','Закрыть '+name(p),14)}</div>`).join('')}</div>${tool(ic('split','split','Разделить редактор')+ic('tabmore','more','Действия с вкладками'))}</div>
+<div class="split"><section class="fill">${tabs[S.active]?body(page(S.active)):viewer(S.active)}</section>${S.split?`<section class="fill">${head(fileIcon(style)+cut('theme.qss'),ic('split','close','Объединить'))}${editor(style,true)}</section>`:''}</div>`
+}
+function viewer(p){
+if(p===readme||p.startsWith('docs/'))return body(documentPage(p))
+if(p.endsWith('.svg'))return body(page('media'))
+return editor(p)
+}
+function bottom(){
+let k=S.panel
+const tab=(a,t)=>btn('panel:'+a,t,k===a?'on':'')
+let log=`<span class="accent">❯</span> <span class="blue">E:\\Kvelyra</span>  <span class="purple">git:(main)</span>  python -m pytest -q
+<span class="green">........................</span>                                   <span class="green">[100%]</span>
+<span class="green">24 passed</span> in 1.42s
+
+<span class="accent">❯</span> <span class="blue">E:\\Kvelyra</span>  <span class="purple">git:(main)</span>  <span class="cursor"></span>`
+return `<div class="bottom">${grip('bottom')}<div class="bar">${tab('terminal','Терминал')}${tab('problems','Проблемы <span class="badge">0</span>')}${tab('output','Вывод')}${tab('tests','Тесты')}${tab('debug','Отладка')}${gap}${tool((k==='terminal'?btn('terminals',i('term',15)+'PowerShell'+i('down',12),'small termname')+ic('newterm','plus','Новый терминал'):'')+ic('expand',S.big?'down':'up','Изменить высоту')+ic('bottom','close','Скрыть панель'))}</div>
+${k==='terminal'?`<div class="console">${S.emptyTerm?log.split('\n').pop():log.replaceAll('git:(main)','git:('+esc(S.branch)+')')}</div>`:body(pad(({problems:`<div class="row">${i('ok',18,'green')}Проблем не обнаружено</div>`,output:`<pre><span class="dim">›</span> python main.py ${esc(S.args||'')}\n<span class="muted">Kvelyra 1.3.36 · PyQt6</span>\n<span class="green">Процесс завершён с кодом 0</span></pre>`,
+tests:`<div class="row">${i('ok',16,'green')}<b>24 из 24 пройдено</b>${gap}${btn('rerun',i('play',14)+' Повторить')}</div>`+tree.tests.slice(0,2).map((t,j)=>item('file:tests/'+t,'check',t,j?'14 / 14':'10 / 10','green')).join(''),
+debug:`<div class="row">${btn('step',i('right')+'Шаг','secondary')}${btn('continue',i('play')+'Продолжить','green')}<span class="cut">main_window.py · ${S.current}</span></div><hr><pre>self         <span class="ty">ModernMainWindow</span>\nproject_root <span class="st">"E:/Kvelyra"</span></pre>`})[k]))}</div>`
+}
+function agent(){
+const file=p=>btn('file:'+p,fileIcon(p)+cut(name(p))+gap+`<span class="green">+${p===home?18:8}</span> <span class="red">−${p===home?5:3}</span>`,'file')
+return `<aside class="agent">${grip('right')}${head(`<div class="row" style="gap:8px">${i('spark',18,'accent')}ИИ-агент</div>`,ic('newchat','plus','Новый чат',18)+ic('history','history','История чатов')+ic('aimenu','more','Команда и журнал')+ic('agent','close','Скрыть агента'))}
+<div class="thread scroll grow">
+${S.session===0?`<div class="question">Приведи верхнюю панель к единому стилю и проверь отступы.</div>
+<div class="row"><b class="row">${i('K',21)} Kvelyra</b> <small class="dim"> ·  18 с</small></div>
+<p class="reply">Выровнял элементы по сетке 4 px. При сужении окна меню сворачивается, а поиск остаётся доступным.</p>
+${['Изучены 3 файла','Обновлены стили и компоновка','Пройдено 24 теста'].map(t=>`<div class="row step">${i('ok',15,'green')}${t}</div>`).join('')}
+${S.reverted?'<p class="reply muted">Изменения отменены.</p>':`<div class="patch"><div class="between"><b>Изменено 2 файла</b><span class="mono"><span class="green">+26</span> <span class="red">−8</span></span></div>${file(home)}${file(style)}<div class="actions">${btn('revert','Отменить')}${btn('diff','Смотреть изменения','secondary')}</div></div>`}`:
+S.session===1?`<div class="column" style="padding:35px 0">${i('K',38)}<h2>Новый чат</h2><p class="muted">Выберите задачу для текущего файла</p>${item('explain','code','Объяснить код')}${item('analysis','graph','Изучить архитектуру')}${item('tests','test','Проверить тесты')}</div>`:`<div class="question">${esc(S.prompt)}</div><b class="row">${i('K',21)}Kvelyra</b><p class="reply">В прототипе можно изучить связи модулей и посмотреть пример правок.</p>${item('analysis','graph','Граф проекта')}${item('diff','code','Пример изменений')}`}
+</div><div class="compose"><div class="composer">${S.noContext?'':btn('detach',fileIcon(S.context||S.active)+cut(name(S.context||S.active))+i('close',12),'pill','Убрать из контекста')}
+<textarea id="draft" placeholder="Спросите об этом проекте…" rows="2">${esc(S.draft)}</textarea>
+<div class="row">${ic('attach','plus','Добавить контекст',18)}${btn('model',esc(S.provider)+i('down',12),'','Выбрать модель')}${gap}${ic('send','send','Отправить в демочат',16,'primary')}</div></div></div></aside>`
+}
+
+function render(){
+let old=$('.files')?.parentElement.scrollTop||0,chatY=$('.thread')?.scrollTop||0,src=$('.source'),pos=src?.scrollTop||0, prev=$('#root').dataset.file
+document.body.dataset.theme=S.theme
+document.body.style.setProperty('--row',S.compact?'24px':'28px')
+document.body.style.setProperty('--size',S.size+'px')
+document.body.style.setProperty('--bottom',S.big?'50%':S.height||'')
+$('#root').innerHTML=chromeBar()+`<div class="shell">${rail()}${S.pane?`<aside class="side">${grip('left')}${S.pane==='files'?explorer():sidebar()}</aside>`:''}<div class="fill">${workspace()}${S.panel?bottom():''}</div>${S.agent?agent():''}</div>`+status()
+if($('.thread'))$('.thread').scrollTop=chatY
+if($('.files'))$('.files').parentElement.scrollTop=old
+if(prev===S.active&&$('.source'))$('.source').scrollTop=pos
+$('#root').dataset.file=S.active
+$('.tab.on')?.scrollIntoView({block:'nearest',inline:'nearest'})
+minimap()
+}
+
+const cmdBtn=(k,c='item')=>btn(k,i(commands[k][1])+cut(commands[k][0])+(c==='item'?gap+(commands[k][2]?`<small>${commands[k][2]}</small>`:''):''),c)
+const label=t=>`<div class="subhead">${t}</div>`
+const box=t=>`<div class="box">${t}</div>`
+const list=keys=>keys.map(k=>cmdBtn(k)).join('')
+const grid=t=>`<div class="grid">${t}</div>`
+const tile=keys=>grid(keys.map(k=>cmdBtn(k,'tile')).join(''))
+const table=(titles,rows)=>`<div class="scroll"><table class="table"><thead><tr>${titles.map(t=>`<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(t=>`<td>${esc(t)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+function matches(q){
+return filenames().filter(p=>p.toLowerCase().includes(q.toLowerCase())||source(p).toLowerCase().includes(q.toLowerCase())).map(p=>fileRow(p)).join('')||pad('Совпадений нет')
+}
+function checklist(){return tasks.map(([t,v],j)=>`<label class="task ${v?'done':''}"><input type="checkbox" data-task="${j}" ${v?'checked':''}>${esc(t)}</label>`).join('')}
+const dbs={projects:[['id','name','language','files'],[[1,'Kvelyra','Python',184],[2,'UI Toolkit','QSS',42],[3,'Notes','Markdown',18]]],tasks:[['id','title','status'],tasks.map(([t,v],j)=>[j+1,t,v?'done':'open'])],sessions:[['id','agent','changes'],[[12,'Kvelyra',2],[13,'Review',0]]]}
+const asideList=(k,keys)=>label(k)+pad(list(keys))
+function sidebar(){
+let k=S.pane,content=''
+switch(k){
+case 'find':content=pad(`<div class="column">${input('search',S.search,'Найти в проекте')}${btn('replace',i('pen')+'Заменить…','secondary')}</div>`)+label('Совпадения')+`<div id="matches">${matches(S.search)}</div>`;break
+case 'git':content=pad(item('branch','git',S.branch,'⌄')+`<textarea id="message" placeholder="Сообщение коммита" rows="3">${esc(S.message||'')}</textarea>`+btn('commit',i('check')+'Создать коммит','primary item'))+['Изменения','В индексе'].map((t,j)=>label(t)+Object.keys(mods).filter(p=>+staged.has(p)===j).map(p=>`<div class="row" style="gap:0"><div class="grow">${btn('review:'+p,fileIcon(p)+cut(name(p))+gap+`<small class="gold">${mods[p]}</small>`,'file')}</div>${ic('stage:'+p,j?'min':'plus',j?'Убрать из индекса':'В индекс')}</div>`).join('')).join('')+asideList('История',['capsule','diff']);break
+case 'launch':content=pad(`<div class="column">${btn('profiles',esc(S.profile)+gap+i('down'),'secondary')}${btn('run',i('play')+'Запустить','primary')}${list(['debug','arguments','tests'])}</div>`)+label('Точки останова')+pad([...bp].map(t=>item('goto:'+t,'bug',t.split('/').pop())).join('')||'<p class="muted">Нажмите на номер строки в редакторе.</p>');break
+case 'todo':content=pad(cmdBtn('newtask')+checklist()+'<hr>'+cmdBtn('tasks'));break
+case 'scenario':content=pad(cmdBtn('newscene')+'<hr>'+item('file:scenario','book',S.scene||'Запуск приложения')+item('goto:main.py:5','code','Точка входа','5')+item('goto:'+home+':12','code','Главное окно','12'));break
+case 'analysis':content=pad(cmdBtn('analysis')+cmdBtn('system'))+label('Модули')+Object.keys(tree).map(f=>item('reveal:'+f,'folder',f,tree[f].length)).join('');break
+case 'db':content=pad(cmdBtn('connect'))+label('workspace.sqlite')+pad(Object.keys(dbs).map(t=>item('table:'+t,'grid',t,dbs[t][1].length,t===S.table?'selected':'')).join(''));break
+case 'ext':content=label('Установлены')+pad([...installed].map(t=>item('file:ext','ext',t)).join('')||'Нет расширений')
+}
+return head(commands[k][0],ic('hide','close','Скрыть панель'))+body(content)
+}
+function graph(){
+let nodes=[['main.py',12,50,'blue'],['app',36,50,'accent'],['widgets',63,18,'purple'],['core',63,50,'gold'],['design',63,82,'blue'],['utils',88,50,'green']]
+if(S.analysisType==='Вызовы функций')nodes=['main','__init__','setup_ui','connect','style','restore'].map((n,j)=>[n,...nodes[j].slice(1)])
+return `<div class="scroll box" style="padding:0"><div class="graph"><svg viewBox="0 0 1000 488" preserveAspectRatio="none"><path fill="none" stroke="var(--dim)" stroke-width="2" d="M120 244H880M360 244C500 244 490 88 630 88S740 244 880 244M360 244C500 244 490 400 630 400S740 244 880 244"/></svg>${nodes.map(([n,x,y,c],j)=>btn(S.analysisType==='Вызовы функций'?'goto:'+home+':'+[12,15,23,38,24,42][j]:n==='main.py'?'file:main.py':'reveal:'+n,i(n==='main.py'?'py':'cube')+n,'node '+c).replace('<button',`<button style="left:${x}%;top:${y}%"`)).join('')}</div></div>`
+}
+function documentPage(p){
+if(p===readme)return `<article class="page" style="user-select:text"><h1>Kvelyra</h1><p>Среда разработки на Python и PyQt6 для Windows и Linux.</p><hr><h2>Быстрый старт</h2>${box('<pre>python -m venv .venv\npython -m pip install -r requirements.txt\npython main.py</pre>')}<h2>Основные команды</h2>${list(['open','palette','run','shortcuts'])}</article>`
+let idx=tree.docs.indexOf(name(p))
+return `<div class="page">${docNav(idx)}${idx===2?table(...dbs.tasks):`<article class="paper"><b>KVELYRA　 /　 ${idx?'ОТЧЁТ':'АРХИТЕКТУРА'}　 01</b><hr><h1>${idx?'Состояние проекта':'Устройство среды разработки'}</h1><p>Рабочее окно объединяет редактор, панели проекта и инструменты проверки кода.</p><h2>01　Компоненты</h2><p>Основной модуль управляет навигацией и сессиями. Панели инструментов используют общий механизм команд.</p><h2>02　${idx?'Тестирование':'Тема и масштаб'}</h2><p>${idx?'Проверены 24 сценария в двух наборах тестов.':'Цвета задаются на уровне приложения. Размеры виджетов пересчитываются при смене экрана.'}</p></article>`}</div>`
+}
+const docNav=j=>`<div class="row" style="flex-wrap:wrap">${tree.docs.slice(0,3).map((n,k)=>btn('file:docs/'+n,fileIcon(n)+cut(n),j===k?'active':'secondary')).join('')}</div>`
+const themes={dark:'Полночь',graphite:'Графит',light:'Светлая'}
+function themePicker(){
+return grid(Object.entries(themes).map(([k,t],j)=>btn('skin:'+k,`<span class="dot" style="color:${['#83d9c1','#a9c7ff','#fff'][j]}"></span>${t}${gap}${S.theme===k?i('check'):''}`,'tile '+(S.theme===k?'active':''))).join(''))
+}
+const setting=(t,d,ctl)=>`<div class="between" style="padding:11px 0"><div><b>${t}</b><p class="small">${d}</p></div>${ctl}</div>`
+const toggle=k=>`<input type="checkbox" data-key="${k}" ${S[k]?'checked':''}>`
+function prefs(){
+return `<h3>Оформление</h3>${themePicker()}${box(setting('Плотная компоновка','Уменьшить высоту строк проводника',toggle('compact'))+setting('Размер шрифта кода','Consolas · межстрочный интервал 1,59',select('size',[13,14,15,16,17,18,20],S.size))+setting('Мини-карта','Показывать справа от кода',toggle('map')))}<h3>Рабочая среда</h3>${tile(['profiles','shortcuts','team','system'])}`
+}
+
+function page(k){
+let inner='',title=tabs[k],action=''
+switch(k){
+case 'welcome':title='Kvelyra';inner=`${i('K',68)}<h2>Начать работу</h2>${tile(['project','projects','open','atlas'])}<h3>Недавние проекты</h3>${box(item('resume','folder','Kvelyra','E:\\Kvelyra'))}`;break
+case 'settings':inner=prefs();break
+case 'db':action=cmdBtn('connect','secondary');inner=`<div class="row">${i('db',17,'accent')}workspace.sqlite ${gap}<span class="pill">SQLite</span></div><div class="row">${Object.keys(dbs).map(t=>btn('table:'+t,i('grid',14)+t,S.table===t?'active':'')).join('')}</div><textarea class="mono" id="sql" rows="4">${esc(S.sql)}</textarea><div class="row">${btn('query',i('play')+'Выполнить','primary')}<small>Демоданные · SELECT * FROM …</small></div><h3>Результат · ${dbs[S.table][1].length} строки</h3>${table(...dbs[S.table])}`;break
+case 'analysis':action=cmdBtn('analyzeProfile','secondary');inner=grid([['Файлы','184'],['Модули','12'],['Связи','326']].map(([t,v])=>box(`<small>${t}</small><div class="stat">${v}</div>`)).join(''))+`<h3>Граф зависимостей · ${S.analysisType||"Модули"}</h3>${graph()}<h3>Точки входа</h3>${box(fileRow('main.py')+fileRow(home))}`;break
+case 'diff':inner=(S.review?[S.review]:[home,style]).map(p=>box(`<div class="row">${fileIcon(p)}${cut(p)}${gap}${btn('file:'+p,'Открыть','secondary')}</div><hr><pre class="diff">${p===home?`  def _setup_interface(self):
+<span class="minus">−     layout.setSpacing(0)</span><span class="plus">+     layout.setSpacing(4)
++     layout.setContentsMargins(12, 0, 8, 0)</span>      self.top_bar = WorkbenchTopBar(self)`:
+p===style?`  QToolButton {
+<span class="minus">−     padding: 2px;</span><span class="plus">+     padding: 4px;
++     border-radius: 5px;</span>  }`:`<span class="plus">+ def test_title_bar(qtbot):
++     assert not title.geometry().intersects(search.geometry())</span>`}</pre>`)).join('')+`<div class="row">${btn('git','Открыть Git','secondary')}${btn('tests','Посмотреть тесты','primary')}</div>`;break
+case 'media':action=cmdBtn('hex','secondary');inner=box(`<div class="between"><span>icon_app.svg</span><small>SVG · вектор</small></div><div style="display:grid;place-items:center;height:300px;background:radial-gradient(var(--edge) .9px,transparent 1px) center/14px 14px">${i('K',S.scale||156)}</div><div class="row">${ic('out','min','Уменьшить')}${Math.round((S.scale||156)/156*100)}%${ic('in','plus','Увеличить')}</div>`);break
+case 'hex':action=cmdBtn('media','secondary');inner=box('<pre class="scroll" style="line-height:2"><span class="dim">OFFSET     00 01 02 03 04 05 06 07   ASCII</span>\n00000000   <span class="accent">89 50 4E 47 0D 0A 1A 0A</span>   .PNG....\n00000008   00 00 00 0D 49 48 44 52   ....IHDR\n00000010   00 00 01 00 00 00 01 00   ........\n00000018   08 06 00 00 00 5C 72 A8   .....\\r.</pre>');break
+case 'docs':inner=docNav(-1)+tile(['media','hex'])+box(fileRow(readme)+fileRow('assets/icon_app.svg'));break
+case 'scenario':action=cmdBtn('newscene','secondary');inner=`<h2>${esc(S.scene||'Запуск приложения')}</h2><p>Связи текста со строками редактора</p>${box(`<textarea id="scenario" rows="6">${esc(S.sceneText??'Создаём QApplication, затем инициализируем рабочее окно и восстанавливаем вкладки последнего сеанса.')}</textarea><hr>${item('goto:main.py:5','py','main.py','стр. 5')}${item('goto:'+home+':12','py','ModernMainWindow','стр. 12')}`)}`;break
+case 'tasks':action=cmdBtn('newtask','secondary');inner=`<small>Выполнено ${tasks.filter(t=>t[1]).length} из ${tasks.length}</small>`+box(checklist());break
+case 'team':action=cmdBtn('plan','secondary');inner=box(setting('Ассистент редактора','Контекст текущего файла',select('provider',['Astra 6.3','Локальная модель'],S.provider))+setting('Ревьюер','Проверка изменений',btn('diff','Открыть','secondary')))+tile(['agent','history','journal','plan'])+(S.plan?box(esc(S.plan)):'');break
+case 'journal':inner=box(item('diff','code','Стили верхней панели','2 файла')+item('tests','test','Проверка интерфейса','24 теста'))+btn('history','История чатов','secondary');break
+case 'ext':inner=['Python','Markdown','SQLite','Git History','QSS Preview'].map((n,j)=>box(`<div class="row">${i(['py','md','db','git','css'][j],28,'blue')}<div class="grow"><h3>${n}</h3><small>${['Анализ кода и отладка','Предпросмотр документов','Инспектор таблиц','Граф коммитов','Просмотр стилей Qt'][j]}</small></div>${btn('install:'+n,installed.has(n)?'Удалить':'Установить',installed.has(n)?'secondary':'primary')}</div>`)).join('');break
+case 'system':inner=`<h3>Палитра</h3>${themePicker()}${grid(['base','rail','panel','hi','line','text','muted','accent','blue','violet','green','red'].map(k=>`<div class="column"><div class="swatch" style="background:var(--${k})"></div><div class="between"><code>${k}</code><small>${getComputedStyle(document.body).getPropertyValue('--'+k)}</small></div></div>`).join(''))}<h3>Типографика и ритм</h3>${box('<h2>Segoe UI · 17 / 600</h2><p>Интерфейс · 13 / 400</p><pre style="font-size:15px">Consolas · 15 / 24</pre><hr>Сетка 4 px · отступы 4, 8, 12, 16, 24 · радиусы 5, 9, 13 px')}<h3>Компоненты</h3>${box(`<div class="row">${btn('atlas','Карта интерфейса','primary')}${btn('theme','Тема','secondary')}<span class="pill">Ctrl P</span>${i('ok',16,'green')}</div>`)}`
+}
+return `<div class="page"><div class="between"><h1>${title}</h1>${action}</div>${inner}</div>`
+}
+const groups=[
+['Рабочая среда','welcome projects project files open new folder palette symbols find replace settings theme shortcuts system'],
+['Разработка','launch run profiles arguments debug terminal tests problems todo tasks newtask scenario newscene'],
+['Проект и данные','git branch commit diff capsule analysis analyzeProfile db connect docs media hex ext'],
+['ИИ-агент','agent newchat history team plan journal explain'],
+['Система','about update shell logs']]
+function atlas(){
+return `<div class="column"><p>Интерактивный прототип Kvelyra. Данные условные, команды работают внутри макета. Для возврата к карте нажмите F1.</p>${groups.map(([t,keys])=>`<h3>${t}</h3>${tile(keys.split(' '))}`).join('')}</div>`
+}
+function closeModal(){
+$('#modal').innerHTML=''
+oldFocus?.isConnected&&oldFocus.focus({preventScroll:true})
+}
+function modal(title,t,ok='',a='',w=480,cl=''){
+if(!$('#modal').innerHTML)oldFocus=document.activeElement
+$('#modal').innerHTML=`<div class="overlay ${cl}"><section class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}" style="--w:${w}px">${cl?t:head(cut(title),ic('cancel','close','Закрыть',18))+`<div class="inside">${t}</div>`}${ok?`<div class="actions">${btn('cancel','Отмена','secondary')}${btn(a,ok,'primary','Подтвердить')}</div>`:''}</section></div>`
+;($('.dialog input, .dialog textarea')||$('.dialog button'))?.focus({preventScroll:true})
+}
+function palette(k){
+let symbol=k==='symbols'
+modal(commands[k]?.[0]||'Контекст',`<div class="head">${i('search',20)}${input('filter',k==='palette'?'> ':'',symbol?'Символ в текущем файле':'Имя файла или > для поиска команды')}<kbd>Esc</kbd></div><div class="scroll" style="padding:7px" id="results"></div>`,'','',635,'palette')
+filter(k);$('#filter').oninput=()=>filter(k)
+}
+function filter(k){
+let f=$('#filter').value.toLowerCase().trim(),cmd=f.startsWith('>'),q=f.replace(/^>\s*/,'')
+let rows=k==='symbols'?symbols().filter(([s])=>s.toLowerCase().includes(q)).map(([s,j])=>item('line:'+j,'braces',s,j)):cmd?[...new Set(['open','projects','run','tests','agent','settings','atlas','analysis',...Object.keys(commands)])].filter(a=>commands[a][0].toLowerCase().includes(q)).map(a=>cmdBtn(a)):
+[...new Set([home,style,readme,...filenames()])].filter(p=>p.toLowerCase().includes(q)).map(p=>btn((k==='attach'?'attachFile:':'file:')+p,fileIcon(p)+cut(name(p))+gap+`<small>${esc(p.split('/').slice(0,-1).join('/'))}</small>`,'item'))
+$('#results').innerHTML=rows.join('')||pad('Ничего не найдено')
+index=0;$('#results button')?.classList.add('active')
+}
+
+function dialog(k){
+const field=(t,v='',id='value')=>entry(t,input(id,v)), text=(t,v='')=>entry(t,`<textarea id="value" rows="4">${esc(v)}</textarea>`)
+const title=commands[k]?.[0]||''
+const data={
+analyzeProfile:[entry('Профиль',select('analysisType',['Модули','Вызовы функций','Импорты'],S.analysisType))+field('Папки проекта','app, core, widgets, design')+field('Исключения','.venv, build, tests','except'),'Применить'],
+shell:[entry('Открывать папки в Kvelyra',select('shell',['Через контекстное меню','Отключено'],S.shell))+'<p>Выбор сохраняется только в макете. Системные настройки не изменятся.</p>','Применить'],
+new:[field('Имя файла','module.py')+entry('Шаблон',select('template',['Python','Пустой файл','Markdown'],S.template)),'Создать'],
+folder:[field('Имя папки','components'),'Создать'],
+project:[field('Название','Новый проект')+field('Расположение','E:\\Projects','location')+entry('Тип проекта',select('type',['Python · PyQt6','Python','Пустой проект'])),'Создать'],
+projects:[tile(['project','open'])+'<h3>Недавние</h3>'+item('resume','folder','Kvelyra','E:\\Kvelyra')],
+profiles:[entry('Активный профиль',select('profile',['Kvelyra','pytest','Текущий файл'],S.profile))+field('Точка входа',S.path||'main.py','path')+field('Аргументы',S.args||'','args')+entry('Интерпретатор',select('python',['Python 3.15.2 · .venv','Системный Python'],S.python)),'Применить'],
+arguments:[field('Аргументы командной строки',S.args||'--debug'),'Сохранить'],
+theme:[themePicker()+'<p>Тема меняется сразу во всех панелях и окнах.</p>','',690],
+shortcuts:[Object.keys(commands).filter(k=>commands[k][2]).map(k=>cmdBtn(k)).join('')],
+atlas:[atlas(),'',900],
+branch:[['main','feature/workbench','fix/tab-layout'].map(n=>item('checkout:'+n,'git',n,n===S.branch?'✓':'')).join('')+field('Новая ветка'),'Создать ветку'],
+commit:[text('Сообщение коммита',S.message||'Обновить оформление панелей')+`<p>Ветка ${esc(S.branch)} · Файлов ${staged.size||Object.keys(mods).length}</p>`,'Создать коммит'],
+capsule:[field('Название','Оформление рабочего окна')+Object.keys(mods).map(p=>fileRow(p)).join('')+'<p>Снимок текущих изменений в демонстрационной сессии.</p>','Сохранить'],
+connect:[entry('Тип подключения',select('driver',['SQLite','PostgreSQL','MySQL'],S.driver))+field('Имя','Локальная база')+field('Источник','workspace.sqlite','path')+'<p>Будут показаны учебные данные. Подключение к серверу не создаётся.</p>','Открыть'],
+newtask:[field('Что нужно сделать?'),'Добавить'],newscene:[field('Название'),'Создать'],
+replace:[field('Найти',S.search)+field('Заменить на','QSplitter','replacement')+`<small>${esc(name(S.active))} · предварительный просмотр</small>`,'Посмотреть'],
+history:[item('oldchat','spark','Оформление верхней панели','Сегодня')+item('past','history','Анализ проекта','Вчера')+cmdBtn('newchat')],
+plan:[text('Задание','Проверить состояние проекта')+entry('Время','<input type="time" id="time" value="09:00">'),'Запланировать'],
+explain:[`<h3>${esc(name(S.active))}</h3><p>${S.active===home?'ModernMainWindow создаёт рабочую область. QSplitter позволяет менять ширину проводника и редактора. После создания интерфейса подключаются сигналы и восстанавливается предыдущая сессия.':'В деморежиме доступен разбор главного окна и граф его зависимостей.'}</p>`+item('goto:'+home+':23','code','Открыть _setup_interface','23')+cmdBtn('analysis')],
+about:[`<div class="row">${i('K',42)}<div><h1>Kvelyra</h1><p>1.3.36 · Python 3.15 · PyQt6</p></div></div><p>Интерактивная концепция интерфейса. Все действия и данные локальны и сбрасываются при перезагрузке страницы.</p>`+tile(['atlas','system'])],
+update:[`<h3>Установленная версия 1.3.36</h3><p>Предпросмотр окна обновления. Проверка сети отключена.</p>`+cmdBtn('about')],
+logs:[`<pre class="scroll">[UI] Kvelyra 1.3.36\n[Theme] ${themes[S.theme]}\n[Viewport] ${innerWidth} × ${innerHeight}\n[Editor] ${esc(S.active)}</pre>`+cmdBtn('update')],
+historyGit:[item('diff','git','Унифицировать отступы','54ae302')+item('capsule','layers','Сохранить изменения')],
+revert:['<p>Отменить демонстрационные изменения в двух файлах?</p>','Отменить изменения'],
+close:['<p>Вернуться к начальному экрану Kvelyra?</p>','Закрыть проект'],
+min:[`<div class="row">${i('K',38)}<h2>Kvelyra</h2>${gap}${btn('cancel','Восстановить','primary')}</div>`]}
+let d=data[k]
+if(d)modal(title||({historyGit:'История файла',revert:'Отмена правок',close:'Закрытие проекта',min:'Свёрнуто'})[k],`<div class="column">${d[0]}</div>`,d[1],'apply:'+k,d[2])
+}
+const val=id=>$('#'+(id||'value'))?.value.trim()||''
+function apply(k){
+let v=val()
+if(['new','folder','newscene','project','newtask','branch','plan','commit','replace','connect','capsule'].includes(k)&&!v)return toast('Заполните поле')
+if(['new','folder'].includes(k)&&(v in tabs||!/^[\wА-ЯЁа-яё .-]+$/u.test(v)||v in tree||roots.includes(v)||/^\.+$/.test(v)))return toast('Укажите другое имя')
+switch(k){
+case 'analyzeProfile':openFile('analysis');break
+case 'new':roots.unshift(v);code[v]=forms.template==='Пустой файл'?'':forms.template==='Markdown'?'# '+v:'def main():\n    pass';S.pane='files';openFile(v);break
+case 'folder':tree[v]=[];S.pane='files';S.fold=false;break
+case 'project':S.project=v;S.pane='files';openFile(home);toast('Демопроект · '+v);break
+case 'profiles':S.args=val('args');S.path=val('path');break
+case 'arguments':S.args=v;break
+case 'branch':S.branch=v;break
+case 'newtask':tasks.push([v,false]);S.pane='todo';break
+case 'newscene':S.scene=v;S.sceneText='';openFile('scenario');break
+case 'commit':if(!Object.keys(mods).length)return toast('Нет изменений');for(let p of staged.size?staged:Object.keys(mods))delete mods[p];staged.clear();S.message='';toast('Коммит создан в макете');break
+case 'plan':S.plan=val('time')+' · '+v;openFile('team');break
+case 'replace':{let l=source(S.active).split('\n').find(x=>x.includes(v))
+return modal('Предпросмотр замены',l?`<pre class="diff"><span class="minus">− ${esc(l)}</span><span class="plus">+ ${esc(l.replaceAll(v,val('replacement')))}</span></pre>`:'Нет совпадений в текущем файле')}
+case 'connect':S.pane='db';openFile('db');break
+case 'revert':S.reverted=true;delete mods[home];delete mods[style];staged.delete(home);staged.delete(style);break
+case 'close':startScreen();break
+case 'capsule':S.capsule=v;toast('Снимок сохранён в макете');break
+}
+Object.assign(S,forms);forms={};closeModal();render()
+}
+function popup(a,anchor){
+let [k,v]=a.split(':')
+let t=k==='menu'?v?list(menus[v]):Object.keys(menus).map(m=>item('menu:'+m,'',m,'›')).join(''):
+({more:list(['new','folder','open','find','projects']),tabmore:list(['open','split','symbols','docs'])+item('only','close','Закрыть другие вкладки'),aimenu:list(['team','journal','plan','explain']),terminals:item('newterm','term','PowerShell')+item('newterm','term','Python'),model:['Astra 6.3','Локальная модель'].map(m=>item('provider:'+m,'spark',m,S.provider===m?'✓':'')).join('')})[k]
+$('#pop').innerHTML=`<div class="popover">${t}</div>`
+let el=$('.popover'),b=anchor.getBoundingClientRect()
+el.style.left=Math.max(4,Math.min(b.x,innerWidth-el.offsetWidth-5))+'px'
+el.style.top=(b.bottom+el.offsetHeight+8>innerHeight?Math.max(4,b.top-el.offsetHeight-3):b.bottom+4)+'px'
+}
+function toast(t){
+$('#toast').innerHTML=`<div class="toast row">${i('ok',16,'accent')}${esc(t)}</div>`
+clearTimeout(notice);notice=setTimeout(()=>$('#toast').innerHTML='',2300)
+}
+function openFile(p){
+if(!S.tabs.includes(p))S.tabs.push(p)
+if(S.active!==p)S.current=p===home?15:1
+S.active=p
+if(tabs[p]||p.startsWith('docs/')){S.split=false;S.panel=''}
+if(innerWidth<=775)S.pane=''
+if(innerWidth<=980)S.agent=false
+}
+function startScreen(){S.tabs=[];S.pane='';S.agent=false;openFile('welcome')}
+function toggleSet(set,key){if(set.has(key))set.delete(key);else set.add(key)}
+
+function act(a,anchor){
+if(a!=='apply'&&!a.startsWith('apply:'))forms={}
+let [k,v,j]=a.split(':')
+if(['menu','more','tabmore','aimenu','model','terminals'].includes(k))return popup(a,anchor)
+if(k==='apply')return apply(v)
+const direct=!!anchor?.closest('.dialog,.popover')
+if(k==='cancel'){forms={};return closeModal()}
+closeModal()
+if(['open','palette','symbols','attach'].includes(k))return palette(k)
+if(sideKeys.includes(k)){
+if(['db','analysis','ext','scenario'].includes(k)){
+S.pane=S.active===k&&S.pane===k?'':k;openFile(k)
+if(innerWidth<1350)S.agent=false
+}else S.pane=S.pane===k&&anchor?.closest('.rail,.menus')?'':k
+if(innerWidth<=980)S.agent=false
+}else if(Object.hasOwn(tabs,k)){
+if(k==='diff')S.review=''
+if(k==='welcome')startScreen()
+else openFile(k)
+}else switch(k){
+case 'in':case 'out':S.scale=Math.max(39,Math.min(273,(S.scale||156)+(k==='in'?39:-39)));break
+case 'file':openFile(v);break
+case 'resume':Object.assign(S,{pane:innerWidth>775?'files':'',panel:'terminal',agent:innerWidth>1050,tabs:[home,style,readme],active:home,current:15,split:false,project:''});break
+case 'del':{let x=S.tabs.indexOf(v);S.tabs.splice(x,1);if(!S.tabs.length)startScreen();else if(v===S.active)openFile(S.tabs[Math.max(0,x-1)]);break}
+case 'only':S.tabs=[S.active];break
+case 'hide':S.pane='';break
+case 'dir':toggleSet(S.opened,v);break
+case 'reveal':S.pane='files';S.fold=false;S.opened.add(v.split('/')[0]);break
+case 'collapse':S.opened.clear();break
+case 'fold':case 'outline':S[k]=!S[k];break
+case 'focus':if(!S.focus){S.before=[S.pane,S.panel,S.agent];S.pane=S.panel='';S.agent=false}else [S.pane,S.panel,S.agent]=S.before;S.focus=!S.focus;break
+case 'split':S.split=!S.split;if(S.split){S.agent=false;if(innerWidth<1040)S.pane=''}break
+case 'panel':S.panel=v;break
+case 'bottom':case 'terminal':S.panel=!direct&&S.panel&&(k==='bottom'||S.panel==='terminal')?'':'terminal';break
+case 'expand':S.big=!S.big;break
+case 'newterm':S.emptyTerm=true;S.panel='terminal';break
+case 'tests':case 'problems':S.panel=k;break
+case 'rerun':return toast('Демо · 24 из 24 пройдено')
+case 'run':S.panel=S.profile==='pytest'?'tests':'output';break
+case 'debug':openFile(home);S.current=Number([...bp].find(x=>x.startsWith(home+':'))?.split(':')[1]||15);S.panel='debug';break
+case 'step':S.current=Math.min(S.current+1,source(home).split('\n').length);break
+case 'continue':S.panel='output';break
+case 'bp':toggleSet(bp,v+':'+j);break
+case 'line':S.current=+v;break
+case 'goto':openFile(v);S.current=+j;break
+case 'save':return toast('Прототип · изменения остаются в этой сессии')
+case 'stage':toggleSet(staged,v);break
+case 'review':S.review=v;openFile('diff');break
+case 'checkout':S.branch=v;break
+case 'install':toggleSet(installed,v);break
+case 'skin':S.theme=v;break
+case 'table':S.table=v;S.sql='SELECT * FROM '+v+';';openFile('db');break
+case 'query':{let t=S.sql.match(/^\s*select\s+\*\s+from\s+(projects|tasks|sessions)\s*;?\s*$/i);if(!t)return toast('Пример запроса · SELECT * FROM tasks;');S.table=t[1].toLowerCase();toast('Запрос выполнен на демоданных');break}
+case 'agent':S.agent=direct||!S.agent;if(S.agent&&innerWidth<=775)S.pane='';break
+case 'newchat':case 'oldchat':case 'past':S.session=k==='newchat'?1:k==='oldchat'?0:2;S.prompt='Покажи структуру проекта';S.agent=true;S.draft='';break
+case 'detach':S.noContext=true;break
+case 'attachFile':S.context=v;S.noContext=false;break
+case 'provider':S.provider=v;break
+case 'send':if(!S.draft.trim())return $('#draft').focus();S.prompt=S.draft;S.session=2;S.draft='';break
+default:forms={};return dialog(k)
+}
+render()
+if(['line','goto','debug','step'].includes(k))$('.line.current')?.scrollIntoView({block:'center'})
+if(k==='find')$('#search')?.select()
+if(k==='newchat')$('#draft').focus()
+if(k==='reveal')all('.tree').find(x=>x.dataset.a==='dir:'+v.split('/')[0])?.scrollIntoView({block:'nearest'})
+}
+document.addEventListener('click',e=>{
+let target=e.target.closest('[data-a]'),outside=e.target.classList.contains('overlay')
+if(!target?.closest('.popover')&&!e.target.closest('.popover'))$('#pop').innerHTML=''
+if(outside)return act('cancel')
+if(target){
+let a=target.dataset.a
+let r=target.getBoundingClientRect()
+$('#pop').innerHTML=''
+act(a,target.isConnected?target:{getBoundingClientRect:()=>r,closest:()=>null})
+}else if(e.target.closest('.line')){
+let line=e.target.closest('.line');$('.current')?.classList.remove('current');line.classList.add('current');S.current=+line.dataset.line;$('.status').outerHTML=status()
+}
+})
+document.addEventListener('input',e=>{
+let {id,value}=e.target
+if(id==='search'){S.search=value;$('#matches').innerHTML=matches(value)}
+if(['message','draft','sql'].includes(id))S[id]=value
+if(id==='scenario')S.sceneText=value
+})
+document.addEventListener('change',e=>{
+let t=e.target,k=t.dataset.key
+if(t.dataset.task!==undefined){tasks[+t.dataset.task][1]=t.checked;render()}
+if(k){let dest=t.closest('.dialog')?forms:S;dest[k]=t.type==='checkbox'?t.checked:k==='size'?+t.value:t.value;if(dest===S)render()}
+})
+document.addEventListener('keydown',e=>{
+let key=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey
+if(key==='escape'){if($('.popover'))$('#pop').innerHTML='';else if($('.dialog'))act('cancel');else if(S.focus)act('focus');else if(S.agent&&innerWidth<=980)act('agent');else if(S.pane&&innerWidth<=775)act('hide');return}
+if(key==='f1'){e.preventDefault();return act('atlas')}
+if($('.dialog')){
+if(key==='tab'){let els=all('.dialog button,.dialog input,.dialog textarea,.dialog select');if(e.target===els[e.shiftKey?0:els.length-1]){e.preventDefault();els[e.shiftKey?els.length-1:0].focus()}}
+if(e.target.id==='filter'&&['arrowdown','arrowup','enter'].includes(key)){
+e.preventDefault();let buttons=all('#results button');if(!buttons.length)return
+if(key==='enter')return buttons[index].click()
+buttons[index].classList.remove('active');index=(index+(key==='arrowdown'?1:-1)+buttons.length)%buttons.length;buttons[index].classList.add('active');buttons[index].scrollIntoView({block:'nearest'})
+}else if(key==='enter'&&e.target.tagName==='INPUT')$('.dialog .actions .primary')?.click()
+return
+}
+if(e.target.id==='draft'&&key==='enter'&&!e.shiftKey){e.preventDefault();return act('send')}
+if(key==='enter'&&e.target.classList.contains('tab'))return e.target.click()
+let a=ctrl?(e.shiftKey?{p:'palette',e:'files',i:'agent',t:'todo',f:'find'}:{p:'open',j:'bottom',t:'symbols','\\':'split','`':'terminal',',':'settings',s:'save',n:'new'})[key]:key==='f5'?e.shiftKey?'debug':'run':key==='f11'?'focus':null
+if(a){e.preventDefault();act(a)}
+})
+let drag
+document.addEventListener('pointerdown',e=>{
+const grip=e.target.closest('[data-grip]')
+if(!grip)return
+drag=grip;grip.classList.add('drag');grip.setPointerCapture(e.pointerId)
+})
+document.addEventListener('pointermove',e=>{
+if(!drag)return
+const d=drag.dataset.grip
+let width=d==='left'?e.clientX-52:innerWidth-e.clientX,other=$(d==='left'?'.agent':'.side')?.offsetWidth||0
+if(d==='bottom'){S.big=false;S.height=Math.max(114,innerHeight-e.clientY-25)+'px';document.body.style.setProperty('--bottom',S.height)}
+else if(innerWidth>980)document.body.style.setProperty('--'+d,Math.max(d==='left'?214:298,Math.min(width,innerWidth-other-410))+'px')
+})
+document.addEventListener('lostpointercapture',()=>{drag?.classList.remove('drag');drag=null;minimap()})
+let width=innerWidth
+window.onresize=()=>{
+if(innerWidth<width){
+if(innerWidth<=1050)S.agent=false
+if(innerWidth<=775)S.pane=''
+document.body.style.removeProperty('--left');document.body.style.removeProperty('--right')
+}
+width=innerWidth;$('#pop').innerHTML='';render()
+}
+
+
+render();
+</script></body></html>

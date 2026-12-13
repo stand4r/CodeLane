@@ -1,58 +1,62 @@
-"""Vector Kvelyra lockup: sharp two-stroke mark and an italic word beside it.
-
-The coloured app icon is a bitmap, and it turns soft as soon as it is scaled.
-The strokes are filled polygons and the name is an outline, so the edges stay
-cut at whatever size and screen density the window is painted.
-"""
+"""Resolution-independent Kvelyra monogram, shared by Qt and the icon exporter."""
 from __future__ import annotations
-from ui.designer import designer_form
 
 import math
 
 from PyQt6 import QtCore, QtGui, QtWidgets
+from ui.designer import designer_form
 
-# Proportions measured from src/icon_mark_256.png: bar thickness, gap and
-# the forward lean, all relative to the stroke height.
-_THICK = 33 / 124
-_GAP = 15 / 124
-_SLANT = 36 / 124
 
-_LEFT = QtGui.QColor("#258DFF")
-_RIGHT = QtGui.QColor("#36B8F9")
-_INK = QtGui.QColor("#F4F7FB")
+def _monogram() -> QtGui.QPainterPath:
+    # Italic k. Its ascender, stem and curved foot share one continuous outline.
+    path = QtGui.QPainterPath()
+    path.moveTo(3.0, 1.0)
+    path.lineTo(9.0, 0)
+    path.lineTo(5.6, 16.8)
+    path.cubicTo(8.9, 13.0, 12.5, 9.0, 16.3, 8.6)
+    path.cubicTo(18.5, 8.4, 18.8, 11.8, 16.3, 12.1)
+    path.cubicTo(14.7, 12.2, 14.6, 10.8, 13.3, 11.7)
+    path.lineTo(9.2, 15.2)
+    path.lineTo(13.3, 23.5)
+    path.cubicTo(14.4, 25.7, 15.3, 25.5, 17.3, 23.2)
+    path.lineTo(18.0, 23.9)
+    path.cubicTo(15.6, 28.0, 12.1, 29.1, 10.3, 25.5)
+    path.lineTo(6.9, 17.5)
+    path.lineTo(5.1, 19.3)
+    path.lineTo(3.5, 27.0)
+    path.lineTo(0, 27.0)
+    path.lineTo(4.8, 4.0)
+    path.cubicTo(5.2, 2.0, 4.7, 2.0, 2.8, 2.0)
+    path.closeSubpath()
+    return path
+
+
+_MARK = _monogram()
+_BOUNDS = _MARK.boundingRect()
+MARK_INK = QtGui.QColor("#A7BFD5")
+_LIGHT_INK = QtGui.QColor("#3E5D79")
 
 
 def mark_width(height: float) -> float:
-    return height * (_SLANT + _THICK * 2 + _GAP)
+    return height * _BOUNDS.width() / _BOUNDS.height()
 
 
-def paint_mark(painter: QtGui.QPainter, x: float, y: float, height: float) -> float:
-    """Paint the two pen strokes. Returns the width they occupy."""
-    thick = height * _THICK
-    gap = height * _GAP
-    slant = height * _SLANT
-    for index, color in enumerate((_LEFT, _RIGHT)):
-        origin = x + index * (thick + gap)
-        path = QtGui.QPainterPath()
-        path.moveTo(origin + slant, y)
-        path.lineTo(origin + slant + thick, y)
-        path.lineTo(origin + thick, y + height)
-        path.lineTo(origin, y + height)
-        path.closeSubpath()
-        gradient = QtGui.QLinearGradient(origin, y, origin + thick * 0.4, y + height)
-        gradient.setColorAt(0.0, color.lighter(114))
-        gradient.setColorAt(1.0, color)
-        painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        painter.drawPath(path)
-    return mark_width(height)
+def paint_mark(painter: QtGui.QPainter, rect: QtCore.QRectF, *, light=False) -> None:
+    scale = min(rect.width() / _BOUNDS.width(), rect.height() / _BOUNDS.height())
+    painter.save()
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.translate(rect.center())
+    painter.scale(scale, scale)
+    painter.translate(-_BOUNDS.center())
+    painter.fillPath(_MARK, _LIGHT_INK if light else MARK_INK)
+    painter.restore()
 
 
 _WORD = "Kvelyra"
 
 
 def wordmark_font(pixel_size: int) -> QtGui.QFont:
-    """Italic serif set beside the strokes. Georgia is the face in the chosen mark."""
+    """Italic serif for the full wordmark."""
     families = set(QtGui.QFontDatabase.families())
     chosen = "serif"
     for family in (
@@ -78,25 +82,24 @@ def wordmark_font(pixel_size: int) -> QtGui.QFont:
 
 @designer_form
 class KvelyraMark(QtWidgets.QWidget):
-    """The two strokes alone, for the title bar and other small slots."""
+    """Transparent title-bar monogram."""
 
     def __init__(self, parent=None, height: int = 16):
         super().__init__(parent)
-        self._height = height
         self.setFixedSize(max(1, math.ceil(mark_width(height))), height)
         self.setAutoFillBackground(False)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, event):
         painter = QtGui.QPainter(self)
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        paint_mark(painter, 0, 0, self._height)
+        paint_mark(painter, QtCore.QRectF(self.rect()),
+                   light=self.palette().window().color().lightness() >= 128)
         painter.end()
 
 
 @designer_form
 class KvelyraLockup(QtWidgets.QWidget):
-    """Welcome-page lockup: the two strokes, then the name in italic."""
+    """Welcome-page monogram and wordmark."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -107,14 +110,13 @@ class KvelyraLockup(QtWidgets.QWidget):
         self.setFixedSize(self._layout["size"])
 
     def _measure(self) -> dict:
-        mark_h = 58.0
-        gap = 16.0
+        mark_h = 38.0
+        gap = 12.0
         margin = 6.0
         width = mark_width(mark_h)
         ink = QtGui.QPainterPath()
         ink.addText(0, 0, self._font, _WORD)
         bounds = ink.boundingRect()
-        # The italic sits on the vertical middle of the strokes.
         baseline = mark_h / 2 - bounds.center().y()
         text_x = width + gap - bounds.x()
         top = min(0.0, baseline + bounds.top())
@@ -137,10 +139,12 @@ class KvelyraLockup(QtWidgets.QWidget):
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QtGui.QPainter.RenderHint.TextAntialiasing, True)
-        paint_mark(painter, layout["mark"].x(), layout["mark"].y(), layout["mark_h"])
+        h = layout["mark_h"]
+        paint_mark(painter, QtCore.QRectF(layout["mark"], QtCore.QSizeF(mark_width(h), h)),
+                   light=self.palette().window().color().lightness() >= 128)
         text = QtGui.QPainterPath()
         text.addText(layout["text"], self._font, _WORD)
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(_INK)
+        painter.setBrush(self.palette().windowText())
         painter.drawPath(text)
         painter.end()

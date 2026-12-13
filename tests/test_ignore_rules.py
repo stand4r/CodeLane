@@ -53,6 +53,20 @@ def test_skip_rules_cover_common_junk():
     assert not should_skip_file(Path("app.py"))
 
 
+def test_nested_ignore_rules_only_prune_matching_branches(tmp_path):
+    (tmp_path / ".gitignore").write_text("src/tmp*/\n*.generated.py\ncache?\n", encoding="utf-8")
+    (tmp_path / ".pyscribeignore").write_text("src/pkg/[ab].py\n", encoding="utf-8")
+    for name in ("src/tmp1/a.py", "other/tmp1/a.py", "src/pkg/a.py", "src/pkg/c.py",
+                 "src/cache2/x.py", "other/cache/a.py", "src/a.generated.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    result = walk_files(tmp_path, extensions={".py"})
+    assert {p.relative_to(tmp_path).as_posix() for p in result.files} == {
+        "other/tmp1/a.py", "src/pkg/c.py", "other/cache/a.py"
+    }
+
+
 def test_walk_prunes_ignored_directories():
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)

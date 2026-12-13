@@ -1,4 +1,6 @@
 from ui.designer import designer_form
+from widgets.launcher import Launcher
+from design.icons import line_icon
 from pathlib import Path
 from PyQt6 import QtCore, QtWidgets
 
@@ -10,27 +12,11 @@ class QuickOpenDialog(QtWidgets.QDialog):
     def __init__(self, root: Path | None, recent_files=None, parent=None):
         super().__init__(parent)
         self.root = Path(root).resolve() if root else None
-        self.setWindowTitle("Быстрое открытие файлов")
-        self.setModal(True)
-        self.resize(720, 520)
         self.setObjectName("quickOpenDialog")
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
-        self.query = QtWidgets.QLineEdit()
-        self.query.setPlaceholderText("Поиск файлов по имени…")
-        self.query.setClearButtonEnabled(True)
-        self.list = QtWidgets.QListWidget()
+        self.launcher = Launcher(self, "Быстрое открытие файлов", "Найти файл по имени или пути…", "search")
+        self.query = self.launcher.query
+        self.list = self.launcher.results
         self.list.setObjectName("quickOpenList")
-        layout.addWidget(self.query)
-        layout.addWidget(self.list, 1)
-        self.setStyleSheet("""
-            QDialog#quickOpenDialog { background: #252526; border: 1px solid #454545; border-radius: 10px; }
-            QLineEdit { background: #3c3c3c; color: #f0f0f0; border: 1px solid #007acc; border-radius: 6px; padding: 9px 12px; font-size: 13px; }
-            QListWidget#quickOpenList { background: #252526; color: #cccccc; border: none; outline: none; border-radius: 6px; }
-            QListWidget#quickOpenList::item { padding: 6px 10px; border-radius: 4px; margin: 1px 2px; }
-            QListWidget#quickOpenList::item:selected { background: #094771; color: #ffffff; }
-        """)
         self.paths = []
         self.query.textChanged.connect(self._filter)
         self.list.itemActivated.connect(self._open_current)
@@ -53,9 +39,11 @@ class QuickOpenDialog(QtWidgets.QDialog):
         seen = set()
         for value in recent:
             p = Path(value)
-            if p.is_file() and str(p.resolve()) not in seen:
-                seen.add(str(p.resolve()))
-                self.paths.append((p.resolve(), "Недавние"))
+            if p.is_file():
+                resolved = p.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    self.paths.append((resolved, "Недавние"))
         if self.root and self.root.exists():
             from core.ignore_rules import walk_files
             # Pruned walk: rglob used to descend into node_modules/.git before
@@ -63,14 +51,15 @@ class QuickOpenDialog(QtWidgets.QDialog):
             scan = walk_files(self.root, extensions=None, max_files=3000,
                               max_bytes=4 * 1024 * 1024)
             for p in scan.files:
-                if str(p.resolve()) in seen:
+                resolved = p.resolve()
+                if resolved in seen:
                     continue
-                seen.add(str(p.resolve()))
+                seen.add(resolved)
                 try:
                     group = str(p.parent.relative_to(self.root))
                 except ValueError:
                     group = ""
-                self.paths.append((p.resolve(), group))
+                self.paths.append((resolved, group))
                 if len(self.paths) >= 3000:
                     break
 
@@ -80,7 +69,8 @@ class QuickOpenDialog(QtWidgets.QDialog):
         for path, group in self.paths:
             hay = f"{path.name} {path}".lower()
             if not query or query in hay:
-                item = QtWidgets.QListWidgetItem(path.name)
+                label = path.name if group in ("", ".") else f"{path.name}     ·     {group}"
+                item = QtWidgets.QListWidgetItem(line_icon("file"), label)
                 item.setToolTip(str(path))
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, str(path))
                 if group:
@@ -88,8 +78,7 @@ class QuickOpenDialog(QtWidgets.QDialog):
                 self.list.addItem(item)
                 if self.list.count() >= 100:
                     break
-        if self.list.count():
-            self.list.setCurrentRow(0)
+        self.launcher.update_results()
 
     def _open_current(self):
         item = self.list.currentItem()

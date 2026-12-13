@@ -12,6 +12,7 @@ from PyQt6.QtGui import QDesktopServices
 from services.github_service import GitHubService
 from core.subprocess_utils import run_hidden
 from design.icons import codicon_icon
+from design.colors import workbench_accent
 from widgets.LoadingSpinner import LoadingOverlay
 from services.background import run_async
 
@@ -261,7 +262,7 @@ class GitHubLoginDialog(QtWidgets.QDialog):
         layout.setSpacing(14)
 
         title = QtWidgets.QLabel("Вход в GitHub")
-        title.setStyleSheet("font-size: 18px; font-weight: bold; color: #FFFFFF;")
+        title.setStyleSheet("font-size: 16px; font-weight: 600;")
         layout.addWidget(title)
 
         scope = QtWidgets.QLabel("Personal access token (classic) · scope: repo")
@@ -271,7 +272,6 @@ class GitHubLoginDialog(QtWidgets.QDialog):
         open_browser_btn = QtWidgets.QPushButton("Создать токен на GitHub")
         set_line_icon(open_browser_btn, "external")
         open_browser_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        open_browser_btn.setStyleSheet("background: #238636; color: #FFFFFF; font-weight: bold; padding: 7px 14px; border-radius: 4px;")
         open_browser_btn.clicked.connect(self._open_token_page)
         layout.addWidget(open_browser_btn)
 
@@ -279,7 +279,6 @@ class GitHubLoginDialog(QtWidgets.QDialog):
         self.token_edit = QtWidgets.QLineEdit()
         self.token_edit.setPlaceholderText("ghp_... или github_pat_...")
         self.token_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
-        self.token_edit.setStyleSheet("padding: 6px 10px; font-size: 13px;")
         
         token_row = QtWidgets.QHBoxLayout()
         token_row.addWidget(self.token_edit, 1)
@@ -299,7 +298,7 @@ class GitHubLoginDialog(QtWidgets.QDialog):
         buttons = QtWidgets.QDialogButtonBox()
         self.cancel_btn = buttons.addButton("Отмена", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
         self.login_btn = buttons.addButton("Войти в аккаунт", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.login_btn.setStyleSheet("background: #0078D4; color: white; font-weight: bold; padding: 6px 16px;")
+        self.login_btn.setObjectName("primary")
         self.cancel_btn.clicked.connect(self.reject)
         self.login_btn.clicked.connect(self._do_login)
         layout.addWidget(buttons)
@@ -365,7 +364,7 @@ class GitHubReposDialog(QtWidgets.QDialog):
 
         header = QtWidgets.QHBoxLayout()
         title = QtWidgets.QLabel("Ваши репозитории на GitHub")
-        title.setStyleSheet("font-size: 16px; font-weight: bold; color: #FFFFFF;")
+        title.setStyleSheet("font-size: 16px; font-weight: 600;")
         header.addWidget(title)
         header.addStretch()
         refresh_btn = QtWidgets.QToolButton()
@@ -395,7 +394,7 @@ class GitHubReposDialog(QtWidgets.QDialog):
         cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(cancel_btn)
         self.clone_btn = QtWidgets.QPushButton("Клонировать выбранный")
-        self.clone_btn.setStyleSheet("background: #238636; color: white; font-weight: bold; padding: 6px 14px;")
+        self.clone_btn.setObjectName("primary")
         self.clone_btn.clicked.connect(self._clone_selected)
         buttons.addWidget(self.clone_btn)
         layout.addLayout(buttons)
@@ -463,7 +462,7 @@ class CreateGitHubRepoDialog(QtWidgets.QDialog):
         layout.setSpacing(12)
 
         title = QtWidgets.QLabel("Создать репозиторий на GitHub")
-        title.setStyleSheet("font-size: 16px; font-weight: bold; color: #FFFFFF;")
+        title.setStyleSheet("font-size: 16px; font-weight: 600;")
         layout.addWidget(title)
 
         form = QtWidgets.QFormLayout()
@@ -486,7 +485,7 @@ class CreateGitHubRepoDialog(QtWidgets.QDialog):
         buttons = QtWidgets.QDialogButtonBox()
         cancel_btn = buttons.addButton("Отмена", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
         self.create_btn = buttons.addButton("Опубликовать на GitHub", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.create_btn.setStyleSheet("background: #238636; color: white; font-weight: bold; padding: 6px 14px;")
+        self.create_btn.setObjectName("primary")
         cancel_btn.clicked.connect(self.reject)
         self.create_btn.clicked.connect(self._create_repo)
         layout.addWidget(buttons)
@@ -547,7 +546,7 @@ class CloneGitHubDialog(QtWidgets.QDialog):
 
         title = QtWidgets.QLabel("Клонирование репозитория")
         title.setObjectName("dialogTitle")
-        title.setStyleSheet("font-size: 16px; font-weight: bold; color: #FFFFFF;")
+        title.setStyleSheet("font-size: 16px; font-weight: 600;")
         layout.addWidget(title)
 
         # Quick button if logged in to pick from user's repos
@@ -555,7 +554,6 @@ class CloneGitHubDialog(QtWidgets.QDialog):
             pick_box = QtWidgets.QHBoxLayout()
             pick_btn = QtWidgets.QPushButton("Выбрать из моих репозиториев GitHub…")
             set_line_icon(pick_btn, "outline")
-            pick_btn.setStyleSheet("background: #21262D; border: 1px solid #30363D; color: #58A6FF; padding: 6px 12px; font-weight: bold; border-radius: 4px;")
             pick_btn.clicked.connect(self._open_repo_picker)
             pick_box.addWidget(pick_btn)
             pick_box.addStretch()
@@ -589,7 +587,7 @@ class CloneGitHubDialog(QtWidgets.QDialog):
         buttons = QtWidgets.QDialogButtonBox()
         cancel = buttons.addButton("Отмена", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
         self.clone_btn = buttons.addButton("Клонировать и открыть", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.clone_btn.setStyleSheet("background: #238636; color: white; font-weight: bold; padding: 6px 14px;")
+        self.clone_btn.setObjectName("primary")
         cancel.clicked.connect(self.reject)
         self.clone_btn.clicked.connect(self._start_clone)
         layout.addWidget(buttons)
@@ -716,7 +714,7 @@ class GitPanel(QtWidgets.QFrame):
         content = QtWidgets.QWidget()
         content.setObjectName("gitContent")
         layout = QtWidgets.QVBoxLayout(content)
-        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setContentsMargins(12, 8, 12, 12)
         layout.setSpacing(8)
         scroll.setWidget(content)
         outer.addWidget(scroll)
@@ -731,15 +729,26 @@ class GitPanel(QtWidgets.QFrame):
         footer = QtWidgets.QWidget()
         footer.setObjectName("gitFooter")
         footer_layout = QtWidgets.QVBoxLayout(footer)
-        footer_layout.setContentsMargins(10, 6, 10, 10)
+        footer_layout.setContentsMargins(12, 6, 12, 12)
         footer_layout.setSpacing(6)
         self._build_commit_controls(footer_layout)
         outer.addWidget(footer)
         self._update_auth_ui()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.Type.StyleChange and hasattr(self, "more_btn"):
+            self._refresh_branch_button_chrome()
+            self._refresh_action_icons()
+
+    def _refresh_action_icons(self):
+        ink = self.palette().windowText().color().name()
+        self.refresh_btn.setIcon(codicon_icon("refresh", 16, ink))
+        self.more_btn.setIcon(codicon_icon("settings-gear", 16, ink))
+
     def _refresh_branch_button_chrome(self) -> None:
         """Branch picker chrome: git icon + pill from theme.qss."""
-        self.branch_btn.setIcon(codicon_icon("source-control", 14, "#58A6FF"))
+        self.branch_btn.setIcon(codicon_icon("source-control", 14, workbench_accent()))
         self.branch_btn.setIconSize(QtCore.QSize(14, 14))
 
     def _build_header(self) -> QtWidgets.QHBoxLayout:
@@ -762,16 +771,15 @@ class GitPanel(QtWidgets.QFrame):
         header.addStretch()
 
         self.refresh_btn = QtWidgets.QToolButton()
-        self.refresh_btn.setIcon(codicon_icon("refresh", 20, "#CCCCCC"))
-        self.refresh_btn.setIconSize(QtCore.QSize(20, 20))
+        self.refresh_btn.setIconSize(QtCore.QSize(16, 16))
         self.refresh_btn.setToolTip("Обновить состояние Git")
         self.refresh_btn.setObjectName("gitAction")
         self.refresh_btn.clicked.connect(lambda: self.refresh())
         header.addWidget(self.refresh_btn)
 
         self.more_btn = QtWidgets.QToolButton()
-        self.more_btn.setIcon(codicon_icon("settings-gear", 20, "#CCCCCC"))
-        self.more_btn.setIconSize(QtCore.QSize(20, 20))
+        self._refresh_action_icons()
+        self.more_btn.setIconSize(QtCore.QSize(16, 16))
         self.more_btn.setText("")
         self.more_btn.setToolTip("Дополнительно")
         self.more_btn.setObjectName("gitAction")
@@ -809,7 +817,7 @@ class GitPanel(QtWidgets.QFrame):
         abl.addWidget(self.user_avatar_label)
 
         self.auth_status_label = QtWidgets.QLabel("GitHub: не подключен")
-        self.auth_status_label.setStyleSheet("color: #8B949E; font-size: 12px;")
+        self.auth_status_label.setStyleSheet("font-size: 12px;")
         self.auth_status_label.setWordWrap(True)
         self.auth_status_label.setMinimumWidth(0)
         abl.addWidget(self.auth_status_label, 1)
@@ -818,7 +826,7 @@ class GitPanel(QtWidgets.QFrame):
         self.login_action_btn.setText("Войти")
         set_line_icon(self.login_action_btn, "key")
         self.login_action_btn.setToolTip("Авторизоваться на GitHub через токен")
-        self.login_action_btn.setStyleSheet("color: #58A6FF; font-weight: bold; padding: 2px 6px;")
+        self.login_action_btn.setObjectName("gitLoginAction")
         self.login_action_btn.clicked.connect(self._handle_auth_action)
         abl.addWidget(self.login_action_btn)
         return self.auth_banner
@@ -853,7 +861,7 @@ class GitPanel(QtWidgets.QFrame):
         pfl = QtWidgets.QVBoxLayout(self.publish_frame)
         pfl.setContentsMargins(0, 0, 0, 0)
         self.publish_btn = self._button("Опубликовать на GitHub", self._publish_to_github)
-        self.publish_btn.setStyleSheet("background: #238636; color: white; font-weight: bold; padding: 6px;")
+        self.publish_btn.setObjectName("primary")
         pfl.addWidget(self.publish_btn)
         self.publish_frame.hide()
         return self.publish_frame
@@ -942,14 +950,14 @@ class GitPanel(QtWidgets.QFrame):
             login = user.get("login", "user")
             self.user_avatar_label.setPixmap(line_icon("check", "#3FB950").pixmap(16, 16))
             self.auth_status_label.setText(f"@{login}")
-            self.auth_status_label.setStyleSheet("color: #E6EDF3; font-weight: bold; font-size: 12px;")
+            self.auth_status_label.setStyleSheet("font-weight: 600; font-size: 12px;")
             self.login_action_btn.setText("Меню")
             set_line_icon(self.login_action_btn, "down")
             self.login_action_btn.setToolTip(f"Подключен аккаунт @{login}")
         else:
             self.user_avatar_label.setPixmap(line_icon("profile", "#8B949E").pixmap(16, 16))
             self.auth_status_label.setText("GitHub не подключен")
-            self.auth_status_label.setStyleSheet("color: #8B949E; font-size: 12px;")
+            self.auth_status_label.setStyleSheet("font-size: 12px;")
             self.login_action_btn.setText("Войти")
             set_line_icon(self.login_action_btn, "key")
             self.login_action_btn.setToolTip("Войти через Personal Access Token")
@@ -1562,7 +1570,7 @@ class GitPanel(QtWidgets.QFrame):
             return
         busy = self._commit_ai_busy
         self.commit_ai_btn.setEnabled(not busy)
-        color = "#58A6FF" if not busy else "#6E6E6E"
+        color = workbench_accent() if not busy else self.palette().windowText().color().name()
         self.commit_ai_btn.setIcon(ai_icon(16, color))
 
     def _generate_commit_message(self):

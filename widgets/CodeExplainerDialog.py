@@ -24,14 +24,7 @@ class CodeExplainerDialog(QtWidgets.QDialog):
 
         # Header Box
         header_frame = QtWidgets.QFrame()
-        header_frame.setStyleSheet("""
-            QFrame {
-                background: #161B22;
-                border: 1px solid #30363D;
-                border-radius: 8px;
-                padding: 6px;
-            }
-        """)
+        header_frame.setObjectName("dialogSection")
         hl = QtWidgets.QHBoxLayout(header_frame)
         hl.setContentsMargins(14, 12, 14, 12)
         hl.setSpacing(14)
@@ -39,50 +32,23 @@ class CodeExplainerDialog(QtWidgets.QDialog):
         title_vbox = QtWidgets.QVBoxLayout()
         title_vbox.setSpacing(2)
         title_lbl = QtWidgets.QLabel(self.data.get("title", "Фрагмент кода"))
-        title_lbl.setStyleSheet("font-size: 16px; font-weight: bold; color: #58A6FF;")
+        title_lbl.setObjectName("dialogTitle")
         sub_lbl = QtWidgets.QLabel("Алгоритмическая декомпозиция, вычислительная сложность и вопросы для Code Review")
-        sub_lbl.setStyleSheet("font-size: 11px; color: #8B949E;")
+        sub_lbl.setObjectName("dialogHint")
+        sub_lbl.setWordWrap(True)
         title_vbox.addWidget(title_lbl)
         title_vbox.addWidget(sub_lbl)
         hl.addLayout(title_vbox, 1)
 
         complexity = self.data.get("complexity", "O(1)")
         comp_badge = QtWidgets.QLabel(f"{complexity}")
-        comp_badge.setStyleSheet("""
-            background: #21262D;
-            color: #7EE787;
-            font-size: 11px;
-            font-weight: bold;
-            padding: 6px 12px;
-            border: 1px solid #3FB950;
-            border-radius: 14px;
-        """)
+        comp_badge.setObjectName("complexityBadge")
         hl.addWidget(comp_badge)
         layout.addWidget(header_frame)
 
         # Tab Widget for sections
         tabs = QtWidgets.QTabWidget()
-        tabs.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid #30363D;
-                background: #0D1117;
-                border-radius: 6px;
-            }
-            QTabBar::tab {
-                background: #161B22;
-                color: #8B949E;
-                padding: 8px 16px;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                margin-right: 4px;
-                font-weight: 500;
-            }
-            QTabBar::tab:selected {
-                background: #21262D;
-                color: #FFFFFF;
-                border-bottom: 2px solid #58A6FF;
-            }
-        """)
+        tabs.setObjectName("explanationTabs")
 
         # Tab 1: Explanation
         expl_tab = QtWidgets.QWidget()
@@ -92,7 +58,7 @@ class CodeExplainerDialog(QtWidgets.QDialog):
 
         summary_box = QtWidgets.QTextBrowser()
         summary_box.setReadOnly(True)
-        summary_box.setStyleSheet("background: transparent; border: none; font-size: 13px; color: #E6EDF3; line-height: 1.5;")
+        summary_box.setObjectName("explanationText")
 
         args_text = ""
         if self.data.get("arguments"):
@@ -106,9 +72,9 @@ class CodeExplainerDialog(QtWidgets.QDialog):
             tips_html = f"<div style='margin-top: 14px;'><b>Рекомендации по чистоте и оптимизации:</b><ul style='margin-top: 6px; padding-left: 20px;'>{items}</ul></div>"
 
         html_content = f"""
-        <div style='font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;'>
-            <p style='font-size: 14px; color: #FFFFFF;'><b>Назначение и логика работы:</b></p>
-            <p style='color: #C9D1D9; font-size: 13px;'>{self.data.get('summary', '')}</p>
+        <div>
+            <p style='font-size: 14px;'><b>Назначение и логика работы:</b></p>
+            <p style='font-size: 13px;'>{self.data.get('summary', '')}</p>
             {args_text}
             {tips_html}
         </div>
@@ -125,23 +91,23 @@ class CodeExplainerDialog(QtWidgets.QDialog):
 
         q_browser = QtWidgets.QTextBrowser()
         q_browser.setReadOnly(True)
-        q_browser.setStyleSheet("background: transparent; border: none; font-size: 13px; color: #E6EDF3;")
+        q_browser.setObjectName("explanationText")
 
         questions = self.data.get("review_questions") or self.data.get("teacher_questions", [])
         q_cards_html = ""
         for i, qa in enumerate(questions, 1):
             q_cards_html += f"""
-            <div style='background: #161B22; border: 1px solid #30363D; border-left: 4px solid #58A6FF; border-radius: 6px; padding: 12px 14px; margin-bottom: 12px;'>
-                <div style='font-weight: bold; color: #79C0FF; font-size: 13px; margin-bottom: 6px;'>Вопрос {i}: {qa.get('q', '')}</div>
-                <div style='color: #C9D1D9; font-size: 12.5px; line-height: 1.4; background: #0D1117; padding: 8px 12px; border-radius: 4px; border: 1px dashed #30363D;'>
-                    <b style='color: #7EE787;'>Ответ / Пояснение:</b> <i>"{qa.get('a', '')}"</i>
+            <div style='border-radius: 6px; padding: 12px 14px; margin-bottom: 12px;'>
+                <div style='font-weight: bold; font-size: 13px; margin-bottom: 6px;'>Вопрос {i}: {qa.get('q', '')}</div>
+                <div style='font-size: 12.5px; line-height: 1.4; padding: 8px 12px; border-radius: 4px; '>
+                    <b>Ответ / Пояснение:</b> <i>"{qa.get('a', '')}"</i>
                 </div>
             </div>
             """
 
         q_tab_html = f"""
-        <div style='font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;'>
-            <p style='color: #8B949E; font-size: 12px; margin-bottom: 12px;'>
+        <div>
+            <p style='font-size: 12px; margin-bottom: 12px;'>
                 Ключевые вопросы по алгоритмам и реализации, актуальные для Code Review и технических собеседований:
             </p>
             {q_cards_html if q_cards_html else '<p>Вопросов по данному фрагменту не сформировано.</p>'}
@@ -158,39 +124,14 @@ class CodeExplainerDialog(QtWidgets.QDialog):
         bottom_bar.setContentsMargins(0, 4, 0, 0)
 
         copy_btn = QtWidgets.QPushButton("Скопировать разбор в буфер")
-        copy_btn.setStyleSheet("""
-            QPushButton {
-                background: #21262D;
-                color: #C9D1D9;
-                border: 1px solid #30363D;
-                padding: 6px 14px;
-                border-radius: 6px;
-                font-weight: 500;
-            }
-            QPushButton:hover {
-                background: #30363D;
-                color: #FFFFFF;
-            }
-        """)
+        copy_btn.setObjectName("secondary")
         copy_btn.clicked.connect(self._copy_to_clipboard)
         bottom_bar.addWidget(copy_btn)
 
         bottom_bar.addStretch()
 
         close_btn = QtWidgets.QPushButton("Закрыть")
-        close_btn.setStyleSheet("""
-            QPushButton {
-                background: #238636;
-                color: white;
-                border: none;
-                padding: 6px 18px;
-                border-radius: 6px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background: #2EA043;
-            }
-        """)
+        close_btn.setObjectName("primary")
         close_btn.clicked.connect(self.accept)
         bottom_bar.addWidget(close_btn)
 

@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+from design.themes import LEGACY_GRAPHITE, THEMES
+
 BUILTIN_EXTENSIONS = {
     "todo": ("To Do", "Список задач проекта и личные задачи."),
     "ai": ("ИИ-агент", "Чат с моделью и действия в редакторе."),
@@ -13,18 +15,7 @@ BUILTIN_EXTENSIONS = {
 DEFAULT_SETTINGS = {
     **{f"extension_{key}": True for key in BUILTIN_EXTENSIONS},
     "theme": "graphite",
-    "accent_color": "#8BA3B8",
-    "app_background": "#16181B",
-    "editor_background": "#1C1F23",
-    "sidebar_background": "#16181B",
-    "panel_background": "#141618",
-    "input_background": "#262A30",
-    "hover_background": "#2E3339",
-    "active_background": "#383D45",
-    "selection_background": "#3A4A5C",
-    "border_color": "#2E3238",
-    "text_primary": "#E2E5EA",
-    "text_secondary": "#9EA5AD",
+    **THEMES["graphite"],
     "editor_font": "Segoe UI",
     "editor_font_size": 12,
     "terminal_font_size": 12,
@@ -128,6 +119,12 @@ class SettingsManager:
                     loaded = json.load(f)
                 self.settings = dict(DEFAULT_SETTINGS)
                 if isinstance(loaded, dict):
+                    name = loaded.get("theme", "graphite")
+                    if isinstance(name, str) and name in THEMES:
+                        self.settings.update(THEMES[name])
+                    if name == "graphite":
+                        loaded = {key: value for key, value in loaded.items()
+                                  if key not in LEGACY_GRAPHITE or value != LEGACY_GRAPHITE[key]}
                     self.settings.update(loaded)
             except Exception:
                 self.settings = dict(DEFAULT_SETTINGS)

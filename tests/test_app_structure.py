@@ -132,8 +132,8 @@ def test_theme_uses_font_tokens():
 def test_ui_titlebar_facade():
     """Verify ui/titlebar.py re-exports properly."""
     from ui.titlebar import WorkbenchTopBar, ExplorerHeader, TITLE_BAR_HEIGHT
-    # The compact title bar uses a 40 px baseline.
-    assert TITLE_BAR_HEIGHT == 40
+    # The reference has a 49px title row, a 30px menu and a separator.
+    assert TITLE_BAR_HEIGHT == 80
 
 
 def test_window_control_icons_render_after_theme_changes(monkeypatch):
@@ -342,6 +342,37 @@ def test_user_overrides_never_paint_text_surfaces():
             checked += 1
             assert "background" not in declarations, block.strip()
     assert checked, "не найдено ни одного правила, управляющего текстовыми виджетами"
+
+
+def test_theme_switch_updates_card_and_button_contrast(tmp_path, monkeypatch):
+    from PyQt6.QtWidgets import QPushButton
+    from app import styling
+    from design.themes import THEMES
+    from utils import settings_manager
+    from widgets.WelcomeWidget import AnimatedCard
+
+    app = QApplication.instance() or QApplication([])
+    original = app.styleSheet()
+    manager = settings_manager.SettingsManager(tmp_path / "settings.json")
+    monkeypatch.setattr(settings_manager, "_settings_manager", manager)
+    card = AnimatedCard()
+    card.setObjectName("welcomeAction")
+    button = QPushButton("OK", card)
+    button.setObjectName("primary")
+    try:
+        for name, colors in THEMES.items():
+            manager.settings.update(theme=name, **colors)
+            app.setStyleSheet(styling._load_design_qss(ROOT) + styling.user_appearance_qss(colors, 13))
+            card.ensurePolished()
+            button.ensurePolished()
+            assert card.cardHover.name() == colors["hover_background"].lower()
+            assert card.cardAccent.name() == colors["accent_color"].lower()
+            assert button.palette().buttonText().color().name() == (
+                "#ffffff" if name == "light" else "#000000"
+            )
+    finally:
+        card.close()
+        app.setStyleSheet(original)
 
 
 if __name__ == "__main__":

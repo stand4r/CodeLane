@@ -8,12 +8,12 @@ from PyQt6.QtCore import Qt, QSize
 from design import icons as codicons
 from design.brand_mark import KvelyraMark
 
-# VS Code-like custom title bar. The menu strip inside it uses 24px hit areas
-# and 13px text, matching the rest of the chrome typography.
-TITLE_BAR_HEIGHT = 40
-MENU_BUTTON_HEIGHT = 24
-MENU_SEARCH_SPACING = 16
-WINDOW_CONTROL_SIZE = QSize(46, 30)
+CHROME_HEIGHT = 49
+MENU_STRIP_HEIGHT = 30
+TITLE_BAR_HEIGHT = CHROME_HEIGHT + MENU_STRIP_HEIGHT + 1
+MENU_BUTTON_HEIGHT = 26
+WINDOW_CONTROL_SIZE = QSize(40, 36)
+SEARCH_SIZE = QSize(204, 28)
 
 
 @designer_form
@@ -50,7 +50,7 @@ class OmniSearchPill(QtWidgets.QFrame):
         self._border = QtGui.QColor("#4A5A6C")
         self._accent = QtGui.QColor("#5EA6FF")
         pill_layout = QtWidgets.QHBoxLayout(self)
-        pill_layout.setContentsMargins(8, 0, 6, 0)
+        pill_layout.setContentsMargins(12, 0, 8, 0)
         pill_layout.setSpacing(6)
 
         self._lens_icon = QtWidgets.QLabel()
@@ -58,7 +58,7 @@ class OmniSearchPill(QtWidgets.QFrame):
         self._lens_icon.setStyleSheet("background: transparent; border: none;")
         pill_layout.addWidget(self._lens_icon, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        prompt = QtWidgets.QLabel("Поиск файлов и команд")
+        prompt = QtWidgets.QLabel("Файл или команда")
         prompt.setObjectName("omniSearchPrompt")
         prompt.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         pill_layout.addWidget(prompt, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -80,15 +80,21 @@ class OmniSearchPill(QtWidgets.QFrame):
         if abs(fill.lightness() - bar.lightness()) < 12:
             fill = bar.lighter(114)
         muted = QtGui.QColor(settings.get("text_secondary", "#9DAEC1"))
-        border = self._mix(QtGui.QColor(settings.get("border_color", "#2A3542")), muted, 0.5)
+        border = self._mix(QtGui.QColor(settings.get("border_color", "#2A3542")), muted, 0.15)
+        if settings.get("theme") == "graphite":
+            from design.themes import THEMES
+            preset = THEMES["graphite"]
+            if fill == QtGui.QColor(preset["input_background"]):
+                fill = QtGui.QColor("#26292F")
+            if settings.get("border_color") == preset["border_color"]:
+                border = QtGui.QColor("#41454D")
         self._fill = fill
         self._hover_fill = QtGui.QColor(settings.get("hover_background", "#212C3A"))
         self._border = border
         self._accent = QtGui.QColor(settings.get("accent_color", "#5EA6FF"))
         text = settings.get("text_primary", "#E3ECF7")
-        self._lens_icon.setPixmap(
-            codicons.codicon_icon("search", 16, muted.name()).pixmap(16, 16)
-        )
+        size = self._lens_icon.width()
+        self._lens_icon.setPixmap(codicons.codicon_icon("search", size, muted.name()).pixmap(size, size))
         self._prompt.setStyleSheet(f"color: {text}; background: transparent; border: none;")
         self._shortcut.setStyleSheet(
             f"QLabel#omniSearchShortcut {{"
@@ -146,8 +152,14 @@ class OmniSearchPill(QtWidgets.QFrame):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._prompt.setVisible(event.size().width() > 150)
-        self._shortcut.setVisible(event.size().width() > 220)
+        self._sync_prompt()
+
+    def _sync_prompt(self):
+        show_text = self.width() >= self._prompt.sizeHint().width() + self._lens_icon.width() + 28
+        self._prompt.setVisible(show_text)
+        self._shortcut.hide()
+        self.layout().setContentsMargins(12 if show_text else 0, 0, 8 if show_text else 0, 0)
+        self.layout().setAlignment(self._lens_icon, Qt.AlignmentFlag.AlignCenter)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
@@ -254,40 +266,54 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         stacked = QtWidgets.QVBoxLayout(self)
         stacked.setContentsMargins(0, 0, 0, 0)
         stacked.setSpacing(0)
-        layout = self._chrome_layout = QtWidgets.QHBoxLayout()
-        stacked.addLayout(layout, 1)
-        separator = QtWidgets.QFrame(self)
-        separator.setObjectName("workbenchSeparator")
-        separator.setFixedHeight(1)
-        stacked.addWidget(separator)
-        layout.setContentsMargins(12, 0, 0, 0)
-        layout.setSpacing(4)
+        chrome = self.chrome = QtWidgets.QWidget(self)
+        chrome.setObjectName("titleRow")
+        chrome.setFixedHeight(CHROME_HEIGHT)
+        layout = self._chrome_layout = QtWidgets.QHBoxLayout(chrome)
+        layout.setContentsMargins(16, 0, 0, 0)
+        layout.setSpacing(6)
+        stacked.addWidget(chrome)
         self.menu_group = QtWidgets.QWidget(self)
+        self.menu_group.setObjectName("brandGroup")
         self.menu_group.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)
         menu_layout = QtWidgets.QHBoxLayout(self.menu_group)
         menu_layout.setContentsMargins(0, 0, 0, 0)
-        menu_layout.setSpacing(4)
+        menu_layout.setSpacing(6)
         layout.addWidget(self.menu_group)
 
         base_path = getattr(getattr(window, "app_manager", None), "base_path", Path(__file__).resolve().parent.parent)
         self._base_path = Path(base_path)
 
         # Drawn as vectors: the bitmap glyph goes soft at title-bar size.
-        brand = KvelyraMark(self.menu_group, height=16)
+        brand = self.brand = KvelyraMark(self.menu_group, height=26)
         brand.setObjectName("appBrandIcon")
         menu_layout.addWidget(brand, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        title = QtWidgets.QLabel("Kvelyra")
+        title = self.title = QtWidgets.QLabel("Kvelyra")
         title.setObjectName("appTitle")
         menu_layout.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-        menu_layout.addSpacing(10)
+
+        self._project_gap = QtWidgets.QSpacerItem(17, 0)
+        menu_layout.addItem(self._project_gap)
+        self.project_chip = QtWidgets.QToolButton(self.menu_group)
+        self.project_chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.project_chip.setIconSize(QSize(14, 14))
+        self.project_chip.setIcon(codicons.line_icon("folder", "#898D95"))
+        self.project_chip.setObjectName("topProjectChip")
+        self.project_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.project_chip.setAutoRaise(True)
+        self.project_chip.setToolTip("Проекты")
+        self.project_chip.clicked.connect(lambda: getattr(self.window, "action_project_manager", lambda: None)())
+        self._project_name = ""
+        self.project_chip.hide()
+        menu_layout.addWidget(self.project_chip, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         self.menus = {}
         self.menu_strip = QtWidgets.QWidget()
         self.menu_strip.setObjectName("workbenchMenuStrip")
         strip = QtWidgets.QHBoxLayout(self.menu_strip)
         strip.setContentsMargins(0, 0, 0, 0)
-        strip.setSpacing(3)
+        strip.setSpacing(0)
         self.compact_menu = self._menu_button("Меню")
         overflow = QtWidgets.QMenu(self.compact_menu)
         overflow.setObjectName("workbenchPopup")
@@ -298,9 +324,11 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             menu.setTitle(name)
             button.setMenu(menu)
             self.menus[name.lower()] = menu
+            button.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
+            button.setFixedHeight(MENU_BUTTON_HEIGHT)
             strip.addWidget(button)
             overflow.addMenu(menu)
-        menu_layout.addWidget(self.menu_strip)
+        strip.addStretch(1)
         menu_layout.addWidget(self.compact_menu)
         self.compact_menu.hide()
 
@@ -315,24 +343,23 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self.agent_button = AgentTopButton(self.menu_group)
         self.agent_button.setObjectName("topAgentToggle")
         self.agent_button.setText("Агент")
-        self.agent_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.agent_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self._agent_enabled = True
+        self._agent_busy = False
         self.agent_button.setToolTip("Открыть вкладку агента (Ctrl+Shift+I)")
         self.agent_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.agent_button.clicked.connect(self.window.show_ai_agent)
         menu_layout.addWidget(self.agent_button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.agent_button.hide()
 
-        layout.addSpacing(MENU_SEARCH_SPACING)
+        layout.addStretch(1)
 
         self.search_pill = OmniSearchPill(self._base_path, self)
+        self.search_pill.setMaximumWidth(SEARCH_SIZE.width())
+        self.search_pill.setFixedHeight(SEARCH_SIZE.height())
         self.search_pill.clicked.connect(self.window.action_quick_open)
-        self.search_left_balance = QtWidgets.QSpacerItem(0, 0)
-        layout.addItem(self.search_left_balance)
-        layout.addStretch()
+        self.search_pill._shortcut.hide()
         layout.addWidget(self.search_pill, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-        layout.addStretch()
-        self.search_balance = QtWidgets.QSpacerItem(0, 0)
-        layout.addItem(self.search_balance)
-        layout.addSpacing(6)
 
         self.window_controls = QtWidgets.QWidget(self)
         self.window_controls.setObjectName("windowControls")
@@ -341,19 +368,31 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(0)
 
+        self.split_button = self._window_button(
+            "split-horizontal", "Разделить или объединить редактор",
+            lambda: self.window.split_editor(), "windowControl",
+        )
         self.minimize_button = self._window_button("chrome-minimize", "Свернуть", self.window.showMinimized, "windowControl")
         self.maximize_button = self._window_button("chrome-maximize", "Развернуть", self._toggle_maximize, "windowControl")
         self.close_button = self._window_button("chrome-close", "Закрыть", self.window.close, "windowClose")
-        for b in (self.minimize_button, self.maximize_button, self.close_button):
+        self._controls = (self.split_button, self.minimize_button, self.maximize_button, self.close_button)
+        for b in self._controls:
             controls.addWidget(b)
         layout.addWidget(self.window_controls, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.menu_strip.setFixedHeight(MENU_STRIP_HEIGHT)
+        strip.setContentsMargins(47, 0, 8, 0)
+        stacked.addWidget(self.menu_strip)
+        separator = QtWidgets.QFrame(self)
+        separator.setObjectName("workbenchSeparator")
+        separator.setFixedHeight(1)
+        stacked.addWidget(separator)
         self._drag_pos = None
 
     def _window_button(self, icon_name, tooltip, handler, object_name):
         button = QtWidgets.QToolButton(self)
         button.setProperty("windowControlGlyph", icon_name)
-        self._refresh_window_icon(button)
         button.setIconSize(QtCore.QSize(16, 16))
+        self._refresh_window_icon(button)
         button.setToolTip(tooltip)
         button.setObjectName(object_name)
         button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
@@ -375,7 +414,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
     def _refresh_window_icon(button):
         palette = QtWidgets.QApplication.palette()
         color = palette.windowText().color().name() if palette.window().color().lightness() >= 128 else "#CCCCCC"
-        button.setIcon(codicons.codicon_icon(button.property("windowControlGlyph"), 16, color))
+        button.setIcon(codicons.codicon_icon(button.property("windowControlGlyph"), button.iconSize().width(), color))
 
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
@@ -536,6 +575,13 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 )),
                 ("Терминал", (("Новый терминал", None, w.new_terminal),)),
             ),
+            "Git": version_control,
+            "ИИ": (
+                ("Ассистент", (
+                    ("Открыть ИИ-агента", "Ctrl+Shift+I", w.show_ai_agent),
+                    ("Объяснить код", "Ctrl+Alt+E", w.action_ai_explain_selection),
+                )),
+            ),
             "Инструменты": (
                 ("Рабочая среда", (
                     ("Настройки", None, w.action_open_settings),
@@ -589,23 +635,22 @@ class WorkbenchTopBar(QtWidgets.QFrame):
     def _fit_menu_strip(self):
         if not hasattr(self, "window_controls"):
             return
-        self.agent_button.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < 900
-            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-        )
-        full_menu_width = (self.menu_strip.sizeHint().width()
-                           + self.agent_button.sizeHint().width()
-                           + 125)
-        compact = self.width() < 2 * full_menu_width + 350
+        compact = self.width() < self.menu_strip.sizeHint().width() + 24
         self.menu_strip.setVisible(not compact)
         self.compact_menu.setVisible(compact)
-        self._center_search()
+        self._fit_project_name()
+        rows = self.chrome.height() + (0 if compact else self.menu_strip.height())
+        self.setFixedHeight(rows + 1)
+
+    def set_agent_enabled(self, enabled: bool):
+        self._agent_enabled = enabled
+        self.agent_button.setVisible(enabled and self._agent_busy)
 
     def set_agent_busy(self, busy: bool):
-        """Иконка агента светится, пока выполняется команда пользователя."""
-        setter = getattr(getattr(self, "agent_button", None), "set_busy", None)
-        if callable(setter):
-            setter(busy)
+        """Only show the activity indicator while the agent is working."""
+        self._agent_busy = busy
+        self.agent_button.setVisible(self._agent_enabled and busy)
+        self.agent_button.set_busy(busy)
 
     def set_operation_busy(self, busy: bool, message: str = ""):
         if busy:
@@ -615,24 +660,6 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             self._operation_spinner_delay.stop()
             self.operation_spinner.stop()
 
-    def _center_search(self):
-        layout = self._chrome_layout
-        margins = layout.contentsMargins()
-        left = margins.left() + self.menu_group.layout().sizeHint().width() + MENU_SEARCH_SPACING
-        right = margins.right() + self.window_controls.sizeHint().width() + 6
-        spare = max(0, self.width() - left - right - 240 - 2 * layout.spacing())
-        for spacer, difference in ((self.search_left_balance, right - left),
-                                   (self.search_balance, left - right)):
-            balance = max(0, min(difference, spare))
-            if balance != spacer.sizeHint().width():
-                spacer.changeSize(balance, 0, QtWidgets.QSizePolicy.Policy.Fixed)
-                layout.invalidate()
-
-    def event(self, event):
-        if event.type() == QtCore.QEvent.Type.LayoutRequest and hasattr(self, "window_controls"):
-            self._center_search()
-        return super().event(event)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_menu_strip()
@@ -641,26 +668,59 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         pill = getattr(self, "search_pill", None)
         if pill is not None and hasattr(pill, "refresh_palette"):
             pill.refresh_palette()
+            pill._sync_prompt()
+
+    def _fit_project_name(self):
+        from app.ui_scale import scale_px
+
+        # Leave room for compact search and the window controls at high zoom.
+        width = min(scale_px(240), self.width() // 5)
+        compact = not self.compact_menu.isHidden()
+        if compact:
+            width = min(width, self.width() - scale_px(470))
+        icon_only = width < scale_px(42)
+        self.project_chip.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonIconOnly if icon_only else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        width = max(0, width)
+        text = self.project_chip.fontMetrics().elidedText(
+            self._project_name, Qt.TextElideMode.ElideRight, width
+        )
+        if self.project_chip.text() != text:
+            self.project_chip.setText(text)
 
     def set_project(self, name):
-        # Keep the search action discoverable while exposing the workspace name.
-        self.search_pill._prompt.setText(name or "Поиск файлов и команд")
-        self.search_pill.setToolTip(
-            f"{name}\nПоиск файлов и команд (Ctrl+P)" if name else "Поиск файлов и команд (Ctrl+P)"
-        )
+        self._project_name = (name or "").strip()
+        self._fit_project_name()
+        self.project_chip.setVisible(bool(self._project_name))
+        self.project_chip.setToolTip(self._project_name or "Проекты")
+        self.search_pill._prompt.setText("Файл или команда")
+        self.search_pill.setToolTip("Поиск файлов и команд (Ctrl+P)")
 
     def on_ui_scale_changed(self, percent: int):
         """Resize the title bar and its fixed-size controls for the UI scale."""
         from app.ui_scale import scale_px
-        self.setFixedHeight(scale_px(TITLE_BAR_HEIGHT))
-        try:
-            self.search_pill.setFixedHeight(scale_px(30))
-            self.search_pill.setMaximumWidth(scale_px(420))
-            self.refresh_search_pill()
-        except Exception:
-            pass
-        for button in (self.minimize_button, self.maximize_button, self.close_button):
-            button.setFixedSize(scale_px(46), scale_px(30))
+        # Both rows share the scaled height, with one pixel for the separator.
+        height = scale_px(TITLE_BAR_HEIGHT)
+        self.chrome.setFixedHeight(scale_px(CHROME_HEIGHT))
+        self._chrome_layout.setContentsMargins(scale_px(16), 0, 0, 0)
+        self._chrome_layout.setSpacing(scale_px(6))
+        self.menu_group.layout().setSpacing(scale_px(6))
+        self._project_gap.changeSize(scale_px(17), 0)
+        self.project_chip.setIconSize(QSize(scale_px(14), scale_px(14)))
+        self.menu_strip.layout().setContentsMargins(scale_px(47), 0, scale_px(8), 0)
+        self.menu_strip.setFixedHeight(height - self.chrome.height() - 1)
+        for button in self.menu_strip.findChildren(
+                QtWidgets.QToolButton, options=QtCore.Qt.FindChildOption.FindDirectChildrenOnly):
+            button.setFixedHeight(scale_px(MENU_BUTTON_HEIGHT))
+        self.brand.setFixedSize(scale_px(18), scale_px(26))
+        self.search_pill.setMinimumWidth(scale_px(32))
+        self.search_pill.setMaximumWidth(scale_px(SEARCH_SIZE.width()))
+        self.search_pill.setFixedHeight(scale_px(SEARCH_SIZE.height()))
+        self.search_pill._lens_icon.setFixedSize(scale_px(16), scale_px(16))
+        self.refresh_search_pill()
+        for button in self._controls:
+            button.setFixedSize(scale_px(WINDOW_CONTROL_SIZE.width()), scale_px(WINDOW_CONTROL_SIZE.height()))
             button.setIconSize(QtCore.QSize(scale_px(16), scale_px(16)))
             self._refresh_window_icon(button)
         self.agent_button.setIconSize(QtCore.QSize(scale_px(17), scale_px(17)))

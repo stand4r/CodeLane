@@ -61,72 +61,9 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
         self.tree.setEnabled(not loading)
 
     def _build_ui(self):
-        self.setStyleSheet("""
-            QDialog {
-                background: #1e1e1e;
-                color: #cccccc;
-            }
-            QLineEdit#filterInput {
-                background: #252526;
-                color: #ffffff;
-                border: 1px solid #3c3c3c;
-                border-radius: 4px;
-                padding: 6px 10px;
-                font-size: 10pt;
-            }
-            QLineEdit#filterInput:focus {
-                border-color: #007acc;
-            }
-            QTreeWidget {
-                background: #1e1e1e;
-                color: #d4d4d4;
-                border: 1px solid #333333;
-                border-radius: 4px;
-                font-family: "Segoe UI", "Cascadia Code", sans-serif;
-                font-size: 10pt;
-            }
-            QTreeWidget::item {
-                padding: 5px 2px;
-                border-bottom: 1px solid #282828;
-            }
-            QTreeWidget::item:hover {
-                background: #2a2d2e;
-            }
-            QTreeWidget::item:selected {
-                background: #094771;
-                color: #ffffff;
-            }
-            QHeaderView::section {
-                background: #252526;
-                color: #858585;
-                border: none;
-                border-bottom: 1px solid #333333;
-                padding: 5px 8px;
-                font-weight: bold;
-            }
-            QPushButton {
-                background: #333333;
-                color: #cccccc;
-                border: 1px solid #444444;
-                border-radius: 4px;
-                padding: 6px 14px;
-            }
-            QPushButton:hover {
-                background: #3a3d41;
-                border-color: #007acc;
-            }
-            QPushButton#jumpBtn {
-                background: #007acc;
-                color: #ffffff;
-                font-weight: bold;
-            }
-            QPushButton#jumpBtn:hover {
-                background: #0098ff;
-            }
-        """)
-
+        self.setObjectName("symbolNavigation")
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setContentsMargins(18, 18, 18, 16)
         layout.setSpacing(8)
 
         # Filter input
@@ -158,7 +95,6 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
 
         self._loading_label = QtWidgets.QLabel("")
         self._loading_label.setObjectName("loadingLabel")
-        self._loading_label.setStyleSheet("color: #858585; font-size: 9pt;")
         self._loading_label.setVisible(False)
         layout.addWidget(self._loading_label)
 
@@ -177,7 +113,7 @@ class SymbolNavigationDialog(QtWidgets.QDialog):
         # Footer buttons
         btn_layout = QtWidgets.QHBoxLayout()
         self.count_label = QtWidgets.QLabel(f"Найдено совпадений: {len(self._all_locations)}")
-        self.count_label.setStyleSheet("color: #858585; font-size: 9pt;")
+        self.count_label.setObjectName("dialogHint")
         btn_layout.addWidget(self.count_label)
         btn_layout.addStretch()
 

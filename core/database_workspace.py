@@ -14,27 +14,15 @@ from time import perf_counter
 
 from core.project_state import write_json
 
-# SQLAlchemy (and the DBAPI drivers it pulls in) are *native* dependencies whose
-# first import walks a deep import chain.  Resolve them once, on the import
-# thread, instead of lazily inside ``DatabaseSession`` — that lazy import ran on
-# a Qt thread-pool worker and intermittently killed the interpreter with
-# "Windows fatal exception: access violation" inside importlib/re/sysconfig
-# (see core/database_workspace.py history).  The workbench still degrades
-# gracefully when the dependency is missing.
-try:  # pragma: no cover - trivial import guard
-    from sqlalchemy import (
-        BigInteger, Boolean, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
-        and_, create_engine, event, inspect, literal_column, select,
-    )
-    from sqlalchemy.engine import URL
-    from sqlalchemy.pool import NullPool
-    from sqlalchemy.schema import CreateTable
-    SQLALCHEMY_ERROR: str | None = None
-except ImportError as exc:  # pragma: no cover - dependency missing
-    (BigInteger, Boolean, Column, DateTime, Float, Integer, MetaData, String, Table, Text,
-     and_, create_engine, event, inspect, literal_column, select, URL, NullPool,
-     CreateTable) = (None,) * 19
-    SQLALCHEMY_ERROR = f"SQLAlchemy не установлен: {exc}"
+
+def load_sqlalchemy():
+    """Load on the UI thread before dispatching the first connection job.
+
+    Importing the native dependency chain for the first time in a Qt worker
+    has caused Windows access violations. Ordinary file browsing needs no SQL.
+    """
+    import sqlalchemy
+    return sqlalchemy
 
 
 ENGINES = {
@@ -89,6 +77,7 @@ class DatabaseProfile:
         return os.environ.get(self.password_env) if self.password_env else None
 
     def url(self, password=None):
+        URL = load_sqlalchemy().engine.URL
         if self.kind == "sqlite":
             path = Path(self.database).resolve()
             mode = "ro" if self.read_only else "rw"
@@ -367,8 +356,7 @@ class DatabaseSession:
     """Each operation borrows a connection and returns plain data to the UI."""
 
     def __init__(self, profile, session_password=None):
-        if SQLALCHEMY_ERROR:
-            raise RuntimeError(SQLALCHEMY_ERROR)
+        self.sa = load_sqlalchemy()
 
         self.profile = profile
         password = profile.password(session_password)
@@ -379,15 +367,15 @@ class DatabaseSession:
             "mysql": {"connect_timeout": 5, "read_timeout": 60, "write_timeout": 60},
             "mssql": {"timeout": 5},
         }[profile.kind]
-        self.engine = create_engine(url, connect_args=options, poolclass=NullPool, hide_parameters=True)
+        self.engine = self.sa.create_engine(url, connect_args=options, poolclass=self.sa.pool.NullPool, hide_parameters=True)
         if profile.kind == "sqlite":
-            @event.listens_for(self.engine, "connect")
+            @self.sa.event.listens_for(self.engine, "connect")
             def enable_foreign_keys(connection, _record):
                 connection.execute("PRAGMA foreign_keys = ON")
 
     def schemas(self):
         with self.engine.connect() as connection:
-            inspector = inspect(connection)
+            inspector = self.sa.inspect(connection)
             default = inspector.default_schema_name
             schemas = inspector.get_schema_names()
             return list(dict.fromkeys(([default] if default else []) + schemas)) or [""]
@@ -406,30 +394,30 @@ class DatabaseSession:
 
     def tables(self, schema):
         with self.engine.connect() as connection:
-            inspector = inspect(connection)
+            inspector = self.sa.inspect(connection)
             return ([TableRef(schema, name) for name in inspector.get_table_names(schema or None)]
                     + [TableRef(schema, name, True) for name in inspector.get_view_names(schema or None)])
 
     def _table(self, connection, ref):
-        return Table(ref.name, MetaData(), schema=ref.schema or None, autoload_with=connection,
+        return self.sa.Table(ref.name, self.sa.MetaData(), schema=ref.schema or None, autoload_with=connection,
                      resolve_fks=False)
 
     def browse(self, ref, offset=0, limit=200):
         with self.engine.connect() as connection:
             table = self._table(connection, ref)
             primary = tuple(col.name for col in table.primary_key)
-            query = select(table)
+            query = self.sa.select(table)
             if primary:
                 query = query.order_by(*table.primary_key)
             elif self.profile.kind == "mssql":
-                query = query.order_by(literal_column("(SELECT NULL)"))
+                query = query.order_by(self.sa.literal_column("(SELECT NULL)"))
             result = connection.execute(query.offset(offset).limit(limit + 1))
             rows = [tuple(row) for row in result.fetchmany(limit + 1)]
             return tuple(result.keys()), rows[:limit], primary, len(rows) > limit
 
     def structure(self, ref):
         with self.engine.connect() as connection:
-            inspector = inspect(connection)
+            inspector = self.sa.inspect(connection)
             schema = ref.schema or None
             columns = inspector.get_columns(ref.name, schema=schema)
             rows = [("Column", c["name"], str(c["type"]), "NULL" if c.get("nullable") else "NOT NULL",
@@ -464,7 +452,7 @@ class DatabaseSession:
                 raise ValueError("Для редактирования и удаления требуется primary key")
             keys = set(col.name for col in table.primary_key)
             keys.update(values)
-            where = and_(*(table.c[name] == original[name] for name in keys))
+            where = self.sa.and_(*(table.c[name] == original[name] for name in keys))
             statement = table.delete() if action == "delete" else table.update().values(converted)
             result = connection.execute(statement.where(where))
             if result.rowcount != 1:
@@ -560,21 +548,21 @@ class DatabaseSession:
         return result
 
     def create_table_sql(self, schema, name, columns):
-        types = {"INTEGER": Integer, "BIGINT": BigInteger, "VARCHAR": lambda: String(255),
-                 "TEXT": Text, "FLOAT": Float, "BOOLEAN": Boolean, "TIMESTAMP": DateTime}
+        types = {"INTEGER": self.sa.Integer, "BIGINT": self.sa.BigInteger, "VARCHAR": lambda: self.sa.String(255),
+                 "TEXT": self.sa.Text, "FLOAT": self.sa.Float, "BOOLEAN": self.sa.Boolean, "TIMESTAMP": self.sa.DateTime}
         if not name or "\x00" in name or not columns or len({item[0] for item in columns}) != len(columns):
             raise ValueError("Введите имя таблицы и уникальные имена колонок")
         if any(not column or "\x00" in column for column, *_ in columns):
             raise ValueError("Заполните имена колонок")
-        table = Table(
-            name, MetaData(),
-            *(Column(column, types[kind](), primary_key=primary, nullable=not (required or primary))
+        table = self.sa.Table(
+            name, self.sa.MetaData(),
+            *(self.sa.Column(column, types[kind](), primary_key=primary, nullable=not (required or primary))
               for column, kind, primary, required in columns),
             schema=schema or None,
         )
-        return str(CreateTable(table).compile(dialect=self.engine.dialect)).strip() + ";"
+        return str(self.sa.schema.CreateTable(table).compile(dialect=self.engine.dialect)).strip() + ";"
 
     def select_table_sql(self, ref, limit=200):
-        table = Table(ref.name, MetaData(), schema=ref.schema or None)
-        query = select(literal_column("*")).select_from(table).limit(limit)
+        table = self.sa.Table(ref.name, self.sa.MetaData(), schema=ref.schema or None)
+        query = self.sa.select(self.sa.literal_column("*")).select_from(table).limit(limit)
         return str(query.compile(dialect=self.engine.dialect, compile_kwargs={"literal_binds": True})).strip() + ";"

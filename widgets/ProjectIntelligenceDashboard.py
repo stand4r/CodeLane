@@ -42,32 +42,29 @@ def _ui_font_family() -> str:
         return "Inter"
 
 
-# Unified palette for the analysis view.
-# The panel used to mix cyan (#00F2FE), green gradients (#10B981), purple
-# (#8E74AA) and a blue-tinted navy (#16202E) that clashed with the neutral
-# greys used everywhere else in the workbench. Everything here is now neutral
-# grey + a single accent; colour is reserved for genuine severity meaning.
+class _ThemeColor:
+    """Resolve custom-painted graph colors when the active preset changes."""
+    def __init__(self, role):
+        self.role = role
+
+    def __get__(self, instance, owner):
+        from design.themes import THEMES
+        from utils.settings_manager import get_settings_manager
+
+        default = THEMES["graphite"][self.role]
+        try:
+            return get_settings_manager().get_setting(self.role, default)
+        except RuntimeError:
+            return default
+
+
 class Palette:
-    """Neutral surfaces + one accent, matching the workbench theme."""
-
-    # Surfaces (same family as the rest of the app)
-    SURFACE = "#1F1F1F"          # cards / panels
-    BG_CARD = SURFACE
-    SURFACE_ALT = "#252526"      # inputs, chips
-    TRACK = "#2D2D30"            # gauge track, progress backgrounds
-    BORDER = "#2B2B2B"           # hairline borders
-    BORDER_STRONG = "#3A3A3C"    # emphasised borders / hover
-
-    # Text
-    TEXT = "#D4D4D4"
-    TEXT_STRONG = "#EDEDED"
-    TEXT_PRIMARY = TEXT_STRONG
-    TEXT_MUTED = "#8B949E"
-
-    # The only accent: VS Code blue
-    ACCENT = "#5EA6FF"
-    ACCENT_HOVER = "#7BB5FF"
-    ACCENT_TEXT = "#7EB8E8"      # accent used as text on dark surfaces
+    SURFACE_ALT = _ThemeColor("input_background")
+    TRACK = _ThemeColor("hover_background")
+    BORDER_STRONG = _ThemeColor("active_background")
+    TEXT = _ThemeColor("text_primary")
+    TEXT_MUTED = _ThemeColor("text_secondary")
+    ACCENT = _ThemeColor("accent_color")
 
     # Severity — the only place colour carries meaning
     DANGER = "#E5534B"
@@ -78,28 +75,6 @@ class Palette:
     def severity(cls, level: str) -> str:
         return {"high": cls.DANGER, "medium": cls.WARNING,
                 "low": cls.TEXT_MUTED}.get(str(level).lower(), cls.TEXT_MUTED)
-
-
-# Two button styles only: one accent-filled primary, one quiet secondary.
-def primary_button_qss(padding: str = "4px 12px", radius: int = 6) -> str:
-    return (
-        'QToolButton {  font-weight: 600; color: #FFFFFF;'
-        f' background: {Palette.ACCENT}; border: 1px solid {Palette.ACCENT};'
-        f' border-radius: {radius}px; padding: {padding}; }}'
-        f'QToolButton:hover {{ background: {Palette.ACCENT_HOVER};'
-        f' border-color: {Palette.ACCENT_HOVER}; }}'
-    )
-
-
-def secondary_button_qss(padding: str = "4px 12px", radius: int = 6) -> str:
-    return (
-        'QToolButton {  font-weight: 500;'
-        f' color: {Palette.TEXT}; background: {Palette.SURFACE_ALT};'
-        f' border: 1px solid {Palette.BORDER_STRONG};'
-        f' border-radius: {radius}px; padding: {padding}; }}'
-        f'QToolButton:hover {{ background: {Palette.TRACK};'
-        f' border-color: {Palette.TEXT_MUTED}; }}'
-    )
 
 
 class AnalysisWorker(QtCore.QObject):
@@ -1040,13 +1015,13 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         actions = QtWidgets.QHBoxLayout()
         self.copy_tips_btn = QtWidgets.QPushButton('Скопировать')
         self.copy_tips_btn.setToolTip('Скопировать все текущие рекомендации в буфер обмена')
-        self.copy_tips_btn.setStyleSheet(secondary_button_qss("4px 10px", 6))
+        self.copy_tips_btn.setProperty("analysisAction", "secondary")
         self.copy_tips_btn.clicked.connect(self._copy_tips)
         actions.addWidget(self.copy_tips_btn)
 
         self.save_tips_btn = QtWidgets.QPushButton('Экспорт…')
         self.save_tips_btn.setToolTip('Сохранить рекомендации и дефекты в файл (.md, .txt, .json)')
-        self.save_tips_btn.setStyleSheet(secondary_button_qss("4px 10px", 6))
+        self.save_tips_btn.setProperty("analysisAction", "secondary")
         self.save_tips_btn.clicked.connect(self._save_tips_to_file)
         actions.addWidget(self.save_tips_btn)
 
@@ -1054,7 +1029,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.tips_to_tasks_btn.setToolTip(
             'Превратить показанные рекомендации анализатора в задачи проекта; '
             'уже созданные задачи пропускаются')
-        self.tips_to_tasks_btn.setStyleSheet(secondary_button_qss("4px 10px", 6))
+        self.tips_to_tasks_btn.setProperty("analysisAction", "secondary")
         self.tips_to_tasks_btn.setEnabled(False)
         self.tips_to_tasks_btn.clicked.connect(self._tasks_from_recommendations)
         actions.addWidget(self.tips_to_tasks_btn)
@@ -1241,7 +1216,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
 
         self.structure_summary = QtWidgets.QLabel('Откройте проект')
         self.structure_summary.setWordWrap(True)
-        self.structure_summary.setStyleSheet('color: #D4D4D4; font-size: 12px; line-height: 1.4;')
+        self.structure_summary.setObjectName("analysisSummary")
         layout.addWidget(self.structure_summary)
 
         self.structure_search = QtWidgets.QLineEdit()
@@ -1263,7 +1238,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.structure_test_button = QtWidgets.QPushButton('Тесты файла')
         self.structure_test_button.clicked.connect(lambda: self.set_adversary_file(self._selected_analysis_file()))
         for button in (self.structure_impact_button, self.structure_test_button):
-            button.setStyleSheet(secondary_button_qss("4px 8px", 6))
+            button.setProperty("analysisAction", "secondary")
             actions.addWidget(button)
         actions.addStretch()
         layout.addLayout(actions)
@@ -1386,12 +1361,12 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         layout.addWidget(self.adversary_file_label)
         self.adversary_btn = QtWidgets.QPushButton('Испытать')
-        self.adversary_btn.setStyleSheet(primary_button_qss("5px 12px", 6))
+        self.adversary_btn.setProperty("analysisAction", "primary")
         self.adversary_btn.clicked.connect(self._run_adversary)
         self.adversary_editor_btn = QtWidgets.QToolButton()
         self.adversary_editor_btn.setText('Текущий файл')
         self.adversary_editor_btn.setToolTip('Использовать файл из активного редактора')
-        self.adversary_editor_btn.setStyleSheet(secondary_button_qss("3px 5px", 6))
+        self.adversary_editor_btn.setProperty("analysisAction", "secondary")
         self.adversary_editor_btn.clicked.connect(self._use_editor_for_adversary)
         row.addWidget(self.adversary_btn)
         row.addWidget(self.adversary_editor_btn)
@@ -1401,7 +1376,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         actions = QtWidgets.QHBoxLayout()
         actions.setSpacing(4)
         self.adversary_test_btn = QtWidgets.QPushButton('Тест')
-        self.adversary_test_btn.setStyleSheet(secondary_button_qss("3px 5px", 6))
+        self.adversary_test_btn.setProperty("analysisAction", "secondary")
         self.adversary_test_btn.setToolTip(
             '«Создать тест»: сохранить найденные падения как pytest-тесты')
         self.adversary_test_btn.clicked.connect(self._save_adversary_tests)
@@ -1413,13 +1388,13 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
 
 
         self.adversary_export_btn = QtWidgets.QPushButton('Отчёт')
-        self.adversary_export_btn.setStyleSheet(secondary_button_qss("3px 5px", 6))
+        self.adversary_export_btn.setProperty("analysisAction", "secondary")
         self.adversary_export_btn.setToolTip('Экспортировать отчёт в Markdown')
         self.adversary_export_btn.clicked.connect(self._export_adversary)
         actions.addWidget(self.adversary_export_btn)
 
         self.adversary_ai_btn = QtWidgets.QPushButton('ИИ')
-        self.adversary_ai_btn.setStyleSheet(secondary_button_qss("3px 5px", 6))
+        self.adversary_ai_btn.setProperty("analysisAction", "secondary")
         self.adversary_ai_btn.setToolTip(
             '«Спросить ИИ»: отправить находку ИИ-агенту на разбор')
         self.adversary_ai_btn.clicked.connect(self._ask_ai_about_adversary)
@@ -1686,7 +1661,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.impact_combo.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         row.addWidget(self.impact_combo, 1)
         self.impact_btn = QtWidgets.QPushButton('Проверить')
-        self.impact_btn.setStyleSheet(primary_button_qss("5px 12px", 6))
+        self.impact_btn.setProperty("analysisAction", "primary")
         self.impact_btn.clicked.connect(self._run_impact_analysis)
         row.addWidget(self.impact_btn)
         layout.addLayout(row)
