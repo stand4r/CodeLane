@@ -706,7 +706,7 @@
         <item alignment="Qt::AlignVCenter">
          <widget class="QToolButton" name="commit_ai_btn">
           <property name="toolTip">
-           <string>Сгенерировать сообщение коммита по изменениям (ИИ, как в VS Code)</string>
+           <string>Сгенерировать сообщение коммита по изменениям</string>
           </property>
           <property name="text">
            <string />

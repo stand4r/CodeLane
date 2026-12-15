@@ -1,5 +1,6 @@
 """PyScribe widgets/LoadingSpinner.py: Reusable animated spinners and loading overlays."""
 from ui.designer import designer_form
+from design.colors import workbench_accent
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
@@ -7,11 +8,11 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 class LoadingSpinner(QtWidgets.QWidget):
     """Smooth, high-fps circular arc spinner with antialiased rendering."""
 
-    def __init__(self, parent=None, radius=18, stroke_width=3.5, color="#58A6FF", speed_ms=16):
+    def __init__(self, parent=None, radius=18, stroke_width=3.5, color=None, speed_ms=16):
         super().__init__(parent)
         self.radius = radius
         self.stroke_width = stroke_width
-        self.color = QtGui.QColor(color)
+        self.color = QtGui.QColor(color or workbench_accent())
         self.angle = 0
         self.arc_length = 80
         self.growing = True
@@ -25,7 +26,7 @@ class LoadingSpinner(QtWidgets.QWidget):
         self._timer.timeout.connect(self._rotate)
 
     def set_color(self, color):
-        self.color = QtGui.QColor(color)
+        self.color = QtGui.QColor(color or workbench_accent())
         self.update()
 
     def start(self):
@@ -80,9 +81,9 @@ class LoadingSpinner(QtWidgets.QWidget):
 class MiniSpinner(QtWidgets.QWidget):
     """Compact 16x16 spinner ideal for status bars and toolbars."""
 
-    def __init__(self, parent=None, color="#58A6FF"):
+    def __init__(self, parent=None, color=None):
         super().__init__(parent)
-        self.color = QtGui.QColor(color)
+        self.color = QtGui.QColor(color or workbench_accent())
         self.angle = 0
         self.setFixedSize(16, 16)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -142,29 +143,21 @@ class LoadingOverlay(QtWidgets.QWidget):
         # Centered card
         self.card = QtWidgets.QFrame(self)
         self.card.setObjectName("loadingCard")
-        self.card.setStyleSheet("""
-            QFrame#loadingCard {
-                background: #161B22;
-                border: 1px solid #30363D;
-                border-radius: 12px;
-                padding: 16px 24px;
-            }
-        """)
         card_layout = QtWidgets.QVBoxLayout(self.card)
         card_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         card_layout.setSpacing(10)
 
-        self.spinner = LoadingSpinner(self.card, radius=16, stroke_width=3.5, color="#58A6FF")
+        self.spinner = LoadingSpinner(self.card, radius=16, stroke_width=3.5)
         card_layout.addWidget(self.spinner, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
 
         self.title_label = QtWidgets.QLabel("Загрузка…")
         self.title_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.title_label.setStyleSheet("font-size: 13px; font-weight: bold; color: #FFFFFF; background: transparent;")
+        self.title_label.setObjectName("focusHeading")
         card_layout.addWidget(self.title_label)
 
         self.status_label = QtWidgets.QLabel("")
         self.status_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.status_label.setStyleSheet("font-size: 11px; color: #8B949E; background: transparent;")
+        self.status_label.setObjectName("focusCaption")
         self.status_label.setWordWrap(True)
         self.status_label.setMaximumWidth(280)
         card_layout.addWidget(self.status_label)
@@ -174,17 +167,6 @@ class LoadingOverlay(QtWidgets.QWidget):
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(5)
         self.progress_bar.setFixedWidth(200)
-        self.progress_bar.setStyleSheet("""
-            QProgressBar {
-                background: #21262D;
-                border: 1px solid #30363D;
-                border-radius: 2px;
-            }
-            QProgressBar::chunk {
-                background: #58A6FF;
-                border-radius: 2px;
-            }
-        """)
         self.progress_bar.hide()
         card_layout.addWidget(self.progress_bar, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
 

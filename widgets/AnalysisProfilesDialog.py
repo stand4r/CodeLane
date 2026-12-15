@@ -1,5 +1,6 @@
 """Project analysis selection expressed as goals and concrete checks."""
 from ui.designer import designer_form
+from design.icons import set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 
@@ -110,8 +111,9 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
         self.profile_picker.addItem("Свой набор", "custom")
         self.profile_picker.currentIndexChanged.connect(self._profile_selected)
         self.profile_row.addWidget(self.profile_picker, 1)
-        self.plan_text = self._label("", "analysisChooserHint", self.profile_row)
+        self.plan_text = self._label("", "analysisPlanCount", self.profile_row)
         panel_layout.addLayout(self.profile_row)
+        self.profile_hint = self._label("", "analysisChooserHint", panel_layout)
         panel_layout.addWidget(self._divider())
 
         self.groups_layout = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.Direction.LeftToRight)
@@ -125,7 +127,7 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
             branch.setObjectName("analysisProfileGroup")
             branch_layout = QtWidgets.QVBoxLayout(branch)
             branch_layout.setContentsMargins(0, 0, 0, 0)
-            branch_layout.setSpacing(9)
+            branch_layout.setSpacing(5)
             self._label(heading, "analysisChooserSection", branch_layout)
             for key in keys:
                 title, description = self.ANALYZER_INFO[key]
@@ -142,9 +144,10 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
         panel_layout.addWidget(self._divider())
 
         self.result_hint = self._label("", "analysisChooserHint", panel_layout)
-        actions = QtWidgets.QHBoxLayout()
+        actions = self.actions = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.Direction.LeftToRight)
         self.view_button = QtWidgets.QPushButton("К результатам")
         self.view_button.setObjectName("secondaryAction")
+        set_line_icon(self.view_button, "nav-intelligence")
         self.view_button.setToolTip("Открыть вкладку «Анализ проекта»")
         self.view_button.clicked.connect(self.open_analysis_requested)
         apply = QtWidgets.QPushButton("Применить")
@@ -175,6 +178,7 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
         horizontal = QtWidgets.QBoxLayout.Direction.LeftToRight
         vertical = QtWidgets.QBoxLayout.Direction.TopToBottom
         self.profile_row.setDirection(horizontal if width >= 500 else vertical)
+        self.actions.setDirection(horizontal if width >= 430 else vertical)
         wide = width >= 790
         if wide == self._wide:
             return
@@ -208,7 +212,8 @@ class AnalyzerProfilesEditor(QtWidgets.QWidget):
             self.profile_picker.setCurrentIndex(self.profile_picker.findData(matching or "custom"))
             for key, check in self._checks.items():
                 check.setChecked(key in self.selected_analyzers)
-            self.plan_text.setText(f"Включено {len(self.selected_analyzers)} из {len(self.ANALYZER_INFO)}")
+            self.profile_hint.setText(self.PROFILES[matching][1] if matching else "Выбран свой набор проверок.")
+            self.plan_text.setText(f"Включено  {len(self.selected_analyzers)} / {len(self.ANALYZER_INFO)}")
             if self.selected_analyzers:
                 self.result_hint.setText("Результаты проверок появятся во вкладке «Анализ проекта».")
             else:

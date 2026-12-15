@@ -231,6 +231,23 @@ class UnifiedCodeAnalysisService(QtCore.QObject):
             if client and client.is_alive:
                 client.did_change(file_path, text, version=version)
 
+    def completion_client(self, file_path: str, read_text):
+        """Use an already running server and synchronize only a changed document."""
+        if not self._lsp_clients:
+            return None
+        spec = self.registry.get_by_path(file_path)
+        client = self._lsp_clients.get(spec.id) if spec else None
+        if not client or not client.is_alive:
+            return None
+        path = str(Path(file_path).resolve())
+        if path not in self._file_buffers:
+            return None
+        text = read_text()
+        if self._file_buffers[path][1] != text:
+            self.on_document_changed(path, text)
+        self.flush_document_change(path)
+        return client
+
     def flush_document_change(self, file_path: str) -> None:
         """Send a pending buffer update before a semantic query."""
         norm_path = str(Path(file_path).resolve())

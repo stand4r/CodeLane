@@ -22,7 +22,7 @@ from typing import Dict, List, Optional, Tuple
 
 import fitz
 from design.icons import set_line_icon
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets, sip
 
 from services.background import run_async
 
@@ -62,11 +62,7 @@ def read_pdf_metadata(path: str, password: str = "") -> dict:
 def render_page_payload(path: str, page_index: int, zoom: float, rotation: int,
                         dpr: float, generation: int, search: str,
                         password: str = "", invert_colors: bool = False) -> dict:
-    """Rasterise one page on a Python worker thread.
-
-    No Qt object is created here: the PNG bytes travel back to the GUI thread,
-    which does the inverting and the search-highlight painting.
-    """
+    """Render and annotate an owned QImage off the GUI thread."""
     document = None
     try:
         document = fitz.open(path)
@@ -74,6 +70,10 @@ def render_page_payload(path: str, page_index: int, zoom: float, rotation: int,
             document.authenticate(password)
         page = document.load_page(page_index)
         scale = (BASE_DPI / 72.0) * (zoom / 100.0) * dpr
+        requested = scale
+        scale = min(scale, (24_000_000 / max(1, page.rect.width * page.rect.height)) ** .5,
+                    24000 / max(1, page.rect.width, page.rect.height))
+        dpr *= scale / requested
         matrix = fitz.Matrix(scale, scale).prerotate(rotation)
         pixmap = page.get_pixmap(matrix=matrix, alpha=False)
 
@@ -83,14 +83,23 @@ def render_page_payload(path: str, page_index: int, zoom: float, rotation: int,
             width, height = height, width
 
         hits = page.search_for(search) if search else []
-        boxes = []
-        for rect_hit in hits:
-            mapped = rect_hit * matrix
-            boxes.append((mapped.x0, mapped.y0, mapped.width, mapped.height))
-        payload = pixmap.tobytes("png")
+        # Copy before releasing MuPDF's sample buffer. QPixmap stays on the GUI thread.
+        image = QtGui.QImage(pixmap.samples_mv, pixmap.width, pixmap.height, pixmap.stride,
+                             QtGui.QImage.Format.Format_RGB888).copy()
+        if invert_colors:
+            image.invertPixels()
+        if hits:
+            painter = QtGui.QPainter(image)
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.setBrush(QtGui.QColor(255, 214, 0, 95))
+            for hit in hits:
+                mapped = hit * page.rotation_matrix * matrix
+                painter.drawRect(QtCore.QRectF(mapped.x0 - pixmap.x, mapped.y0 - pixmap.y,
+                                               mapped.width, mapped.height))
+            painter.end()
         document.close()
         return {
-            "png": payload,
+            "image": image,
             "page": page_index,
             "generation": generation,
             "zoom": zoom,
@@ -98,8 +107,6 @@ def render_page_payload(path: str, page_index: int, zoom: float, rotation: int,
             "dpr": dpr,
             "size": (width, height),
             "hits": len(hits),
-            "boxes": boxes,
-            "invert": bool(invert_colors),
         }
     except Exception as exc:  # noqa: BLE001
         if document is not None:
@@ -163,7 +170,10 @@ class PDFViewerWidget(QtWidgets.QWidget):
         self._search_pages: List[int] = []
         self._search_total = 0
         self._search_index = 0
-        self._cache: "OrderedDict[tuple, QtGui.QPixmap]" = OrderedDict()
+        self._cache = OrderedDict()
+        self._render_active = False
+        self._pending_render = False
+        self._displayed_page = None
         self._drag_origin: Optional[QtCore.QPoint] = None
         self._drag_scroll: Optional[Tuple[int, int]] = None
         self._pan_widget: Optional[QtWidgets.QWidget] = None
@@ -473,6 +483,8 @@ class PDFViewerWidget(QtWidgets.QWidget):
             self.status.setText("Не удалось открыть PDF")
             return
         self._render_generation += 1
+        self._pending_render = False
+        self._displayed_page = None
         self._search_generation += 1
         self.current_file_path = None
         self.total_pages = 0
@@ -750,15 +762,20 @@ class PDFViewerWidget(QtWidgets.QWidget):
     def _request_render(self):
         if not self.current_file_path or self.total_pages <= 0:
             return
+        self._render_generation += 1
+        self._pending_render = False
         key = self._cache_key()
         cached = self._cache.get(key)
         if cached is not None:
             self._cache.move_to_end(key)
-            self._apply_pixmap(cached, self.zoom, self.rotation,
-                               self._page_sizes.get(self.current_page, self._page_pt))
+            pixmap, size, hits = cached
+            self._apply_pixmap(pixmap, self.zoom, self.rotation, size, hits)
             self._stop_loading_overlay()
             return
-        self._render_generation += 1
+        if self._render_active:
+            self._pending_render = True
+            return
+        self._render_active = True
         self.status.setText(f"Страница {self.current_page + 1} из {self.total_pages}"
                             f" · рендеринг…")
         generation = self._render_generation
@@ -775,13 +792,7 @@ class PDFViewerWidget(QtWidgets.QWidget):
             path, page, zoom, rotation, dpr, generation, term, password, invert),
             parent=self,
             on_done=self._render_finished,
-            on_error=lambda message: self._render_failed(message, generation))
-
-    def _render_failed(self, message: str, generation: int):
-        if generation != self._render_generation:
-            return
-        self._stop_loading_overlay()
-        self.status.setText(f"Ошибка рендера: {message}")
+            on_error=lambda message: self._render_finished({"generation": generation, "error": message}))
 
     def _stop_loading_overlay(self):
         overlay = getattr(self, '_loading_overlay', None)
@@ -790,6 +801,10 @@ class PDFViewerWidget(QtWidgets.QWidget):
 
     @QtCore.pyqtSlot(object)
     def _render_finished(self, payload: dict):
+        self._render_active = False
+        if self._pending_render:
+            self._request_render()
+            return
         if not isinstance(payload, dict):
             return
         if payload.get("generation") != self._render_generation:
@@ -800,30 +815,20 @@ class PDFViewerWidget(QtWidgets.QWidget):
             return
         if payload.get("page") != self.current_page:
             return
-        image = QtGui.QImage.fromData(payload["png"], "PNG")
+        image = payload["image"]
         if image.isNull():
             self._stop_loading_overlay()
             self.status.setText("Не удалось отобразить страницу")
             return
-        if payload.get("invert"):
-            image.invertPixels()
-        boxes = payload.get("boxes") or []
-        if boxes:
-            painter = QtGui.QPainter(image)
-            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(QtCore.Qt.PenStyle.NoPen)
-            painter.setBrush(QtGui.QColor(255, 214, 0, 95))
-            for x0, y0, width, height in boxes:
-                painter.drawRect(QtCore.QRectF(x0, y0, width, height))
-            painter.end()
         pixmap = QtGui.QPixmap.fromImage(image)
         pixmap.setDevicePixelRatio(float(payload.get("dpr", 1.0)))
         size = tuple(payload.get("size") or self._page_pt)
         self._page_sizes[self.current_page] = (float(size[0]), float(size[1]))
         self._page_pt = (float(size[0]), float(size[1]))
         if pixmap.width() * pixmap.height() <= CACHE_MAX_PIXELS:
-            self._cache[self._cache_key()] = pixmap
-            while len(self._cache) > CACHE_LIMIT:
+            self._cache[self._cache_key()] = (pixmap, size, payload["hits"])
+            while (len(self._cache) > CACHE_LIMIT or
+                   sum(p.width() * p.height() for p, _, _ in self._cache.values()) > CACHE_MAX_PIXELS):
                 self._cache.popitem(last=False)
         self._apply_pixmap(pixmap, float(payload.get("zoom", self.zoom)),
                            int(payload.get("rotation", self.rotation)),
@@ -835,19 +840,26 @@ class PDFViewerWidget(QtWidgets.QWidget):
                       size_pt: Tuple[float, float], hits: int = 0):
         self._page_pt = size_pt
         width, height = self._display_size(zoom)
+        same_page = self._displayed_page == self.current_page
+        self._displayed_page = self.current_page
+        bars = self.scroll.horizontalScrollBar(), self.scroll.verticalScrollBar()
+        offsets = [bar.value() / max(1, bar.maximum()) for bar in bars]
         self.pdf_label.setFixedSize(width, height)
         self.pdf_label.setPixmap(pixmap)
-        self.pdf_label.setText("")
         self.page_changed.emit(self.current_page + 1, self.total_pages)
-        self._scroll_to_page_top()
+        generation = self._render_generation
+
+        def restore():
+            if not sip.isdeleted(self) and generation == self._render_generation:
+                for bar, offset in zip(bars, offsets):
+                    bar.setValue(round(bar.maximum() * offset) if same_page else 0)
+
+        QtCore.QTimer.singleShot(0, restore)
         self._update_status(hits)
         if self._fit_mode:
             available = self.scroll.viewport().width() - PAGE_MARGIN * 2 - 18
             if available > 120 and abs(width - available) > 2:
                 self._fit_timer.start()
-
-    def _scroll_to_page_top(self):
-        QtCore.QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(0))
 
     def _update_status(self, hits: int = 0):
         width, height = self._page_pt
@@ -1132,6 +1144,8 @@ class PDFViewerWidget(QtWidgets.QWidget):
         self._metadata_generation = getattr(self, '_metadata_generation', 0) + 1
         self._stop_loading_overlay()
         self._render_generation += 1
+        self._pending_render = False
+        self._displayed_page = None
         self._search_generation += 1
         self.document_closed.emit()
         super().closeEvent(event)

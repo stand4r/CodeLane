@@ -75,6 +75,7 @@ class ProviderSpec:
     # round's ``reasoning_content`` back with tool calls — even an empty one —
     # and answers 400 otherwise. See ``AIService.reasoning_required``.
     thinking_by_default: bool = False
+    llama: dict | None = field(default=None, repr=False, compare=False)
 
     @property
     def default_model(self) -> str:
@@ -456,6 +457,7 @@ def spec_from_custom(entry: dict) -> ProviderSpec:
             model_id = str(item["id"]).strip()
             models.append(_m(model_id, str(item.get("label") or model_id)))
     kind = KIND_ANTHROPIC if str(entry.get("kind") or "") == KIND_ANTHROPIC else KIND_OPENAI
+    llama = entry.get("llama") if isinstance(entry.get("llama"), dict) else None
     provider_id = str(entry.get("id") or "").strip()
     name = str(entry.get("name") or "Свой провайдер").strip() or "Свой провайдер"
     return ProviderSpec(
@@ -463,6 +465,8 @@ def spec_from_custom(entry: dict) -> ProviderSpec:
         label=name,
         kind=kind,
         base_url=str(entry.get("base_url") or "").strip().rstrip("/"),
+        llama=llama,
+        local=llama is not None,
         models=models,
         hint="Свой провайдер: адрес, модели и ключ заданы в настройках.",
         credential_group=f"custom:{provider_id}",

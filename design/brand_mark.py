@@ -5,6 +5,7 @@ import math
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 from ui.designer import designer_form
+from design.colors import workbench_accent
 
 
 def _monogram() -> QtGui.QPainterPath:
@@ -41,14 +42,14 @@ def mark_width(height: float) -> float:
     return height * _BOUNDS.width() / _BOUNDS.height()
 
 
-def paint_mark(painter: QtGui.QPainter, rect: QtCore.QRectF, *, light=False) -> None:
+def paint_mark(painter: QtGui.QPainter, rect: QtCore.QRectF, *, light=False, ink=None) -> None:
     scale = min(rect.width() / _BOUNDS.width(), rect.height() / _BOUNDS.height())
     painter.save()
     painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
     painter.translate(rect.center())
     painter.scale(scale, scale)
     painter.translate(-_BOUNDS.center())
-    painter.fillPath(_MARK, _LIGHT_INK if light else MARK_INK)
+    painter.fillPath(_MARK, ink or (_LIGHT_INK if light else MARK_INK))
     painter.restore()
 
 
@@ -92,8 +93,7 @@ class KvelyraMark(QtWidgets.QWidget):
 
     def paintEvent(self, event):
         painter = QtGui.QPainter(self)
-        paint_mark(painter, QtCore.QRectF(self.rect()),
-                   light=self.palette().window().color().lightness() >= 128)
+        paint_mark(painter, QtCore.QRectF(self.rect()), ink=QtGui.QColor(workbench_accent()))
         painter.end()
 
 
@@ -105,25 +105,34 @@ class KvelyraLockup(QtWidgets.QWidget):
         super().__init__(parent)
         self.setObjectName("welcomeBrand")
         self.setAutoFillBackground(False)
-        self._font = wordmark_font(34)
+        self.setAccessibleName(_WORD)
+        self.set_compact(False)
+
+    def set_compact(self, compact):
+        from app.ui_scale import scale_px
+        size = scale_px(38 if compact else 56)
+        if hasattr(self, "_font") and self._font.pixelSize() == size:
+            return
+        self._font = wordmark_font(size)
         self._layout = self._measure()
         self.setFixedSize(self._layout["size"])
 
     def _measure(self) -> dict:
-        mark_h = 38.0
-        gap = 12.0
+        mark_h = self._font.pixelSize() * .77
+        gap = self._font.pixelSize() * .05
         margin = 6.0
         width = mark_width(mark_h)
         ink = QtGui.QPainterPath()
-        ink.addText(0, 0, self._font, _WORD)
+        ink.addText(0, 0, self._font, _WORD[1:])
         bounds = ink.boundingRect()
-        baseline = mark_h / 2 - bounds.center().y()
+        baseline = mark_h * .98
         text_x = width + gap - bounds.x()
         top = min(0.0, baseline + bounds.top())
         bottom = max(mark_h, baseline + bounds.bottom())
         right = text_x + bounds.right()
         shift_x = margin
         shift_y = margin - top
+        ink.translate(text_x + shift_x, baseline + shift_y)
         return {
             "size": QtCore.QSize(
                 math.ceil(right + shift_x + margin),
@@ -131,7 +140,7 @@ class KvelyraLockup(QtWidgets.QWidget):
             ),
             "mark": QtCore.QPointF(shift_x, shift_y),
             "mark_h": mark_h,
-            "text": QtCore.QPointF(text_x + shift_x, baseline + shift_y),
+            "text": ink,
         }
 
     def paintEvent(self, event):
@@ -141,10 +150,8 @@ class KvelyraLockup(QtWidgets.QWidget):
         painter.setRenderHint(QtGui.QPainter.RenderHint.TextAntialiasing, True)
         h = layout["mark_h"]
         paint_mark(painter, QtCore.QRectF(layout["mark"], QtCore.QSizeF(mark_width(h), h)),
-                   light=self.palette().window().color().lightness() >= 128)
-        text = QtGui.QPainterPath()
-        text.addText(layout["text"], self._font, _WORD)
+                   ink=QtGui.QColor(workbench_accent()))
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(self.palette().windowText())
-        painter.drawPath(text)
+        painter.drawPath(layout["text"])
         painter.end()

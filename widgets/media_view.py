@@ -26,15 +26,41 @@ class ZoomGraphicsView(QtWidgets.QGraphicsView):
         self._checker = self._make_checker()
         self.setBackgroundBrush(self._checker)
 
-    @staticmethod
-    def _make_checker():
+    def _make_checker(self):
         tile = QtGui.QPixmap(16, 16)
-        tile.fill(QtGui.QColor("#f4f1ea"))
+        base = self.palette().window().color()
+        shade = base.lighter(125) if base.lightness() < 128 else base.darker(108)
+        tile.fill(base)
         painter = QtGui.QPainter(tile)
-        painter.fillRect(0, 0, 8, 8, QtGui.QColor("#e4e0d6"))
-        painter.fillRect(8, 8, 8, 8, QtGui.QColor("#e4e0d6"))
+        painter.fillRect(0, 0, 8, 8, shade)
+        painter.fillRect(8, 8, 8, 8, shade)
         painter.end()
         return QtGui.QBrush(tile)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.Type.PaletteChange and hasattr(self, "_checker"):
+            self._checker = self._make_checker()
+            self.setBackgroundBrush(self._checker)
+
+    def rotate_right(self):
+        if self._item is None:
+            return
+        item = self._item
+        item.setTransformOriginPoint(item.boundingRect().center())
+        item.setRotation((item.rotation() + 90) % 360)
+        self.scene().setSceneRect(item.sceneBoundingRect())
+        if self._fit_on_resize:
+            self.fit_view()
+        else:
+            self.centerOn(item)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self.actual_size() if self._fit_on_resize else self.fit_view()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def show_item(self, item):
         self.scene().clear()
@@ -54,7 +80,10 @@ class ZoomGraphicsView(QtWidgets.QGraphicsView):
             return
         self._fit_on_resize = True
         self.resetTransform()
-        self.fitInView(self._item, QtCore.Qt.AspectRatioMode.KeepAspectRatio)
+        self.fitInView(self._item.sceneBoundingRect(), QtCore.Qt.AspectRatioMode.KeepAspectRatio)
+        if isinstance(self._item, QtWidgets.QGraphicsPixmapItem) and self.transform().m11() > 1:
+            self.resetTransform()
+        self.centerOn(self._item)
         self._emit_zoom()
 
     def actual_size(self):

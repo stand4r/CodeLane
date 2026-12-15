@@ -166,6 +166,21 @@ def parse_servers(text: str) -> List[MCPServerConfig]:
     return servers
 
 
+def _duplicates_json(text, encoded, structured):
+    stripped = text.strip()
+    if stripped == encoded or (isinstance(structured, str) and text == structured):
+        return True
+    if not stripped.startswith(("{", "[")):
+        return False
+    try:
+        parsed = json.loads(stripped)
+        # Preserve boolean vs numeric types, even though True == 1 in Python.
+        return (parsed == structured and
+                json.dumps(parsed, sort_keys=True) == json.dumps(structured, sort_keys=True))
+    except (ValueError, RecursionError):
+        return False
+
+
 class MCPClient:
     """A single MCP server connection (stdio process or HTTP endpoint)."""
 
@@ -431,6 +446,10 @@ class MCPClient:
         self.tools = self.list_tools() if "tools" in self.capabilities else []
         return self.tools
 
+    def matches_workspace(self, roots):
+        """The current connection advertised a fixed set of workspace roots."""
+        return self._root_list() == roots
+
     def refresh_tools(self):
         """Refresh a cached catalogue once the server reports a change."""
         if self._proc is not None and self._proc.poll() is not None:
@@ -480,10 +499,12 @@ class MCPClient:
                 break
         return {"contents": items, "truncated": truncated}
 
-    def list_prompts(self, cursor=""):
+    def list_prompts(self, cursor="", *, offset=0):
         result = self.request("prompts/list", {"cursor": cursor} if cursor else {})
         prompts = []
-        for item in result.get("prompts") or []:
+        page = result.get("prompts") or []
+        end = offset + 50
+        for item in page[offset:end]:
             if not isinstance(item, dict) or not item.get("name"):
                 continue
             arguments = [str(arg.get("name")) for arg in item.get("arguments") or []
@@ -491,9 +512,8 @@ class MCPClient:
             prompts.append({"name": str(item["name"])[:200],
                             "description": str(item.get("description") or "")[:500],
                             "arguments": arguments[:20]})
-            if len(prompts) == 50:
-                break
-        return {"prompts": prompts, "nextCursor": result.get("nextCursor")}
+        return {"prompts": prompts, "nextOffset": end if end < len(page) else None,
+                "nextCursor": (cursor or None) if end < len(page) else result.get("nextCursor")}
 
     def get_prompt(self, name, arguments=None):
         params = {"name": name}
@@ -560,16 +580,18 @@ class MCPClient:
                     chunks.append(json.dumps(item, ensure_ascii=False)[:2000])
             else:
                 chunks.append(str(item))
-        if result.get("isError"):
-            return "Ошибка инструмента: " + ("\n".join(chunks) or "без описания")
         structured = result.get("structuredContent")
         if structured is not None:
-            try:
-                chunks.append("Структурированный результат:\n" +
-                              json.dumps(structured, ensure_ascii=False, separators=(",", ":")))
-            except (TypeError, ValueError):
-                chunks.append("Структурированный результат: " + str(structured))
-        combined = "\n".join(c for c in chunks if c).strip() or "Готово."
+            # Some servers supply the same JSON again in a text block. Keep
+            # complementary prose, but only one copy of the structured value.
+            data = json.dumps(structured, ensure_ascii=False, separators=(",", ":"))
+            chunks = [chunk for chunk in chunks if not _duplicates_json(chunk, data, structured)]
+            chunks.append(("Структурированный результат:\n" if any(chunks) else "") + data)
+        combined = "\n".join(c for c in chunks if c).strip()
+        if result.get("isError"):
+            combined = "Ошибка инструмента: " + (combined or "без описания")
+        elif not combined:
+            combined = "Готово."
         if len(combined) > 1_000_000:
             combined = combined[:1_000_000] + "\n… (результат MCP обрезан)"
         return combined
@@ -646,9 +668,9 @@ def prompt_tools(servers):
     return [
         {"type": "function", "function": {
             "name": "mcp_list_prompts",
-            "description": "Список шаблонов запросов MCP-сервера. Продолжай с nextCursor, если он задан.",
+            "description": "Шаблоны MCP. Продолжай с nextCursor и nextOffset, если заданы.",
             "parameters": {"type": "object", "required": ["server"], "properties": {
-                "server": server, "cursor": {"type": "string"}}},
+                "server": server, "cursor": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}}},
         }},
         {"type": "function", "function": {
             "name": "mcp_get_prompt",
@@ -674,9 +696,10 @@ def run_prompt_tool(servers, name, payload):
         raise MCPError("Сервер не подключён или не объявил шаблоны.")
     if name == "mcp_list_prompts":
         cursor = payload.get("cursor", "")
-        if not isinstance(cursor, str):
-            raise MCPError("cursor шаблонов должен быть строкой.")
-        value = client.list_prompts(cursor)
+        offset = payload.get("offset", 0)
+        if not isinstance(cursor, str) or type(offset) is not int or offset < 0:
+            raise MCPError("Нужны строка cursor и целое offset от 0.")
+        value = client.list_prompts(cursor, offset=offset)
     elif name == "mcp_get_prompt":
         prompt_name = payload.get("name")
         arguments = payload.get("arguments") or {}
@@ -687,7 +710,7 @@ def run_prompt_tool(servers, name, payload):
         value = client.get_prompt(prompt_name, {str(k): str(v) for k, v in arguments.items()})
     else:
         raise MCPError("Неизвестный инструмент шаблонов. Доступны mcp_list_prompts и mcp_get_prompt.")
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def run_resource_tool(servers, name, payload):
@@ -716,7 +739,7 @@ def run_resource_tool(servers, name, payload):
             f"Неизвестный инструмент ресурсов: {name}. "
             "Доступны mcp_list_resources и mcp_read_resource."
         )
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def run_tool(servers: Dict[str, MCPClient], tool_name: str,

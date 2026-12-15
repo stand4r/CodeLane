@@ -21,22 +21,17 @@ from core.project_tasks import (
     refresh_anchor,
     resolve_anchor_path,
 )
-from design.icons import line_icon, set_line_icon
+from design.icons import IconLabel, line_icon, set_line_icon
+from widgets.FocusWorkbench import tool
 
 logger = logging.getLogger(__name__)
 
-# Иконка и цвет метки для каждого вида привязки задачи.
+# Иконка метки для каждого вида привязки задачи.
 ANCHOR_ICONS = {
     "symbol": "code",
     "code": "code",
     "document": "document",
     "asset": "bookmark",
-}
-ANCHOR_COLORS = {
-    "symbol": "#7EE787",
-    "code": "#5EA6FF",
-    "document": "#E3B341",
-    "asset": "#C9A0FF",
 }
 
 
@@ -79,7 +74,7 @@ class CheckCircleButton(QtWidgets.QAbstractButton):
             painter.drawLine(p1, p2)
             painter.drawLine(p2, p3)
         else:
-            border_color = QtGui.QColor(workbench_accent() if self._hovered else "#6E7681")
+            border_color = QtGui.QColor(workbench_accent() if self._hovered else self.palette().placeholderText().color().name())
             painter.setPen(QtGui.QPen(border_color, 1.8))
             painter.setBrush(QtGui.QColor(workbench_accent() if self._hovered else "transparent"))
             if self._hovered:
@@ -142,11 +137,11 @@ class StarButton(QtWidgets.QAbstractButton):
         poly = QtGui.QPolygonF(points)
 
         if self.isChecked():
-            painter.setPen(QtGui.QPen(QtGui.QColor("#FFB900"), 1.2))
-            painter.setBrush(QtGui.QColor("#FFB900"))
+            painter.setPen(QtGui.QPen(QtGui.QColor(workbench_accent()), 1.2))
+            painter.setBrush(QtGui.QColor(workbench_accent()))
             painter.drawPolygon(poly)
         else:
-            color = QtGui.QColor("#FFB900" if self._hovered else "#6E7681")
+            color = QtGui.QColor(workbench_accent() if self._hovered else self.palette().placeholderText().color().name())
             painter.setPen(QtGui.QPen(color, 1.4))
             painter.setBrush(QtGui.QColor(255, 185, 0, 35) if self._hovered else Qt.BrushStyle.NoBrush)
             painter.drawPolygon(poly)
@@ -179,7 +174,7 @@ class AnchorChip(QtWidgets.QToolButton):
             self.setVisible(False)
             return
         kind = self.anchor.kind or "code"
-        color = ANCHOR_COLORS.get(kind, "#5EA6FF")
+        color = workbench_accent()
         suffix = ""
         if self.state == "moved":
             suffix = " · перемещено"
@@ -195,22 +190,9 @@ class AnchorChip(QtWidgets.QToolButton):
             tooltip += "\nКлик — открыть место в проекте"
         self.setToolTip(tooltip)
         self.setVisible(True)
-        self.setStyleSheet(f"""
-            QToolButton#taskAnchorChip {{
-                color: {color};
-                background: rgba(255, 255, 255, 0.04);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 4px;
-                padding: 1px 6px;
-                font-size: 10px;
-                font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
-            }}
-            QToolButton#taskAnchorChip:hover {{
-                color: #FFFFFF;
-                background: rgba(0, 120, 212, 0.22);
-                border-color: {color};
-            }}
-        """)
+        self.setProperty("missing", self.state == "missing")
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(0)
 
 
 @designer_form
@@ -264,15 +246,7 @@ class TaskCardWidget(QtWidgets.QFrame):
 
         if self.task.priority in ("urgent", "high") and not self.task.is_done:
             prio_lbl = QtWidgets.QLabel("Срочно" if self.task.priority == "urgent" else "Высокий")
-            prio_lbl.setStyleSheet("""
-                background: #3A1D1D;
-                color: #F85149;
-                border: 1px solid #6E2626;
-                border-radius: 4px;
-                padding: 1px 6px;
-                font-size: 10px;
-                font-weight: bold;
-            """)
+            prio_lbl.setObjectName("taskPriority")
             meta_layout.addWidget(prio_lbl)
 
         if self.task.source == "scenario" and not self.task.is_done:
@@ -282,19 +256,12 @@ class TaskCardWidget(QtWidgets.QFrame):
 
         if self.task.status == "doing" and not self.task.is_done:
             doing_lbl = QtWidgets.QLabel("В работе")
-            doing_lbl.setStyleSheet("""
-                background: #1C2D42;
-                color: #58A6FF;
-                border: 1px solid #234E7B;
-                border-radius: 4px;
-                padding: 1px 6px;
-                font-size: 10px;
-                font-weight: 600;
-            """)
+            doing_lbl.setObjectName("taskInProgress")
             meta_layout.addWidget(doing_lbl)
 
-        meta_layout.addStretch()
-        body_layout.addLayout(meta_layout)
+        if meta_layout.count():
+            meta_layout.addStretch()
+            body_layout.addLayout(meta_layout)
 
         state = getattr(self.task, "anchor_state", "ok")
         self.anchor_chip = AnchorChip(self.task.anchor, state=state, parent=self)
@@ -434,26 +401,36 @@ class TodoPanel(QtWidgets.QWidget):
 
         top_row.addStretch()
 
-        self.btn_refresh = QtWidgets.QToolButton()
-        self.btn_refresh.setToolTip("Обновить задачи")
-        set_line_icon(self.btn_refresh, "refresh", size=14)
-        self.btn_refresh.setObjectName("msGhostBtn")
-        self.btn_refresh.clicked.connect(self.refresh_tasks)
+        self.btn_refresh = tool(self, "reload", "Обновить задачи", self.refresh_tasks)
         top_row.addWidget(self.btn_refresh)
 
         self.btn_more = QtWidgets.QToolButton()
         self.btn_more.setToolTip("Дополнительно")
         set_line_icon(self.btn_more, "more", size=14)
-        self.btn_more.setObjectName("msGhostBtn")
+        self.btn_more.setObjectName("focusAction")
         self.btn_more.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self._build_more_menu()
         top_row.addWidget(self.btn_more)
+        if hasattr(self.main_window, "toggle_sidebar"):
+            top_row.addWidget(tool(self, "close", "Скрыть панель", self.main_window.toggle_sidebar))
 
         header_layout.addLayout(top_row)
 
         self.subtitle_lbl = QtWidgets.QLabel(self._get_formatted_date())
         self.subtitle_lbl.setObjectName("todoSubtitle")
-        header_layout.addWidget(self.subtitle_lbl)
+        info = QtWidgets.QHBoxLayout()
+        info.addWidget(self.subtitle_lbl, 1)
+        self.progress_label = QtWidgets.QLabel()
+        self.progress_label.setObjectName("todoProgressLabel")
+        info.addWidget(self.progress_label)
+        header_layout.addLayout(info)
+        self.progress = QtWidgets.QProgressBar()
+        self.progress.setObjectName("todoProgress")
+        self.progress.setAccessibleName("Выполнено задач")
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(3)
+        header_layout.addSpacing(4)
+        header_layout.addWidget(self.progress)
 
         main_layout.addLayout(header_layout)
 
@@ -465,7 +442,7 @@ class TodoPanel(QtWidgets.QWidget):
 
         input_row = QtWidgets.QHBoxLayout()
         input_row.setContentsMargins(0, 0, 0, 0)
-        input_row.setSpacing(8)
+        input_row.setSpacing(4)
 
         add_button = QtWidgets.QToolButton()
         add_button.setObjectName("msGhostBtn")
@@ -588,7 +565,7 @@ class TodoPanel(QtWidgets.QWidget):
             self.anchor_hint.setText(f"Метка: {anchor.label}")
             self.anchor_hint.setToolTip(anchor.describe)
         else:
-            self.anchor_hint.setText("Без привязки к месту в проекте")
+            self.anchor_hint.setText("Без привязки")
             self.anchor_hint.setToolTip(
                 "Откройте файл или документ и включите метку, чтобы задача привязалась к объекту кода"
             )
@@ -708,6 +685,12 @@ class TodoPanel(QtWidgets.QWidget):
         active_count = sum(1 for t in all_tasks if not t.is_done)
         has_urgent = any(t.priority in ("urgent", "high") and not t.is_done for t in all_tasks)
 
+        total = len(all_tasks)
+        self.progress.setVisible(total > 0)
+        self.progress.setRange(0, max(1, total))
+        self.progress.setValue(total - active_count)
+        self.progress_label.setText(f"{total - active_count} / {total}" if total else "")
+        self.progress_label.setToolTip("Выполнено задач")
         self.task_count_changed.emit(active_count, has_urgent)
 
         ordered = list(all_tasks)
@@ -730,7 +713,7 @@ class TodoPanel(QtWidgets.QWidget):
         if done_tasks:
             done_header_btn = QtWidgets.QPushButton()
             set_line_icon(done_header_btn, "chevron-right" if self.completed_collapsed else "chevron-down", size=16)
-            done_header_btn.setText("Завершено")
+            done_header_btn.setText(f"Завершено  ·  {len(done_tasks)}")
             done_header_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             done_header_btn.setObjectName("taskDoneHeader")
             done_header_btn.clicked.connect(self._toggle_completed_section)
@@ -755,8 +738,7 @@ class TodoPanel(QtWidgets.QWidget):
             empty_l.setSpacing(10)
             empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            icon_lbl = QtWidgets.QLabel()
-            icon_lbl.setPixmap(line_icon("checklist", workbench_accent()).pixmap(38, 38))
+            icon_lbl = IconLabel(38, line_icon("nav-todo", workbench_accent()))
             icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_l.addWidget(icon_lbl)
 
@@ -765,7 +747,7 @@ class TodoPanel(QtWidgets.QWidget):
             msg_title.setObjectName("dialogSectionTitle")
             empty_l.addWidget(msg_title)
 
-            msg_desc = QtWidgets.QLabel("Добавьте задачу, чтобы спланировать работу.")
+            msg_desc = QtWidgets.QLabel("Введите задачу выше и нажмите Enter.")
             msg_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
             msg_desc.setWordWrap(True)
             msg_desc.setObjectName("dialogHint")

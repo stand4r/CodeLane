@@ -1,8 +1,10 @@
-"""Local evidence for actions and test claims in a team task."""
+"""Local evidence for actions and test claims in an agent task."""
 
 import json
+import ntpath
 import os
 import re
+import shlex
 
 from services.ai_budget import clip_utf8
 
@@ -39,6 +41,29 @@ _DISK_EDIT_RESULTS = ("Создан файл", "Обновлён файл", "И�
 _BUFFER_EDIT_RESULTS = ("Правка применена во вкладке", "Открытая вкладка")
 
 
+def _test_invocation(command):
+    """Only credit an actual runner, not e.g. an install or echo mentioning pytest."""
+    try:
+        words = shlex.split(command.rsplit("&&", 1)[-1], posix=False)
+    except ValueError:
+        return False
+    if words and words[0] == "&":
+        words.pop(0)
+    if not words or any(word in {"|", "||", ";", "--help", "--version", "--collect-only", "--co"}
+                        for word in words):
+        return False
+    program = ntpath.basename(words[0].strip('"\'')).lower().removesuffix(".exe")
+    if program in {"pytest", "py.test"}:
+        return True
+    if re.fullmatch(r"python(?:w|[0-9.]+)?|py", program):
+        if "-m" not in words or "-c" in words:
+            return False
+        index = words.index("-m") + 1
+        return index < len(words) and words[index] in {"pytest", "unittest"}
+    return (program in {"npm", "pnpm", "yarn", "go", "cargo", "dotnet"}
+            and (words[1:2] == ["test"] or words[1:3] == ["run", "test"]))
+
+
 class TaskEvidence:
     def __init__(self, goal, root=None):
         self.change_requested = bool(_CHANGE.search(goal))
@@ -55,6 +80,31 @@ class TaskEvidence:
     def _path_key(self, path):
         return os.path.normcase(os.path.abspath(os.path.join(self.root, path)))
 
+    def restore_changes(self, paths, buffers):
+        # Previous command sessions and test outcomes never carry over.
+        self.changed_files.update(paths)
+        self.unsaved.update(self._path_key(path) for path in buffers)
+
+    def is_unsaved(self, path):
+        return self._path_key(path) in self.unsaved
+
+    def tests_passed(self):
+        current = self._current_tests()
+        return bool(current) and all(type(code) is int and code == 0 for code in current)
+
+    def check_summary(self):
+        if not self.tests:
+            return ""
+        current = self._current_tests()
+        if not current:
+            return ("Тесты не учитывают несохранённые правки" if self.unsaved else
+                    "После последней правки тесты не запускались")
+        if any(type(code) is int and code != 0 for code in current):
+            return "Есть неуспешные запуски тестов"
+        if self.tests_passed():
+            return "Тестовые команды завершились с кодом 0"
+        return "Завершение тестов не подтверждено"
+
     def test_preflight(self, name, args):
         command = str(args.get("command") or args.get("cmd") or "")
         if self.unsaved and (name in {"run_project_tests", "pytest"} or (
@@ -70,7 +120,12 @@ class TaskEvidence:
         if not isinstance(value, str):
             return
         if name == "apply_patch":
-            for change in self._object(value).get("changes", []):
+            changes = self._object(value).get("changes")
+            if not isinstance(changes, list):
+                return
+            for change in changes:
+                if not isinstance(change, dict) or not isinstance(change.get("path"), str):
+                    continue
                 self.changed_files.add(change["path"])
                 if change.get("unsaved"):
                     self.unsaved.add(self._path_key(change["path"]))
@@ -111,7 +166,7 @@ class TaskEvidence:
             command = str(args.get("command") or args.get("cmd") or result.get("command", ""))
             if result.get("started") and (not result.get("completed") or result.get("exit_code") == 0):
                 self.terminal_launch = command
-            if name not in {"run_project_tests", "pytest"} and not _TEST_COMMAND.search(command):
+            if name not in {"run_project_tests", "pytest"} and not _test_invocation(command):
                 return
             if result:
                 code = result.get("exit_code") if result.get("completed") else None
@@ -160,7 +215,7 @@ class TaskEvidence:
                 if revision == self.revision and not unsaved]
 
     def unconfirmed_test_claim(self, answer):
-        return ((_TEST_PASS.search(answer) and 0 not in self._current_tests())
+        return ((_TEST_PASS.search(answer) and not self.tests_passed())
                 or (_TEST_RUN.search(answer) and not any(code is not None for _, code, _, _ in self.tests.values())))
 
     def report(self):

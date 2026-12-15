@@ -18,6 +18,21 @@ LEGACY_GRAPHITE = {
     "text_secondary": "#9EA5AD",
 }
 
+PREVIOUS_GRAPHITE = {
+    "accent_color": "#F09A72",
+    "app_background": "#191918",
+    "editor_background": "#222220",
+    "sidebar_background": "#191918",
+    "panel_background": "#1E1E1C",
+    "input_background": "#2D2D2A",
+    "hover_background": "#343430",
+    "active_background": "#403F3B",
+    "selection_background": "#50382D",
+    "border_color": "#393935",
+    "text_primary": "#F2EFE9",
+    "text_secondary": "#B0ADA5",
+}
+
 THEMES = {
     "midnight": {
         "accent_color": "#5EA6FF",
@@ -48,18 +63,18 @@ THEMES = {
         "text_secondary": "#919CAE",
     },
     "graphite": {
-        "accent_color": "#F09A72",
-        "app_background": "#191918",
-        "editor_background": "#222220",
-        "sidebar_background": "#191918",
-        "panel_background": "#1E1E1C",
-        "input_background": "#2D2D2A",
-        "hover_background": "#343430",
-        "active_background": "#403F3B",
-        "selection_background": "#50382D",
-        "border_color": "#393935",
-        "text_primary": "#F2EFE9",
-        "text_secondary": "#B0ADA5",
+        "accent_color": "#F39770",
+        "app_background": "#1D1B1A",
+        "editor_background": "#1B1A19",
+        "sidebar_background": "#1D1B1A",
+        "panel_background": "#211F1D",
+        "input_background": "#292624",
+        "hover_background": "#332F2C",
+        "active_background": "#413A36",
+        "selection_background": "#52392F",
+        "border_color": "#46413E",
+        "text_primary": "#F3EFEB",
+        "text_secondary": "#BDB6AF",
     },
     "nord": {
         "accent_color": "#81A1C1",
@@ -92,11 +107,11 @@ THEMES = {
 }
 
 THEME_NAMES = {
-    "dark": "Dark",
+    "dark": "Графит",
     "midnight": "Midnight",
-    "graphite": "Graphite",
+    "graphite": "Уголь",
     "nord": "Nord",
-    "light": "Light",
+    "light": "Светлая",
 }
 
 TERMINAL_COLORS = {
@@ -113,6 +128,7 @@ TERMINAL_COLORS = {
         "path": "#1A5F8C",
         "error": "#B42318",
         "warning": "#8A6116",
+        "success": "#16734A",
     },
     "midnight": {
         "surface": "#121923",
@@ -127,6 +143,7 @@ TERMINAL_COLORS = {
         "path": "#7EB8E8",
         "error": "#E8877F",
         "warning": "#D4B06A",
+        "success": "#83D5AA",
     },
     "dark": {
         "surface": "#181C24",
@@ -141,20 +158,22 @@ TERMINAL_COLORS = {
         "path": "#6FA8E8",
         "error": "#E08078",
         "warning": "#C9A85E",
+        "success": "#89D7A6",
     },
     "graphite": {
-        "surface": "#1E1E1C",
-        "toolbar": "#262623",
-        "border": "#393935",
-        "hover": "#343430",
-        "selection": "#50382D",
-        "selected_text": "#F2EFE9",
-        "output": "#DDDAD2",
+        "surface": "#211F1D",
+        "toolbar": "#1D1B1A",
+        "border": "#46413E",
+        "hover": "#332F2C",
+        "selection": "#52392F",
+        "selected_text": "#F3EFEB",
+        "output": "#EDE9E3",
         "muted": "#ACA89E",
-        "accent": "#F09A72",
-        "path": "#A4C9BD",
+        "accent": "#F39770",
+        "path": "#B6D98D",
         "error": "#FF9186",
         "warning": "#E6BE79",
+        "success": "#88D4AC",
     },
     "nord": {
         "surface": "#3B4252",
@@ -169,6 +188,7 @@ TERMINAL_COLORS = {
         "path": "#88C0D0",
         "error": "#BF616A",
         "warning": "#EBCB8B",
+        "success": "#A3BE8C",
     },
 }
 

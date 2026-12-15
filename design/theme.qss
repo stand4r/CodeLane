@@ -95,8 +95,8 @@ QToolButton#windowClose:hover { background: #E81123; color: #FFFFFF; }
 
 /* Activity bar: 48px column, 48x48 hits, 24px icons, 2px left indicator */
 QToolButton#activityAction {
-    min-width: 38px; max-width: 38px;
-    min-height: 38px; max-height: 38px;
+    min-width: 17px;
+    min-height: 24px;
     padding: 0;
     margin: 0;
     border: 0;
@@ -206,15 +206,15 @@ QSpinBox:focus,
 QDoubleSpinBox:focus { border-color: #007FD4; }
 QLineEdit:disabled, QComboBox:disabled { color: #6E6E6E; }
 QComboBox::drop-down { border: none; background: transparent; width: 24px; }
-QComboBox::down-arrow { image: url(icons/chevron-down.png); width: 16px; height: 16px; }
+QComboBox::down-arrow { image: url(icons/chevron-down.svg); width: 16px; height: 16px; }
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
     border: none;
     background: transparent;
     width: 20px;
 }
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(icons/chevron-up.png); width: 12px; height: 12px; }
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(icons/chevron-down.png); width: 12px; height: 12px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(icons/chevron-up.svg); width: 12px; height: 12px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(icons/chevron-down.svg); width: 12px; height: 12px; }
 QComboBox QAbstractItemView {
     background: #252526;
     color: #CCCCCC;
@@ -302,266 +302,91 @@ QTabBar::tab:selected {
     color: @glass_text@;
 }
 
-/* Same fill as QTabBar#editorTabs::tab:selected and the editor pane. */
-QWidget#projectCenter,
-QWidget#projectCenterBody,
-QScrollArea#projectCenterScroll,
-QWidget#projectCenterViewport {
-    background: #1E1E1E;
-    color: @glass_text@;
+/* ---------- Start pages -------------------------------------------------- */
+QWidget#projectCenter, QWidget#startPageBody, QScrollArea#startPageScroll,
+QWidget#startPageViewport {
+    background: #1E1E1E; color: @glass_text@; border: none;
 }
-QFrame#centerCard {
-    background: @panel@;
-    border: 1px solid @soft_border@;
-    border-radius: 11px;
+QWidget#startPageContent, QWidget#startBanner, QWidget#centerMetricCell,
+QFrame#centerCard, QFrame#centerFooter {
+    background: transparent; border: none;
 }
-QFrame#centerCard QWidget#centerMetricCell {
-    background: transparent;
+QWidget#projectCenter QFrame#centerCard, QWidget#projectCenter QFrame#centerFooter {
+    border-top: 1px solid @soft_border@;
 }
-QWidget#projectCenter QWidget#centerMetricCell {
-    background: transparent;
+QLabel#centerOverline {
+    font-size: 11px; font-weight: 600; letter-spacing: 2px; color: @glass_focus@;
 }
-QLabel#centerTitle { color: @glass_text@; font-size: 21px; font-weight: 600; }
-QLabel#cardTitle {
-    color: @glass_text@;
-    font-size: 16px;
-    font-weight: 600;
-    min-width: 0px;
+QLabel#centerTitle {
+    font-size: 44px; font-weight: 400;
+    color: @glass_text@; padding-bottom: 2px;
 }
-QLabel#centerMuted { color: @muted_text@; font-size: 12px; }
-QLabel#centerValue { color: @glass_text@; font-size: 13px; }
-QLabel#summaryLabel {
-    color: @muted_text@;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
-    background: transparent;
+QLabel#centerTitle[compact="true"] { font-size: 32px; }
+QLabel#centerPath, QLabel#centerRunCommand, QLabel#centerBranch {
+    font-family: "@mono_font@", "Consolas", monospace; font-size: 13px; color: @muted_text@;
 }
-QLabel#summaryValue {
-    color: @glass_text@;
-    font-size: 14px;
-    font-weight: 600;
-    background: transparent;
+QLabel#cardTitle { color: @glass_text@; font-size: 16px; font-weight: 600; }
+QLabel#centerMuted, QLabel#centerGitMore, QLabel#summaryLabel {
+    color: @muted_text@; font-size: 12px;
 }
+QLabel#centerGitMore { padding-left: 8px; }
 QLabel#centerAnalysisValue {
-    color: @glass_text@;
-    font-size: 14px;
-    font-weight: 600;
+    color: @glass_text@; font-size: 16px; font-weight: 500;
 }
-QLabel#centerAnalysisValue:hover {
-    color: #58A6FF;
+QLabel#centerAnalysisValue:hover, QLabel#centerTaskTitle[link="true"]:hover {
+    color: @glass_focus@;
 }
-QFrame#centerSummaryDivider {
-    background: @glass_border@;
-    border: none;
-    max-height: 1px;
-    margin: 0;
+QFrame#centerTaskRow, QFrame#centerGitChangeRow {
+    background: transparent; border: none; border-radius: 6px; min-height: 32px;
 }
-QFrame#centerTaskRow {
-    background: @omni_pill_bg@;
-    border: 1px solid @glass_border@;
-    border-radius: 6px;
-}
-QFrame#centerTaskRow[done="true"] {
-    background: transparent;
-    border: none;
-}
-QFrame#centerTaskRow[doing="true"] {
-    background: #1a2433;
-    border-color: #234E7B;
-}
-QLabel#centerTaskTitle {
-    color: @glass_text@;
-    font-size: 13px;
-    background: transparent;
-}
-QLabel#centerTaskTitle[done="true"] { color: @muted_text@; }
-QLabel#centerTaskBadgeDoing {
-    color: #58A6FF;
-    background: #1C2D42;
-    border: 1px solid #234E7B;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
-}
-QLabel#centerTaskSection {
-    color: @muted_text@;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 2px 0 2px;
-    background: transparent;
-}
-QFrame#centerScenarioBlock {
-    background: #1A2330;
-    border: 1px solid #234E7B;
-    border-radius: 8px;
-    margin-bottom: 4px;
-}
-QLabel#centerScenarioPrefix {
-    color: @muted_text@;
-    font-size: 12px;
-    font-weight: 600;
-    background: transparent;
-}
-QLabel#centerScenarioName {
-    color: @glass_text@;
-    font-size: 13px;
-    font-weight: 600;
-    background: transparent;
-}
-QLabel#centerScenarioStep {
-    color: #58A6FF;
-    font-size: 12px;
-    font-weight: 600;
-    background: transparent;
-    padding-left: 2px;
-}
-QLabel#centerScenarioStep:hover {
-    color: #79B8FF;
-}
-QLabel#centerTaskTitle[link="true"]:hover {
-    color: #58A6FF;
-}
-QLabel#centerTaskAnchorMark {
-    color: #5EA6FF;
-    background: #1C2D42;
-    border: 1px solid #234E7B;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
-    font-family: "@mono_font@", "Cascadia Mono", "Consolas", monospace;
-}
-QFrame#centerGitChangeRow {
-    background: @omni_pill_bg@;
-    border: 1px solid @glass_border@;
-    border-radius: 6px;
-}
-QFrame#centerGitChangeRow[hover="true"] {
+QFrame#centerTaskRow:hover, QFrame#centerGitChangeRow[hover="true"] {
     background: @glass_hover@;
-    border-color: #3D4A5C;
 }
-QLabel#centerGitFileName {
-    color: @glass_text@;
-    font-size: 13px;
-    background: transparent;
+QLabel#centerTaskTitle, QLabel#centerGitFileName { color: @glass_text@; font-size: 13px; }
+QLabel#centerTaskTitle[done="true"], QLabel#centerTaskSection {
+    color: @muted_text@; font-size: 12px;
 }
-QLabel#centerGitBadgeModified {
-    color: #E3B341;
-    background: #3A2F14;
-    border: 1px solid #6B5420;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
-    min-width: 54px;
+QLabel#centerTaskSection { padding: 5px 0 2px 8px; }
+QLabel#centerTaskAnchorMark, QLabel#centerTaskBadgeDoing, QLabel#centerCount {
+    background: @glass_surface@; color: @muted_text@; border-radius: 5px; padding: 2px 6px;
+    font-size: 11px; font-weight: 500;
 }
-QLabel#centerGitBadgeAdded {
-    color: #3FB950;
-    background: #1A3A24;
-    border: 1px solid #2A6E3D;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
+QLabel#centerTaskBadgeDoing { color: @glass_focus@; }
+QLabel#centerGitBadgeNew, QLabel#centerGitBadgeAdded,
+QLabel#centerGitBadgeDeleted, QLabel#centerGitBadgeModified {
+    font-size: 12px; color: @terminal_success@;
 }
-QLabel#centerGitBadgeDeleted {
-    color: #F85149;
-    background: #3A1D1D;
-    border: 1px solid #6E2626;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
+QLabel#centerGitBadgeDeleted { color: @terminal_error@; }
+QLabel#centerGitBadgeModified { color: @terminal_warning@; }
+QFrame#centerRunProfilePill, QWidget#projectCenter QLineEdit {
+    background: @glass_surface@; border: 1px solid @soft_border@; border-radius: 8px;
 }
-QLabel#centerGitBadgeNew {
-    color: #A4AAB5;
-    background: #2A2D33;
-    border: 1px solid #3D434D;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 600;
-}
-QLabel#centerGitMore {
-    color: @muted_text@;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 2px 2px 0 2px;
-}
-QFrame#centerRunProfilePill {
-    background: @omni_pill_bg@;
-    border: 1px solid @glass_border@;
-    border-radius: 6px;
-}
-QLabel#centerRunBadge {
-    color: #58A6FF;
-    background: #1C2D42;
-    border: 1px solid #234E7B;
-    border-radius: 4px;
-    padding: 2px 7px;
-    font-size: 11px;
-    font-weight: 600;
-}
-QLabel#centerRunProfileName {
-    color: @glass_text@;
-    font-size: 13px;
-    font-weight: 600;
-    background: transparent;
-}
-QLabel#centerRunCommand {
-    color: @muted_text@;
-    font-size: 12px;
-    background: transparent;
-    font-family: "@mono_font@", "Cascadia Mono", "Consolas", monospace;
-}
-QWidget#projectCenter QPushButton#centerRunSecondaryButton {
-    background: transparent;
-    color: @muted_text@;
-    border: 1px solid @glass_border@;
-    font-weight: 500;
-}
-QWidget#projectCenter QPushButton#centerRunSecondaryButton:hover {
-    background: @glass_hover@;
-    color: @glass_text@;
-}
-QWidget#projectCenter QPushButton#primaryCenterButton:hover {
-    background: @accent_hover@;
-    border-color: @accent_hover@;
-}
-QWidget#projectCenter QLineEdit {
-    background: @omni_pill_bg@;
-    color: @glass_text@;
-    border: 1px solid @glass_border@;
-    border-radius: 6px;
-    padding: 0 8px;
-    min-height: 32px;
-}
+QLabel#centerRunProfileName { font-weight: 600; color: @glass_text@; }
+QLabel#centerRunCommand { font-size: 12px; }
+QWidget#projectCenter QLineEdit { color: @glass_text@; padding: 3px 9px; min-height: 28px; }
 QWidget#projectCenter QLineEdit:focus { border-color: @glass_focus@; }
 QWidget#projectCenter QPushButton {
-    background: #242424;
-    color: @glass_text@;
-    border: 1px solid @soft_border@;
-    border-radius: 7px;
-    min-height: 32px;
-    padding: 0 12px;
-    font-weight: 500;
+    font-size: 13px; color: @glass_text@; background: @glass_surface@;
+    border: 1px solid @soft_border@; padding: 3px 10px; min-height: 28px; border-radius: 7px;
 }
-QWidget#projectCenter QPushButton:hover { background: @glass_hover@; border-color: @glass_border@; }
+QWidget#projectCenter QPushButton#centerAction {
+    text-align: left; padding-left: 12px; min-height: 26px;
+}
+QWidget#projectCenter QPushButton#centerOpen { padding: 3px 14px; min-height: 30px; }
+QWidget#projectCenter QPushButton#centerIcon, QWidget#projectCenter QPushButton#centerLink {
+    background: transparent; border: 1px solid transparent; color: @muted_text@;
+    padding: 2px 5px; min-height: 22px;
+}
+QWidget#projectCenter QPushButton#centerIcon { min-width: 20px; padding: 2px 3px; }
+QWidget#projectCenter QPushButton#centerIcon:hover, QWidget#projectCenter QPushButton#centerLink:hover,
+QWidget#projectCenter QPushButton:hover { color: @glass_text@; background: @glass_hover@; }
+QWidget#projectCenter QPushButton:focus { border: 1px solid @glass_focus@; }
 QWidget#projectCenter QPushButton#primaryCenterButton {
-    background: #0078D4;
-    border-color: #0078D4;
-    color: @on_accent@;
-    font-weight: 600;
-    min-width: 96px;
+    background: @glass_focus@; border: none; color: @on_accent@;
+    font-weight: 600; padding: 4px 16px; border-radius: 7px;
 }
-QWidget#projectCenter QPushButton#centerAiButton {
-    margin-top: 4px;
-}
-QWidget#projectCenter QPushButton#centerRefreshButton {
-    min-width: 88px;
-}
+QWidget#projectCenter QPushButton#primaryCenterButton:hover { background: @accent_hover@; }
+QWidget#projectCenter QPushButton:pressed { background: @glass_border@; }
 QTabBar::close-button {
     image: url(icons/tab-close.svg);
     width: 16px; height: 16px;
@@ -773,42 +598,33 @@ QWidget#projectTaskManager {
     background: transparent;
 }
 QLabel#taskManagerSummary {
-    color: @muted_text@;
-    font-size: 12px;
-    padding: 2px 4px 6px;
-    background: transparent;
+    color: @muted_text@; font-size: 12px; background: transparent; padding: 0 6px;
+}
+QComboBox#taskManagerScope, QLineEdit#taskManagerFilter, QComboBox#scenarioPicker {
+    background: @glass_surface@; color: @glass_text@; border: 1px solid @soft_border@;
+    border-radius: 6px; min-height: 22px; padding: 3px 8px;
+}
+QComboBox#taskManagerScope, QComboBox#scenarioPicker { padding-right: 24px; }
+QComboBox#taskManagerScope:hover, QComboBox#scenarioPicker:hover {
+    background: @glass_hover@; border-color: @glass_border@;
+}
+QLineEdit#taskManagerFilter:focus, QComboBox#taskManagerScope:focus, QComboBox#scenarioPicker:focus {
+    border-color: @glass_focus@;
 }
 QTreeWidget#taskManagerTree {
-    background: @glass_menu@;
-    color: @glass_text@;
-    border: 1px solid @soft_border@;
-    border-radius: 8px;
-    padding: 4px 2px;
-    outline: none;
-    alternate-background-color: @glass_surface@;
+    background: transparent; color: @glass_text@; border: none; outline: none; padding: 0;
 }
 QTreeWidget#taskManagerTree::item {
-    min-height: 24px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: none;
+    min-height: 24px; padding: 2px 6px; border: none; border-radius: 0;
 }
-QTreeWidget#taskManagerTree::item:hover {
-    background: @glass_hover@;
-}
-QTreeWidget#taskManagerTree::item:selected {
-    background: @glass_focus@;
-    color: @on_accent@;
-}
+QTreeWidget#taskManagerTree::item:hover { background: @glass_hover@; }
+QTreeWidget#taskManagerTree::item:selected { background: #264F78; color: @glass_text@; }
 QTreeWidget#taskManagerTree QHeaderView::section {
-    background: @glass_surface@;
-    color: @muted_text@;
-    border: none;
-    border-bottom: 1px solid @soft_border@;
-    border-right: 1px solid @soft_border@;
-    padding: 4px 8px;
-    font-size: 11px;
-    font-weight: 600;
+    background: @glass_surface@; color: @muted_text@; border: none;
+    border-bottom: 1px solid @soft_border@; padding: 6px 8px; font-size: 11px; font-weight: 600;
+}
+QTreeWidget#taskManagerTree QHeaderView::section:hover {
+    background: @glass_hover@; color: @glass_text@;
 }
 
 /* Terminal: single-line strip with compact controls, no tab chrome in the
@@ -1086,14 +902,14 @@ QToolButton#aiStopButton:hover { background: #4A4A4C; }
 QLabel#aiStatusLine { color: @chat_warning@; font-size: 11px; padding: 0 2px 2px 2px; }
 /* Session metrics under the composer (answers · steps · tok/s · tokens · cache) */
 QLabel#aiStatsLine {
-    color: #AAAAAD;
+    color: @muted_text@;
     font-size: 11px;
     background: transparent;
     padding: 0 4px 2px 4px;
 }
 
 /* Queued messages hint inside the composer */
-QLabel#aiQueueChip {
+QPushButton#aiQueueChip {
     color: #8FB4D9;
     font-size: 11px;
     background: rgba(61, 111, 168, 0.18);
@@ -1400,7 +1216,9 @@ QFrame#welcomeAction, QFrame#welcomeProject {
     qproperty-cardBorder: @card_border@;
     qproperty-cardAccent: @glass_focus@;
 }
+QFrame#welcomeRule { background: @soft_border@; border: none; }
 QLabel#welcomeProjectName {
+    font-size: 14px;
     color: @glass_text@;
     font-weight: 500;
 }
@@ -1418,15 +1236,15 @@ QLabel#welcomeSectionTitle {
     padding: 6px 0 2px;
 }
 QLabel#welcomeShortcut { background: transparent; color: @muted_text@; font-size: 12px; }
-QPushButton#welcomeCommands {
-    padding: 2px 10px;
+QWidget#startBanner QPushButton#welcomeCommands {
+    padding: 7px 12px;
     border-radius: 7px;
     border: 1px solid @soft_border@;
-    background: transparent;
-    color: @muted_text@;
-    font-size: 12px;
+    background: @glass_surface@;
+    color: @glass_text@;
+    font-size: 13px;
 }
-QPushButton#welcomeCommands:hover, QPushButton#welcomeCommands:focus {
+QWidget#startBanner QPushButton#welcomeCommands:hover, QWidget#startBanner QPushButton#welcomeCommands:focus {
     background: @glass_hover@;
     color: @glass_text@;
     border-color: @glass_focus@;
@@ -1716,8 +1534,8 @@ QToolButton#gitBranchButton::menu-indicator { image: none; width: 0; }
 
 /* Project analysis is one scrollable surface. */
 QFrame#analysisSection {
-    background: @glass_surface@;
-    border: 1px solid @glass_border@;
+    background: @agent_card@;
+    border: 1px solid @soft_border@;
     border-radius: 8px;
 }
 QWidget#projectIntelligence QWidget#analysisSectionContent {
@@ -1733,11 +1551,13 @@ QWidget#projectIntelligence QHeaderView::section {
     border-color: @glass_border@;
 }
 QLabel#analysisSectionTitle {
+    font-size: 14px;
+    background: transparent;
     color: @glass_text@;
     font-weight: 600;
 }
 QFrame#analysisMetric {
-    background: @glass_hover@;
+    background: @glass_surface@;
     border: 1px solid @soft_border@;
     border-radius: 6px;
 }
@@ -1746,7 +1566,7 @@ QWidget#projectIntelligence {
     color: @glass_text@;
 }
 QWidget#projectIntelligence QLabel#intelligenceTitle {
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 600;
     color: @glass_text@;
     background: transparent;
@@ -1757,31 +1577,12 @@ QWidget#projectIntelligence QLabel#intelligenceStatus {
     background: transparent;
 }
 QWidget#projectIntelligence QToolButton#intelligenceHeaderBtn {
-    background: @glass_surface@;
-    color: @glass_text@;
-    border: 1px solid @soft_border@;
-    border-radius: 6px;
-    padding: 4px 10px;
-    min-height: 28px;
-    font-weight: 500;
+    background: @glass_surface@; color: @glass_text@; border: 1px solid @soft_border@;
+    border-radius: 6px; padding: 3px 9px; min-height: 23px; font-weight: 500;
 }
 QWidget#projectIntelligence QToolButton#intelligenceHeaderBtn:hover {
     background: @glass_hover@;
     border-color: @glass_border@;
-}
-QWidget#projectIntelligence QToolButton#intelligenceHeaderBtnPrimary {
-    background: @glass_focus@;
-    color: @on_accent@;
-    border: 1px solid @glass_focus@;
-    border-radius: 6px;
-    padding: 4px 10px;
-    min-height: 28px;
-    font-weight: 600;
-}
-QWidget#projectIntelligence QToolButton#intelligenceHeaderBtnPrimary:hover {
-    background: @glass_hover@;
-    border-color: @glass_text@;
-    color: @glass_text@;
 }
 QProgressBar#intelligenceProgress {
     background: @glass_surface@;
@@ -1812,7 +1613,7 @@ QLabel#analysisGradeHint {
     background: transparent;
 }
 QWidget#projectIntelligence QLabel#intelligenceMetricValue {
-    font-size: 15px;
+    font-size: 17px;
     font-weight: 600;
     color: @glass_text@;
     background: transparent;
@@ -1858,7 +1659,7 @@ QWidget#analysisChooser QLineEdit:focus {
     border-color: @glass_focus@;
 }
 QWidget#analysisChooser QLabel#analysisChooserTitle {
-    font-size: 23px;
+    font-size: 19px;
     font-weight: 600;
     color: @glass_text@;
 }
@@ -1880,9 +1681,9 @@ QWidget#analysisChooser QLabel#analysisChecksTitle {
     background: transparent;
 }
 QWidget#analysisChooser QFrame#analysisChecksPanel {
-    border: 1px solid @glass_border@;
+    border: 1px solid @soft_border@;
     border-radius: 8px;
-    background: @glass_surface@;
+    background: @agent_card@;
 }
 QWidget#analysisChooser QFrame#analysisGroupDivider {
     border: none;
@@ -1915,8 +1716,10 @@ QWidget#analysisChooser QCheckBox {
     background: transparent;
     font-weight: 500;
     spacing: 7px;
-    padding: 2px 0;
+    padding: 5px 4px;
+    border-radius: 4px;
 }
+QWidget#analysisChooser QCheckBox:hover { background: @glass_hover@; }
 QWidget#analysisChooser QPushButton {
     min-height: 32px;
     padding: 2px 16px;
@@ -2477,19 +2280,19 @@ QWidget#agentWorkspace { background: #181818; }
 QSplitter#agentWorkspaceSplit::handle { background: @soft_border@; }
 QSplitter#agentWorkspaceSplit::handle:hover { background: @glass_focus@; }
 QTabBar#editorTabs::tab {
-    margin: 3px 1px 0 1px;
+    margin: 0;
     min-width: 48px;
-    border: 1px solid transparent;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
+    padding: 0 11px;
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid @title_divider@;
 }
 QTabBar#editorTabs::tab:selected {
     background: #1E1E1E;
-    border-color: @soft_border@;
-    border-bottom-color: @tab_indicator@;
+    font-weight: 600;
+    color: @glass_text@;
 }
+QTabBar#editorTabs::tab:hover { background: @glass_hover@; }
 QTabBar#editorTabs[activeSurface="agent"]::tab:selected { background: @agent_canvas@; }
 QTabBar#editorTabs[activeSurface="analysis"]::tab:selected { background: @agent_canvas@; }
 QTabBar#editorTabs[activeSurface="journal"]::tab:selected { background: @agent_canvas@; }
@@ -2800,28 +2603,389 @@ QAbstractButton[analysisAction]:disabled { background: transparent; color: @mute
 QLabel#analysisSummary { color: @glass_text@; font-size: 12px; }
 
 /* Tasks and scenarios */
-QLabel#todoTitle, QLabel#scenarioTitle { font-size: 17px; font-weight: 600; color: @glass_text@; }
-QLabel#todoSubtitle, QLabel#scenarioPath { font-size: 12px; color: @muted_text@; }
-QLabel#taskAnchorHint { font-size: 11px; color: @muted_text@; }
-QFrame#taskCard, QFrame#addCapsule {
-    background: @glass_surface@; border: 1px solid @soft_border@; border-radius: 9px;
+QLabel#todoTitle, QLabel#scenarioTitle { font-size: 15px; font-weight: 600; color: @glass_text@; }
+QLabel#todoSubtitle, QLabel#scenarioPath, QLabel#scenarioSaveState, QLabel#taskAnchorHint {
+    font-size: 11px; color: @muted_text@; background: transparent;
 }
-QFrame#addCapsule { padding: 4px; background: #242424; }
-QLineEdit#taskInput {
+QLabel#todoProgressLabel, QWidget#analysisChooser QLabel#analysisPlanCount {
+    font-size: 12px; font-weight: 600; color: @glass_focus@; background: transparent;
+}
+QProgressBar#todoProgress {
+    min-height: 3px; max-height: 3px; background: @glass_hover@; border: none; border-radius: 1px;
+}
+QProgressBar#todoProgress::chunk { background: @glass_focus@; border-radius: 1px; }
+QFrame#taskCard, QFrame#addCapsule, QFrame#scenarioSheet {
+    background: @glass_surface@; border: 1px solid @soft_border@; border-radius: 7px;
+}
+QFrame#addCapsule { padding: 2px; background: @agent_card@; border-color: @glass_border@; }
+QLineEdit#taskInput, QLineEdit#taskInput:focus {
     background: transparent; color: @glass_text@; border: none; padding: 0;
 }
-QLineEdit#taskInput:focus { border-bottom: 1px solid @glass_focus@; border-radius: 0; }
 QFrame#taskCard:hover { background: @glass_hover@; border-color: @glass_border@; }
-QLabel#taskTitle { color: @glass_text@; font-weight: 500; }
+QLabel#taskTitle, QLabel#taskDoneTitle { color: @glass_text@; font-size: 13px; background: transparent; }
 QLabel#taskDoneTitle { color: @muted_text@; }
 QLabel#taskLink { color: @glass_focus@; font-size: 11px; }
-QToolButton#msGhostBtn::menu-indicator { image: none; width: 0; }
+QToolButton#taskAnchorChip {
+    background: transparent; color: @glass_focus@; font-size: 11px;
+    padding: 2px 3px; border: none; border-radius: 4px;
+}
+QToolButton#taskAnchorChip[missing="true"] { color: @terminal_error@; }
+QToolButton#taskAnchorChip:hover { background: @glass_hover@; }
+QToolButton#msGhostBtn, QToolButton#scenarioTool {
+    background: transparent; color: @glass_text@; border: none; padding: 2px; border-radius: 5px;
+}
+QToolButton#msGhostBtn:hover, QToolButton#scenarioTool:hover { background: @glass_hover@; }
+QToolButton#msGhostBtn:checked, QToolButton#scenarioTool:checked, QWidget#projectTaskManager QToolButton#focusAction:checked {
+    background: #264F78; color: @glass_focus@;
+}
+QToolButton#msGhostBtn::menu-indicator, QWidget#todoPanel QToolButton#focusAction::menu-indicator {
+    image: none; width: 0;
+}
 QPushButton#taskDoneHeader {
     text-align: left; color: @muted_text@; font-size: 12px; background: transparent; border: none;
+    padding: 5px 4px; border-radius: 5px;
 }
 QPushButton#taskDoneHeader:hover { color: @glass_text@; background: @glass_hover@; }
+QFrame#scenarioFormat { background: transparent; border: none; border-bottom: 1px solid @soft_border@; }
+QToolButton#scenarioTool:disabled { color: @muted_text@; }
 QFrame#scenarioPopup { background: @glass_menu@; border: 1px solid @glass_border@; border-radius: 8px; }
 QFrame#scenarioPopup QPushButton { background: transparent; text-align: left; padding: 4px 10px; border: none; }
 QFrame#scenarioPopup QPushButton:hover { background: @glass_hover@; }
 QFrame#scenarioPopup QPushButton#scenarioPopupLine:enabled { background: #264F78; color: @glass_text@; }
-QTextEdit#scenarioEditor { background: #181818; color: @glass_text@; font-size: 14px; border: none; }
+QTextEdit#scenarioEditor { background: transparent; padding: 0; color: @glass_text@; font-size: 14px; border: none; }
+
+
+/* Focus — shared chrome, editor companion tools and modal surfaces. */
+QLabel#appTitle { font-size: 16px; font-weight: 600; color: @glass_text@; }
+QToolButton#topProjectChip, QToolButton#focusBranch, QToolButton#focusRun {
+    font-size: 13px; color: @glass_text@; border: none; padding: 1px 5px;
+}
+QToolButton#focusBranch:hover, QToolButton#focusRun:hover { background: @glass_hover@; }
+QFrame#omniSearchPill { background: transparent; border: none; margin: 0; }
+QLabel#omniSearchPrompt { color: @glass_text@; font-size: 13px; }
+QToolButton#editorTabAction::menu-indicator { image: none; width: 0; }
+QTabBar#editorTabs { background: #181818; border-bottom: 1px solid @title_divider@; }
+QFrame#activityBar, QFrame#agentPrompt {
+    border: none; border-top: 1px solid @title_divider@; background: #181818;
+}
+QFrame#activityBar QToolButton#activityAction, QToolButton#focusAction {
+    border: none; border-radius: 5px; background: transparent;
+    color: @muted_text@; padding: 1px 6px; font-size: 13px;
+}
+QFrame#activityBar QToolButton#activityAction:hover, QToolButton#focusAction:hover {
+    background: @glass_hover@; color: @glass_text@;
+}
+QFrame#activityBar QToolButton#activityAction:checked {
+    background: #264F78; color: @glass_focus@;
+}
+QFrame#activityBar QToolButton#activityAction:focus, QToolButton#focusAction:focus {
+    border: 1px solid @glass_focus@;
+}
+QFrame#agentPrompt QLineEdit#agentQuery {
+    border: none; background: transparent; padding: 0 4px; font-size: 14px; min-height: 30px;
+}
+QFrame#activityBar QFrame#editorStatusBarFrame {
+    background: transparent; border: none; min-height: 24px; max-height: 64px;
+}
+QLabel#editorStatusBar, QLabel#editorCenterStatus { font-size: 12px; color: @muted_text@; }
+QFrame#sidePanel, QFrame#explorerHeader, QTreeView#fileExplorer { border: none; background: #181818; }
+QFrame#explorerHeader { min-height: 41px; }
+QLabel#sideTitle, QLabel#explorerSectionTitle, QLabel#focusHeading {
+    font-weight: 600; font-size: 15px; color: @glass_text@; letter-spacing: 0px;
+}
+QTreeView#fileExplorer { padding: 1px 8px; }
+QTreeView#fileExplorer::item { min-height: 24px; border-radius: 4px; padding: 0 3px; }
+QTreeView#fileExplorer::item:selected { background: #37373D; color: @glass_text@; }
+QLineEdit#explorerFilter { padding: 2px 6px; border-radius: 5px; border: 1px solid @title_divider@; }
+QLineEdit#explorerFilter:focus { border-color: @glass_focus@; }
+QFrame#aiHeader { border-bottom: 1px solid @title_divider@; }
+QFrame#aiComposer, QWidget#chatCodeSnippet { border-radius: 8px; }
+QWidget#aiUserBubble {
+    background: @agent_card@; border-left: 2px solid @agent_accent@; border-radius: 5px;
+}
+QFrame#aiUserBubblePill, QFrame#aiAssistantBubbleBody { background: transparent; border: none; }
+QTextBrowser#aiUserBubbleText { background: transparent; color: @glass_text@; font-size: 14px;
+    padding: 0; border: none; selection-background-color: #264F78; }
+QFrame#agentTaskCard { background: @agent_card@; border: 1px solid @agent_edge@; border-radius: 12px; }
+QFrame#agentTaskCard QLabel { background: transparent; border: none; color: @glass_text@; font-size: 13px; }
+QFrame#agentTaskCard QLabel#agentTaskTitle { color: @agent_accent@; font-size: 14px; font-weight: 600; }
+QFrame#agentTaskCard QLabel#agentTaskMeta { color: @muted_text@; }
+QFrame#agentTaskCard QPushButton { color: @glass_text@; background: transparent; border: 1px solid transparent;
+    padding: 5px 10px; border-radius: 8px; }
+QFrame#agentTaskCard QPushButton#agentResumeButton { color: @agent_accent@; background: @agent_tint@; font-weight: 600; }
+QFrame#agentTaskCard QPushButton:hover { border-color: @agent_accent@; }
+QLabel#agentPromptMarker { color: @agent_accent@; background: transparent; font-size: 16px; font-weight: 600; }
+QLabel#agentTrace, QLabel#aiActivityLine {
+    color: @muted_text@; font-size: 13px; background: transparent; padding: 1px 6px 1px 11px;
+}
+QWidget#chatCodeSnippet { background: @agent_panel@; border: 1px solid @agent_edge@; border-radius: 6px; }
+QFrame#chatCodeHeader {
+    background: @agent_card@; border-bottom: 1px solid @agent_edge@;
+    border-top-left-radius: 5px; border-top-right-radius: 5px;
+}
+QLabel#chatCodeLanguage, QToolButton#chatCodeCopy { font-size: 12px; color: @muted_text@; }
+QToolButton#chatCodeCopy:hover { background: @glass_hover@; color: @glass_text@; }
+QPlainTextEdit#chatCodeView {
+    font-family: "@mono_font@", "Consolas", monospace;
+    font-size: 14px; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px;
+}
+QFrame#focusBrandDivider { background: @glass_border@; border: none; }
+QTabWidget#consoleTabs QTabBar::tab { margin: 0 7px; padding: 2px 4px;
+    border: none; border-radius: 0; border-bottom: 2px solid transparent; }
+QTabWidget#consoleTabs QTabBar::tab:selected {
+    border-bottom-color: @glass_focus@; color: @glass_text@; font-weight: 600;
+}
+QDialog#focusSettingsDialog { background: @panel@; border: 1px solid @glass_border@; }
+QDialog#focusSettingsDialog QWidget#settingsWorkbench,
+QDialog#focusSettingsDialog QWidget#settingsPageContent,
+QDialog#focusSettingsDialog QWidget#settingsSurface,
+QDialog#focusSettingsDialog QStackedWidget#settingsPages,
+QDialog#focusSettingsDialog QListWidget#settingsNavigation,
+QDialog#focusSettingsDialog QFrame#settingsFooter { background: @panel@; }
+QDialog#focusSettingsDialog QFrame#settingsFooter { border-top: 1px solid @title_divider@; }
+QDialog#focusSettingsDialog QListWidget#settingsNavigation {
+    border: none; border-right: 1px solid @title_divider@; }
+QListWidget#settingsNavigation::item { min-height: 30px; padding: 4px 10px; border-radius: 6px; }
+QDialog#focusSettingsDialog QLabel#settingsTitle { font-size: 19px; }
+QDialog#focusSettingsDialog QLabel#settingsPageTitle { font-size: 15px; }
+QDialog#focusSettingsDialog QPushButton:flat { border: none; color: @muted_text@; }
+QDialog QPushButton, QWidget#settingsWorkbench QPushButton, QWidget#gitFooter QPushButton {
+    min-height: 25px; border-radius: 6px; padding: 2px 12px;
+}
+QWidget#gitFooter QPushButton#gitIndexButton { padding: 2px 4px; }
+QToolButton#gitRemoteAction { padding: 3px 1px; border-radius: 5px; }
+QToolButton#gitRemoteAction:hover { background: @glass_hover@; }
+QWidget#gitFooter QPushButton#gitCommitButton, QDialog QPushButton#primary,
+QPushButton#primary, QPushButton#primaryButton, QWidget#projectCenter QPushButton#primaryCenterButton {
+    background: @glass_focus@; color: @on_accent@; border: none; border-radius: 6px;
+    font-weight: 600; min-height: 29px;
+}
+QDialog QPushButton#primary:hover, QPushButton#primaryButton:hover,
+QWidget#gitFooter QPushButton#gitCommitButton:hover { background: @accent_hover@; color: @on_accent@; }
+QDialog QLineEdit, QDialog QComboBox, QDialog QSpinBox, QDialog QDoubleSpinBox {
+    border-radius: 5px; border: 1px solid @glass_border@; min-height: 24px;
+}
+QDialog QLineEdit:focus, QDialog QComboBox:focus, QDialog QSpinBox:focus { border-color: @glass_focus@; }
+QLabel#editorSignature {
+    background: @glass_menu@; color: @glass_text@; border: 1px solid @glass_border@;
+    border-left: 2px solid @glass_focus@; border-radius: 5px; padding: 6px 10px;
+    font-size: 13px;
+}
+QListView#completionPopup {
+    background: @glass_menu@; color: @glass_text@; border: 1px solid @glass_border@;
+    selection-background-color: #264F78; border-radius: 7px; padding: 3px; outline: none;
+}
+QDialog#focusOutlinePopup {
+    background: @panel@; border: 1px solid @glass_border@;
+    border-radius: 6px; color: @glass_text@; padding: 3px; outline: none;
+}
+QDialog#focusOutlinePopup QListWidget::item { padding: 5px 9px; border-radius: 4px; }
+QDialog#focusOutlinePopup QListWidget::item:selected, QListView#completionPopup::item:selected {
+    background: #264F78; color: @glass_text@;
+}
+QFrame#agentReview QPlainTextEdit {
+    border: 1px solid @glass_border@; border-radius: 6px; padding: 5px;
+}
+QFrame#agentReview QPushButton#agentChangesButton {
+    background: @glass_focus@; color: @on_accent@; border-radius: 6px;
+    padding: 5px 10px; font-weight: 600;
+}
+
+/* Shared secondary views and dialogs */
+QDialog#fileTemplateDialog, QWidget#hexViewer, QWidget#tableViewer, QFrame#loadingCard {
+    background: @panel@; color: @glass_text@;
+}
+QLabel#fileTemplateHeader { color: @glass_text@; font-size: 15px; font-weight: 600; }
+QLabel#focusCaption, QLabel#fileTemplateHint { color: @muted_text@; font-size: 12px; }
+QListWidget#fileTemplateList, QPlainTextEdit#fileTemplatePreview {
+    background: #1E1E1E; color: @glass_text@; border: 1px solid @glass_border@;
+    border-radius: 6px; padding: 6px; outline: none;
+}
+QListWidget#fileTemplateList::item { padding: 8px 10px; border-radius: 5px; }
+QListWidget#fileTemplateList::item:selected { background: #264F78; color: @glass_text@; }
+QFrame#loadingCard QProgressBar { background: @glass_hover@; border: none; border-radius: 2px; }
+QFrame#loadingCard QProgressBar::chunk { background: @glass_focus@; border-radius: 2px; }
+QLabel#taskInProgress, QLabel#taskPriority {
+    background: @glass_hover@; color: @glass_text@; border-radius: 4px;
+    padding: 2px 6px; font-size: 11px; font-weight: 600;
+}
+QLabel#taskPriority { color: @terminal_error@; }
+QLabel#taskInProgress { border-left: 2px solid @glass_focus@; }
+#hexToolbar, #tableToolbar { background: @panel@; border-bottom: 1px solid @title_divider@; padding: 4px; }
+QTableView#hexTableView, QTableView#mainTableView {
+    background: #1E1E1E; color: @glass_text@; gridline-color: @title_divider@; border: none;
+    selection-background-color: #264F78; selection-color: @glass_text@;
+}
+QTableView#hexTableView { gridline-color: transparent; }
+QLabel#hexValue, QTableView#hexTableView, QWidget#hexViewer QHeaderView::section {
+    font-family: "@mono_font@", "Cascadia Code", "Consolas", monospace;
+}
+QWidget#hexViewer QHeaderView::section, QWidget#tableViewer QHeaderView::section {
+    background: @panel@; color: @muted_text@; padding: 4px;
+    border: none; border-bottom: 1px solid @title_divider@; font-weight: 600;
+}
+#hexToolbar QToolButton, #tableToolbar QToolButton {
+    padding: 3px 6px; border-radius: 5px; color: @glass_text@;
+}
+#hexToolbar QToolButton:hover, #tableToolbar QToolButton:hover,
+QWidget#tableViewer QHeaderView::section:hover { background: @glass_hover@; }
+#tableStatus, #hexStatus {
+    background: @panel@; color: @muted_text@; border-top: 1px solid @title_divider@;
+    padding: 3px 10px; font-size: 12px;
+}
+QFrame#viewerSeparator { color: @title_divider@; }
+
+QWidget#documentViewer, QWidget#documentViewer QAbstractScrollArea, #wordToolbar, #videoControls {
+    background: @panel@; color: @glass_text@; border: none;
+}
+#wordToolbar QToolButton, #videoControls QToolButton {
+    background: transparent; color: @glass_text@; border: none; border-radius: 5px;
+    padding: 4px 6px; min-width: 16px; min-height: 18px;
+}
+#wordToolbar QToolButton:hover, #videoControls QToolButton:hover { background: @glass_hover@; }
+#wordToolbar QToolButton:checked, #videoControls QToolButton:checked {
+    color: @glass_focus@; background: @glass_hover@;
+}
+#wordToolbar QToolButton[popupMode="2"] { padding-right: 14px; }
+#wordToolbar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: center right; }
+#wordToolbar QToolButton#FontWeight { font-weight: bold; }
+#wordToolbar QToolButton#FontItalic { font-style: italic; }
+#wordToolbar QToolButton#FontUnderline { text-decoration: underline; }
+#wordToolbar QToolButton#FontStrikeOut { text-decoration: line-through; }
+QWidget#documentViewer QTextEdit#wordPaper {
+    background: #fffdf9; color: #252935; selection-background-color: #bed9f5;
+    selection-color: #142943; border: 1px solid @glass_border@; border-radius: 4px;
+}
+QLabel#documentStatus { color: @muted_text@; background: @panel@; padding: 4px 8px; font-size: 12px; }
+#videoControls QSlider::groove:horizontal { background: @glass_border@; height: 4px; border-radius: 2px; }
+#videoControls QSlider::sub-page:horizontal { background: @glass_focus@; border-radius: 2px; }
+#videoControls QSlider::handle:horizontal {
+    background: @glass_text@; border: none; width: 12px; margin: -4px 0; border-radius: 6px;
+}
+
+/* Agent prompt and request options */
+QFrame#aiComposer { border-radius: 9px; }
+QFrame#aiComposer QLabel#agentPromptMarker { padding: 2px 0 0 2px; font-size: 19px; }
+QFrame#aiComposer QPlainTextEdit#aiComposerInput {
+    background: transparent; color: @glass_text@; border: none; padding: 0;
+    font-family: "@ui_font@"; font-size: 14px;
+}
+QFrame#agentPromptRule { background: @agent_edge@; border: none; }
+QFrame#aiComposer QToolButton#aiAttachButton {
+    min-width: 26px; min-height: 28px; border-radius: 5px;
+}
+QFrame#aiComposer QToolButton[picker="true"] {
+    padding: 1px 13px 1px 4px; border: 1px solid transparent;
+    border-radius: 5px; min-height: 22px; max-height: 32px;
+    font-size: 12px; color: @glass_text@; background: transparent;
+}
+QFrame#aiComposer QToolButton#aiModelButton { font-weight: 600; }
+QFrame#aiComposer QToolButton#aiAccessMode, QFrame#aiComposer QToolButton#aiScopeButton {
+    color: @muted_text@;
+}
+QFrame#aiComposer QToolButton[picker="true"]::menu-indicator {
+    image: url(icons/chevron-down.svg); width: 9px; height: 9px;
+    subcontrol-origin: padding; subcontrol-position: center right; right: 3px;
+}
+QFrame#aiComposer QToolButton:hover, QFrame#aiComposer QToolButton:open {
+    color: @glass_text@; background: @glass_hover@;
+}
+QFrame#aiComposer QToolButton:focus { border-color: @glass_focus@; }
+QMenu#agentPickerMenu, QMenu#agentPickerMenu QMenu {
+    background: @panel@; border: 1px solid @glass_border@; border-radius: 8px; padding: 5px;
+}
+QMenu#agentPickerMenu::item, QMenu#agentPickerMenu QMenu::item {
+    color: @glass_text@; padding: 7px 28px 7px 26px; border-radius: 4px;
+}
+QMenu#agentPickerMenu::item:checked { background: @glass_hover@; font-weight: 600; }
+QMenu#agentPickerMenu::item:selected, QMenu#agentPickerMenu QMenu::item:selected { background: #264F78; }
+QMenu#agentPickerMenu::item:disabled { color: @muted_text@; }
+
+/* Editor chrome */
+QTabBar#editorTabs::tab {
+    border: none; border-bottom: 2px solid transparent; margin: 0 1px;
+    color: @muted_text@; padding: 0 10px; min-width: 65px; max-width: 224px;
+}
+QTabBar#editorTabs::tab:!selected:hover { background: @glass_hover@; color: @glass_text@; }
+QTabBar#editorTabs::tab:selected {
+    background: #1E1E1E; color: @glass_text@; border-bottom: 2px solid @glass_focus@;
+}
+QTabBar#editorTabs::close-button:hover { background: @glass_hover@; border-radius: 4px; }
+QWidget#projectRunControls { background: transparent; }
+QWidget#projectRunControls QToolButton {
+    background: @glass_surface@; border: 1px solid @title_divider@; padding: 0;
+    color: @glass_text@; border-radius: 0;
+}
+QWidget#projectRunControls QToolButton#focusRun {
+    padding: 0 9px; font-weight: 600; border-top-left-radius: 6px; border-bottom-left-radius: 6px;
+}
+QWidget#projectRunControls QToolButton#editorRunDropdown {
+    border-left: none; border-top-right-radius: 6px; border-bottom-right-radius: 6px;
+}
+QWidget#projectRunControls QToolButton:hover, QWidget#projectRunControls QToolButton:open {
+    background: @glass_hover@; color: @glass_focus@;
+}
+
+/* Source control and terminal */
+QTreeWidget#gitHistory {
+    background: transparent; border: none; outline: none; color: @glass_text@;
+    selection-background-color: #264F78; selection-color: @glass_text@;
+}
+QTreeWidget#gitHistory::item { padding: 0; border-radius: 5px; }
+QTreeWidget#gitHistory::item:hover { background: @glass_hover@; }
+QTreeWidget#gitHistory::item:selected { background: #264F78; color: @glass_text@; }
+QTabWidget#consoleTabs QTabBar::tab {
+    font-size: 13px; margin: 0 5px; padding: 1px 7px; color: @muted_text@;
+}
+QTabWidget#consoleTabs QTabBar::tab:selected {
+    color: @glass_text@; border-bottom: 2px solid @glass_focus@;
+}
+QTabWidget#consoleTabs QTabBar::tab:hover { color: @glass_text@; }
+QTabWidget#terminalTabs QTabBar::tab { margin: 2px; padding: 0 8px; border-radius: 5px; }
+QTabWidget#terminalTabs QTabBar::tab:selected { background: @glass_hover@; border: none; }
+QTextEdit#terminalScreen { padding: 10px 14px; border-top: 1px solid @title_divider@; }
+QToolButton#terminalShellButton {
+    border: 1px solid @title_divider@; background: @glass_surface@; color: @glass_text@;
+    border-radius: 5px; padding: 1px 16px 1px 6px; font-size: 12px;
+}
+QToolButton#terminalShellButton::menu-indicator {
+    image: url(icons/chevron-down.svg); width: 9px; height: 9px;
+    subcontrol-origin: padding; subcontrol-position: center right; right: 4px;
+}
+QToolButton#consoleAction { background: transparent; border: none; border-radius: 5px; }
+QToolButton#consoleAction:hover, QToolButton#terminalShellButton:hover { background: @glass_hover@; }
+
+/* Connection editor shared by the agent menu and Settings. */
+QFrame#providerCard {
+    background: @agent_card@; border: 1px solid @agent_edge@; border-radius: 12px;
+}
+QFrame#providerCard QLabel { background: transparent; border: none; padding: 0; }
+QFrame#providerCard QLabel#providerTitle { font-size: 16px; font-weight: 600; color: @glass_text@; }
+QFrame#providerCard QLabel#providerField { font-weight: 600; color: @glass_text@; }
+QLabel#providerHint, QFrame#providerCard QLabel#providerHint { color: @muted_text@; font-size: 12px; }
+QFrame#providerCard QLabel#providerBadge {
+    background: @agent_tint@; color: @agent_accent@; border-radius: 7px; padding: 4px 9px; font-size: 12px;
+}
+QFrame#providerCard QLineEdit, QFrame#providerCard QComboBox {
+    min-height: 22px; border: 1px solid @agent_edge@; border-radius: 7px; padding: 4px 9px;
+}
+QFrame#providerCard QComboBox { padding-right: 24px; }
+QFrame#providerCard QLineEdit:focus, QFrame#providerCard QComboBox:focus { border-color: @agent_accent@; }
+QFrame#providerCard QComboBox QLineEdit { background: transparent; padding: 0; border: none; min-height: 0; }
+QFrame#providerCard QLineEdit#providerUrl {
+    color: @muted_text@; border: none; background: transparent; font-size: 12px; min-height: 15px; padding: 0;
+}
+QFrame#providerCard QPushButton {
+    background: transparent; color: @glass_text@; border: 1px solid @agent_edge@;
+    border-radius: 7px; padding: 5px 10px; min-height: 20px;
+}
+QFrame#providerCard QPushButton#providerLink {
+    border: none; color: @agent_accent@; padding: 0; font-size: 12px;
+}
+QFrame#providerCard QPushButton#providerPrimary, QPushButton#providerPrimary {
+    background: @agent_tint@; color: @agent_accent@; font-weight: 600; border: 1px solid @agent_edge@;
+}
+QFrame#providerCard QPushButton:hover, QFrame#providerCard QPushButton#providerPrimary:hover {
+    border-color: @agent_accent@; background: @glass_hover@;
+}
+QFrame#providerCard QPushButton:disabled { color: @muted_text@; }

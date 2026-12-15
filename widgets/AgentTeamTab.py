@@ -137,6 +137,19 @@ class AgentTeamTab(QtWidgets.QWidget):
         self.changes_button.setObjectName("agentChangesButton")
         self.changes_button.clicked.connect(self._show_changes)
         self.changes_button.hide()
+        if hasattr(agent_panel, "composer") and hasattr(agent_panel, "transcript"):
+            self.review = QtWidgets.QFrame(agent_panel)
+            self.review.setObjectName("agentReview")
+            box = QtWidgets.QVBoxLayout(self.review)
+            box.setContentsMargins(14, 6, 14, 6)
+            self.review_patch = QtWidgets.QPlainTextEdit()
+            self.review_patch.setReadOnly(True)
+            self.review_patch.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+            self.review_patch.setFixedHeight(98)
+            box.addWidget(self.review_patch)
+            box.addWidget(self.changes_button)
+            agent_panel.layout().insertWidget(agent_panel.layout().indexOf(agent_panel.transcript) + 1, self.review)
+            self.review.hide()
         self.applied_button = QtWidgets.QPushButton(self)
         self.applied_button.setObjectName("agentChangesButton")
         self.applied_button.clicked.connect(self.show_snapshots)
@@ -570,7 +583,20 @@ class AgentTeamTab(QtWidgets.QWidget):
     def _set_edits(self, edits):
         self._edits = edits
         self.changes_button.setText(f"Изменения · {len(edits)}")
-        self.changes_button.hide()
+        if hasattr(self, "review"):
+            from widgets.FocusWorkbench import highlight_patch
+            self.review.setVisible(bool(edits))
+            self.changes_button.setVisible(bool(edits))
+            if edits:
+                self.changes_button.setText(f"Просмотреть правки · {len(edits)}")
+                edit = edits[0]
+                lines = edit.diff()[:16384].splitlines()
+                changes = [line for line in lines if line.startswith(("+", "-"))
+                           and not line.startswith(("+++ ", "--- "))]
+                self.review_patch.setPlainText("\n".join([str(edit.path), *changes[:4]]))
+                highlight_patch(self.review_patch)
+            else:
+                self.review_patch.clear()
 
     def show_snapshots(self):
         project = self._agent_panel._project_root()
@@ -652,11 +678,17 @@ class AgentTeamTab(QtWidgets.QWidget):
         for edit in edits:
             files.addItem(edit.path)
         layout.addWidget(files)
-        diff = QtWidgets.QPlainTextEdit(edits[0].diff())
+        diff = QtWidgets.QPlainTextEdit()
         diff.setReadOnly(True)
         diff.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
         layout.addWidget(diff, 1)
-        files.currentIndexChanged.connect(lambda index: diff.setPlainText(edits[index].diff()))
+        def preview(index):
+            from widgets.FocusWorkbench import highlight_patch
+            diff.setPlainText(edits[index].diff())
+            highlight_patch(diff)
+
+        files.currentIndexChanged.connect(preview)
+        preview(0)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
         apply = buttons.addButton("Применить к файлу", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         discard = buttons.addButton("Отклонить правку", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)

@@ -9,7 +9,9 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtWidgets import QLabel
 
 from app.top_bar import ExplorerHeader, WorkbenchTopBar
+from design.file_icons import file_icon
 from widgets.ActivityBar import ActivityBar
+from widgets.FocusWorkbench import AgentPrompt, FocusDeck, tool
 from widgets.Explorer import Explorer
 from widgets.GitPanel import GitPanel
 from widgets.ProjectIntelligenceDashboard import ProjectIntelligenceDashboard
@@ -35,15 +37,19 @@ class UIManager:
         self.main_window.central_widget = QtWidgets.QWidget()
         self.main_window.setCentralWidget(self.main_window.central_widget)
 
-        root = QtWidgets.QHBoxLayout(self.main_window.central_widget)
+        root = QtWidgets.QVBoxLayout(self.main_window.central_widget)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
         self.main_window.activity_bar = ActivityBar(self.main_window)
-        root.addWidget(self.main_window.activity_bar)
 
         self._setup_side_panel()
         self._setup_splitters(root)
+        self.main_window.agent_prompt = AgentPrompt(self.main_window)
+        root.addWidget(self.main_window.agent_prompt)
+        root.addWidget(self.main_window.activity_bar)
+        self.main_window.side_panel.hide()
+        self.main_window.sidebar_visible = False
 
     def _setup_side_panel(self):
         self.main_window.side_panel = QtWidgets.QFrame()
@@ -90,7 +96,7 @@ class UIManager:
         self.main_window.todo_panel.open_location_requested.connect(self.main_window.open_analysis_location)
         self.main_window.todo_panel.task_count_changed.connect(
             lambda count, urgent: self.main_window.activity_bar.set_badge(
-                "todo", count, "#D04A4A" if urgent else "#0078D4"
+                "todo", count, "#D04A4A" if urgent else None
             )
         )
         self.main_window.todo_panel.task_count_changed.connect(
@@ -149,7 +155,16 @@ class UIManager:
         self.main_window.workspace_splitter.setStretchFactor(0, 0)
         self.main_window.workspace_splitter.setStretchFactor(1, 1)
         self.main_window.workspace_splitter.setSizes([int(self.app_manager.settings.get('sidebar_width', 300)), 1])
-        root.addWidget(self.main_window.workspace_splitter, 1)
+        w = self.main_window
+        w.focus_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        w.focus_splitter.setHandleWidth(1)
+        w.focus_splitter.setChildrenCollapsible(False)
+        w.focus_splitter.addWidget(w.workspace_splitter)
+        w.focus_deck = FocusDeck(w)
+        w.focus_splitter.addWidget(w.focus_deck)
+        w.focus_splitter.setStretchFactor(0, 1)
+        w.focus_splitter.setStretchFactor(1, 0)
+        root.addWidget(w.focus_splitter, 1)
 
     def _setup_explorer_panel(self, parent_layout=None):
         self.main_window.explorer_buttons = {}
@@ -181,7 +196,7 @@ class UIManager:
         # The single sidebar section title. It is updated by
         # ModernMainWindow._handle_activity() when another view is selected, so
         # it always matches the panel that is actually visible.
-        section_label = QtWidgets.QLabel("ПРОВОДНИК")
+        section_label = QtWidgets.QLabel("Файлы")
         section_label.setObjectName("explorerSectionTitle")
         section_label.setStyleSheet("background: transparent; border: none;")
         section_label.setMinimumWidth(0)
@@ -189,6 +204,7 @@ class UIManager:
         hl.addWidget(section_label, 1)
         for button in self.main_window.explorer_buttons.values():
             hl.addWidget(button, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        hl.addWidget(tool(header, "close", "Закрыть проводник", self.main_window.toggle_sidebar))
         self.main_window.explorer_section_title = section_label
         # The folder being shown is reported in the tooltip instead of a second
         # text line (that was the source of the duplicated title strip).
@@ -217,7 +233,20 @@ class UIManager:
             self.main_window.explorer_layout = QtWidgets.QVBoxLayout()
             parent_layout = self.main_window.explorer_layout
         parent_layout.addWidget(header)
-        parent_layout.addWidget(self.main_window.file_explorer, 1)
+        explorer = self.main_window.file_explorer
+        query = QtWidgets.QLineEdit()
+        query.setObjectName("explorerFilter")
+        query.setClearButtonEnabled(True)
+        query.setPlaceholderText("Найти файл")
+        query.addAction(codicons.line_icon("search"), QtWidgets.QLineEdit.ActionPosition.LeadingPosition)
+        explorer.model.setNameFilterDisables(False)
+        query.textChanged.connect(lambda text: explorer.model.setNameFilters(
+            ["*" + text.strip() + "*"] if text.strip() else []))
+        search_layout = QtWidgets.QHBoxLayout()
+        search_layout.setContentsMargins(12, 3, 12, 8)
+        search_layout.addWidget(query)
+        parent_layout.addLayout(search_layout)
+        parent_layout.addWidget(explorer, 1)
 
     def _setup_menu_bar(self):
         self.main_window.menu_bar = None
@@ -258,7 +287,7 @@ class UIManager:
         try:
             if not Path(file_path).exists():
                 return
-            action = QtGui.QAction(f"   {file_path}", self.main_window)
+            action = QtGui.QAction(file_icon(file_path), str(file_path), self.main_window)
             action.triggered.connect(partial(self.main_window.open_recent_file, file_path))
             menu.addAction(action)
         except Exception:

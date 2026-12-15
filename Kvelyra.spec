@@ -41,6 +41,8 @@ hiddenimports = [
     "PyQt6.QtPrintSupport",
     "PyQt6.QtSvg",
     "PyQt6.QtSvgWidgets",
+    "PyQt6.QtMultimedia",
+    "PyQt6.QtMultimediaWidgets",
     "PyQt6.QtNetwork",
     "PyQt6.sip",
     # System and Process inspection
@@ -67,7 +69,6 @@ hiddenimports = [
     "app.styling",
     # Core analyzers & services
     "core.logging_config",
-    "core.single_instance",
     "core.project_intelligence",
     "core.workspace_index",
     "sqlalchemy.dialects.sqlite.pysqlite",
@@ -81,8 +82,6 @@ hiddenimports = [
     "core.analyzers.binary",
     "services.code_intelligence_service",
     "services.github_service",
-    "services.process_runner",
-    "services.state_store",
     # Widgets
     "widgets.ActivityBar",
     "widgets.GitPanel",

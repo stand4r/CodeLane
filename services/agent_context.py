@@ -57,16 +57,19 @@ class AgentContext:
                 raise ValueError("Одновременно выполняется не более одного шага.")
             self.plan = [{"step": item["step"], "status": item["status"]} for item in plan]
             self.explanation = explanation
+            done = sum(item["status"] == "completed" for item in self.plan)
+            return f"План обновлён. Выполнено {done}/{len(self.plan)}."
         elif name == "compact_context":
             summary = args.get("summary")
             if not isinstance(summary, str) or not summary.strip() or len(summary) > 4000:
                 raise ValueError("summary должен содержать 1–4000 символов.")
             self.summary = summary
             self.force_compaction = True
+            return "Сводка принята. Состояние доступно через context_status."
         return json.dumps({"plan": self.plan, "explanation": self.explanation,
                            "summary": self.summary, "request_bytes": self.request_bytes,
                            "saved_results": len(evidence.values),
-                           "compaction_requested": self.force_compaction}, ensure_ascii=False)
+                           "compaction_requested": self.force_compaction}, ensure_ascii=False, separators=(",", ":"))
 
     def checkpoint(self, messages, evidence, *, commit=True):
         """Archive originals, retaining a bounded index of facts, not invented conclusions."""

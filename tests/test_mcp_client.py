@@ -36,6 +36,39 @@ def test_http_sse_returns_matching_event_before_socket_closes():
         thread.join()
 
 
+def test_structured_mcp_results_keep_prose_without_duplicate_json(monkeypatch):
+    client = MCPClient(MCPServerConfig(name="docs"))
+    value = {"text": "единственный", "items": [1, 2]}
+    reply = {"structuredContent": value, "content": [
+        {"type": "text", "text": "Готово"},
+        {"type": "text", "text": json.dumps(value, indent=2, sort_keys=True)},
+    ]}
+    monkeypatch.setattr(client, "request", lambda *_: reply)
+    output = client.call_tool("list", {})
+    assert output.startswith("Готово\n") and output.count("единственный") == 1
+    reply["content"] = []
+    reply["isError"] = True
+    assert client.call_tool("list", {}).startswith("Ошибка инструмента:")
+    assert "единственный" in client.call_tool("list", {})
+
+
+def test_prompt_pages_do_not_skip_templates(monkeypatch):
+    from services.mcp_client import run_prompt_tool
+
+    client = MCPClient(MCPServerConfig(name="docs"))
+    client.capabilities = {"prompts": {}}
+    monkeypatch.setattr(client, "request", lambda *_: {
+        "prompts": [{"name": str(i)} for i in range(55)], "nextCursor": "next",
+    })
+    first = client.list_prompts("here")
+    assert first["nextCursor"] == "here" and first["nextOffset"] == 50
+    page = json.loads(run_prompt_tool({"docs": client}, "mcp_list_prompts", {
+        "server": "docs", "cursor": first["nextCursor"], "offset": first["nextOffset"],
+    }))
+    assert [item["name"] for item in page["prompts"]] == ["50", "51", "52", "53", "54"]
+    assert page["nextCursor"] == "next" and page["nextOffset"] is None
+
+
 def test_cached_tools_refresh_only_after_notification(monkeypatch):
     client = MCPClient(MCPServerConfig(name="docs"))
     client.capabilities = {"tools": {}}

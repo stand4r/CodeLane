@@ -65,6 +65,9 @@ class HexTableModel(QtCore.QAbstractTableModel):
         r = index.row()
         c = index.column()
 
+        if role == QtCore.Qt.ItemDataRole.ForegroundRole:
+            dark = QtWidgets.QApplication.palette().base().color().lightness() < 128
+
         # Col 0: Offset
         if c == 0:
             if role == QtCore.Qt.ItemDataRole.DisplayRole:
@@ -84,7 +87,7 @@ class HexTableModel(QtCore.QAbstractTableModel):
             if role == QtCore.Qt.ItemDataRole.TextAlignmentRole:
                 return int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
             if role == QtCore.Qt.ItemDataRole.ForegroundRole:
-                return QtGui.QBrush(QtGui.QColor("#4EC9B0"))
+                return QtGui.QBrush(QtGui.QColor("#A4C68A" if dark else "#446C38"))
             return None
 
         # Hex Byte Columns (1 to 16)
@@ -102,8 +105,8 @@ class HexTableModel(QtCore.QAbstractTableModel):
             if val == 0:
                 return QtGui.QBrush(QtGui.QColor("#555555"))
             if 32 <= val <= 126:
-                return QtGui.QBrush(QtGui.QColor("#9CDCFE"))
-            return QtGui.QBrush(QtGui.QColor("#DCDCAA"))
+                return QtGui.QBrush(QtGui.QColor("#96C8E6" if dark else "#236388"))
+            return QtGui.QBrush(QtGui.QColor("#E6C3A3" if dark else "#844519"))
         if role == QtCore.Qt.ItemDataRole.BackgroundRole:
             if off in self._search_matches:
                 return QtGui.QBrush(QtGui.QColor(255, 214, 0, 90))
@@ -213,7 +216,7 @@ class DataInspectorWidget(QtWidgets.QWidget):
     def _make_val_label(self) -> QtWidgets.QLabel:
         lbl = QtWidgets.QLabel("-")
         lbl.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        lbl.setStyleSheet("color: #d4d4d4; font-family: 'Cascadia Code', monospace; font-size: 9pt;")
+        lbl.setObjectName("hexValue")
         return lbl
 
     def _toggle_endian(self):
@@ -308,61 +311,6 @@ class HexViewer(QtWidgets.QWidget):
         self._build_ui()
 
     def _build_ui(self):
-        self.setStyleSheet("""
-            QWidget#hexViewer {
-                background: #1e1e1e;
-                color: #cccccc;
-            }
-            #hexToolbar {
-                background: #252526;
-                border-bottom: 1px solid #333333;
-                padding: 4px;
-            }
-            QTableView#hexTableView {
-                background: #1e1e1e;
-                color: #d4d4d4;
-                gridline-color: transparent;
-                border: none;
-                font-family: "Cascadia Code", "Consolas", monospace;
-                selection-background-color: #264f78;
-                selection-color: #ffffff;
-            }
-            QHeaderView::section {
-                background: #252526;
-                color: #858585;
-                border: none;
-                border-bottom: 1px solid #333333;
-                padding: 4px;
-                font-family: "Cascadia Code", "Consolas", monospace;
-                font-weight: bold;
-            }
-            QLineEdit#hexSearch {
-                background: #3c3c3c;
-                color: #f0f0f0;
-                border: 1px solid #555555;
-                border-radius: 4px;
-                padding: 3px 8px;
-            }
-            QComboBox, QToolButton {
-                background: #333333;
-                color: #cccccc;
-                border: 1px solid #444444;
-                border-radius: 4px;
-                padding: 3px 6px;
-            }
-            QComboBox:hover, QToolButton:hover {
-                background: #3a3d41;
-                border-color: #007acc;
-            }
-            #hexStatus {
-                background: #252526;
-                color: #858585;
-                border-top: 1px solid #333333;
-                padding: 3px 10px;
-                font-size: 9pt;
-            }
-        """)
-
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -402,7 +350,7 @@ class HexViewer(QtWidgets.QWidget):
         t_layout.addWidget(self.next_btn)
 
         self.match_lbl = QtWidgets.QLabel("")
-        self.match_lbl.setStyleSheet("color: #888888; font-size: 9pt;")
+        self.match_lbl.setObjectName("focusCaption")
         t_layout.addWidget(self.match_lbl)
 
         t_layout.addWidget(self._separator())
@@ -455,7 +403,8 @@ class HexViewer(QtWidgets.QWidget):
         self.toggle_inspector_btn.toggled.connect(self._toggle_inspector)
         t_layout.addWidget(self.toggle_inspector_btn)
 
-        root.addWidget(toolbar)
+        from widgets.FocusWorkbench import toolbar_viewport
+        root.addWidget(toolbar_viewport(toolbar))
 
         # 2. Main Body Splitter
         self.splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
@@ -514,7 +463,7 @@ class HexViewer(QtWidgets.QWidget):
         line = QtWidgets.QFrame()
         line.setFrameShape(QtWidgets.QFrame.Shape.VLine)
         line.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
-        line.setStyleSheet("color: #444444;")
+        line.setObjectName("viewerSeparator")
         return line
 
     def _configure_column_widths(self):

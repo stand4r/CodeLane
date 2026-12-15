@@ -8,7 +8,8 @@ import os
 import logging
 from design.icons import set_line_icon
 from PyQt6 import QtWidgets, QtCore, QtGui
-from PyQt6.QtGui import QIcon, QDesktopServices
+from PyQt6.QtGui import QDesktopServices
+from design.file_icons import file_icon, folder_icon
 from PyQt6.QtCore import Qt
 from pathlib import Path
 
@@ -75,8 +76,8 @@ class Explorer(QtWidgets.QTreeView):
 
         self.model = ProjectFileSystemModel()
         self.model.setOption(QtGui.QFileSystemModel.Option.DontUseCustomDirectoryIcons, True)
-        self.model.setRootPath(QtCore.QDir.rootPath())
         self.model.setIconProvider(CustomIconProvider())
+        self.model.setRootPath(QtCore.QDir.rootPath())
         self.setModel(self.model)
         self.setRootIndex(self.model.index(QtCore.QDir.rootPath()))
         
@@ -454,28 +455,10 @@ class Explorer(QtWidgets.QTreeView):
 class CustomIconProvider(QtWidgets.QFileIconProvider):
     """Stable project icons. QFileSystemModel passes QFileInfo, not the enum type."""
     def icon(self, info):
-        icon_dir = Path(__file__).resolve().parent.parent / "src" / "icons"
-        try:
-            if isinstance(info, QtCore.QFileInfo):
-                if info.isDir():
-                    return QIcon(str(icon_dir / "folder.svg"))
-                suffix = info.suffix().lower()
-                mapping = {
-                    "py": "python.svg", "pyw": "python.svg",
-                    "js": "javascript.svg", "mjs": "javascript.svg", "cjs": "javascript.svg",
-                    "ts": "typescript.svg", "tsx": "typescript.svg",
-                    "html": "html.svg", "htm": "html.svg",
-                    "css": "css.svg", "scss": "css.svg", "sass": "css.svg",
-                    "json": "json.svg", "jsonc": "json.svg",
-                    "md": "markdown.svg", "markdown": "markdown.svg",
-                    "txt": "text.svg", "log": "text.svg",
-                    "c": "c.svg", "h": "c.svg",
-                    "cpp": "cpp.svg", "cc": "cpp.svg", "cxx": "cpp.svg", "hpp": "cpp.svg",
-                    "sh": "shell.svg", "bash": "shell.svg", "zsh": "shell.svg", "ps1": "shell.svg",
-                }
-                return QIcon(str(icon_dir / mapping.get(suffix, "file.svg")))
-        except Exception:
-            pass
+        if isinstance(info, QtCore.QFileInfo):
+            return folder_icon(info.fileName()) if info.isDir() else file_icon(info.fileName())
+        if info == self.IconType.Folder:
+            return folder_icon("")
         return super().icon(info)
 
 

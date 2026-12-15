@@ -205,8 +205,6 @@ def render_project_context(root: Optional[Path], mentions: Optional[List[str]] =
         names = cache.tree(root, should_stop)
         parts.append("Карта проекта (содержимое файлов не приложено):\n"
                      + clip_utf8("\n".join(names) if len(names) <= 32 else _tree_summary(names), 3600))
-        parts.append("Для поиска фрагментов используй search_in_project(regex=true, glob, queries, context_lines). "
-                     "Для точной правки дочитай только недостающие строки через read_file(offset, limit).")
         if len(names) >= TREE_LIMIT:
             parts.append("Карта ограничена; остальные пути доступны через list_directory и поиск.")
     if not parts:

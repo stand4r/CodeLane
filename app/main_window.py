@@ -161,6 +161,7 @@ class ModernMainWindow(QMainWindow):
         self.extension_manager = ExtensionManager(self.app_manager.base_path, self.app_manager.settings)
         self._welcome_tab = None
         self._settings_tab = None
+        self._settings_dialog = None
         self._update_dialog = None
         self.console_widget = None
         self.terminal_window = None
@@ -609,8 +610,17 @@ class ModernMainWindow(QMainWindow):
         syntax_hl = bool(s.get('syntax_highlighting', True))
         for group in self.editor_groups():
             for i in range(group.count()):
+                page = group.widget(i)
+                if isinstance(page, ModernCodeEditor):
+                    page.editor.set_syntax_palette(s.get("editor_background", "#1B1A19"))
+                    for key in ("auto_completion", "completion_parentheses", "completion_signatures"):
+                        page.editor.settings[key] = s.get(key, True)
+                    if not page.editor.settings["auto_completion"]:
+                        page.editor._dismiss_completion()
+                    if not page.editor.settings["completion_signatures"]:
+                        page.editor._hide_signature()
                 self._apply_editor_preferences_to_widget(
-                    group.widget(i), editor_font, editor_size, word_wrap, show_ln, syntax_hl
+                    page, editor_font, editor_size, word_wrap, show_ln, syntax_hl
                 )
 
     def _apply_editor_preferences_to_widget(
@@ -967,7 +977,16 @@ class ModernMainWindow(QMainWindow):
         layout.setContentsMargins(6, 2, 6, 2)
         layout.setSpacing(5)
         group.run_controls = EditorRunControls(self, group, controls)
-        layout.addWidget(group.run_controls)
+        # Each group owns its run actions. Only the focused group is shown in the title.
+        self.top_bar.run_stack.addWidget(group.run_controls)
+        group.run_controls.refresh()
+        add = QtWidgets.QToolButton(controls)
+        add.setObjectName("editorTabAction")
+        from design.icons import set_line_icon
+        set_line_icon(add, "add")
+        add.setToolTip("Новый файл")
+        add.clicked.connect(lambda: (self._set_active_group(group), self.action_new_file()))
+        layout.addWidget(add)
         group.split_buttons = []
         for icon, title, action in (
             ("split-horizontal", "Разделить вправо", partial(self.split_editor, orientation=Qt.Orientation.Horizontal)),
@@ -987,16 +1006,26 @@ class ModernMainWindow(QMainWindow):
             if icon == "editor-layout":
                 group.merge_split_button = button
                 button.setVisible(self.split_tab_widget is not None)
+        more = QtWidgets.QToolButton(controls)
+        more.setObjectName("editorTabAction")
+        more.setToolTip("Главное меню")
+        set_line_icon(more, "more")
+        more.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        more.setMenu(self.top_bar.compact_menu.menu())
+        layout.addWidget(more)
         refresh_editor_group_chrome(group)
         group.setCornerWidget(controls, Qt.Corner.TopRightCorner)
         controls.show()
 
     def _on_editor_tab_changed(self, group):
+        if group is self.active_tab_widget:
+            self.top_bar.run_stack.setCurrentWidget(group.run_controls)
         group.run_controls.refresh()
         if getattr(self, "search_panel", None) is not None:
             self.search_panel.protect_open_files()
         if group is self.active_tab_widget:
             editor = self.get_current_editor()
+            self.activity_bar.bind_editor(editor if isinstance(editor, ModernCodeEditor) else None)
             source = editor or group.currentWidget()
             path = getattr(source, "file_path", None) or getattr(source, "current_file_path", None)
             if path and getattr(self, "ai_panel", None) is not None:
@@ -1133,6 +1162,8 @@ class ModernMainWindow(QMainWindow):
         panel = panels.get(key)
         if panel is None:
             return
+        self.activity_bar.set_sidebar_active(key)
+        self.side_panel.setMinimumWidth(325 if key == "git" else 260)
         # isHidden tracks the selected page even while the entire sidebar is collapsed.
         if panel.isHidden():
             previous = next((item for item in panels.values() if item is not None and not item.isHidden()), None)
@@ -1349,7 +1380,7 @@ class ModernMainWindow(QMainWindow):
             editor.apply_requested.connect(apply)
         else:
             editor = None
-        self._show_analysis_workspace_tab("projectAnalyzers", "Настройки", editor)
+        self._show_analysis_workspace_tab("projectAnalyzers", "Анализаторы", editor)
 
     def _show_analysis_workspace_tab(self, kind, title, widget):
         existing = self._find_special_tab(kind)
@@ -1496,6 +1527,8 @@ class ModernMainWindow(QMainWindow):
             primary.setTabToolTip(idx, tip)
         if active is not None and primary.indexOf(active) >= 0:
             primary.setCurrentWidget(active)
+        self.top_bar.run_stack.removeWidget(secondary.run_controls)
+        secondary.run_controls.setParent(secondary)
         secondary.hide()
         secondary.setParent(None)
         secondary.deleteLater()
@@ -1788,9 +1821,28 @@ class ModernMainWindow(QMainWindow):
         """Выполняет операцию action new file.
         """
         file_path, _ = QFileDialog.getSaveFileName(
-            self, "Создать новый файл", "", "Все файлы (*)"
+            self, "Создать новый файл", "", "Все файлы (*);;Документ Word (*.docx)"
         )
         if not file_path:
+            return
+        if Path(file_path).suffix.lower() == ".docx":
+            try:
+                from docx import Document
+                from io import BytesIO
+                path = str(Path(file_path).resolve())
+                if self.file_manager._find_and_focus_open_tab(path):
+                    return
+                doc = Document()
+                doc.add_paragraph()
+                buffer = BytesIO()
+                doc.save(buffer)
+                target = QtCore.QSaveFile(path)
+                if (not target.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+                        or target.write(buffer.getvalue()) != buffer.tell() or not target.commit()):
+                    raise OSError(target.errorString())
+                self.file_manager.open_document_file(path, edit=True)
+            except Exception as exc:
+                CustomDialog(f"Ошибка создания документа: {exc}").exec()
             return
         root = getattr(self.current_project, "root_path", None)
         try:
@@ -1857,6 +1909,9 @@ class ModernMainWindow(QMainWindow):
     def action_save_file(self):
         """Выполняет операцию action save file.
         """
+        tab = self.active_tab_widget.currentWidget()
+        if getattr(tab, "is_office_tab", False):
+            return tab.save_file()
         current_editor = self.get_current_editor()
         if not current_editor or self.is_special_widget(current_editor):
             return False
@@ -1886,6 +1941,9 @@ class ModernMainWindow(QMainWindow):
         Raises:
             IOError: При возникновении ошибки в процессе выполнения.
         """
+        tab = self.active_tab_widget.currentWidget()
+        if getattr(tab, "is_office_tab", False):
+            return tab.save_as() if Path(tab.file_path).suffix.lower() == ".docx" else False
         current_editor = self.get_current_editor()
         if not current_editor or self.is_special_widget(current_editor):
             return
@@ -2140,6 +2198,11 @@ class ModernMainWindow(QMainWindow):
 
     def _trigger_find(self):
         """Trigger find in the active code editor or open workspace search."""
+        active = self.active_tab_widget.currentWidget()
+        if getattr(active, "is_office_tab", False):
+            if hasattr(active, "query"):
+                active.show_find_bar()
+            return
         ed = self.get_current_editor()
         if ed and hasattr(ed, 'show_find_bar'):
             ed.show_find_bar()
@@ -2148,6 +2211,11 @@ class ModernMainWindow(QMainWindow):
 
     def _trigger_replace(self):
         """Trigger replace in the active code editor."""
+        active = self.active_tab_widget.currentWidget()
+        if getattr(active, "is_office_tab", False) and active.word and active._editing():
+            active.show_find_bar()
+            active.replacement.setFocus()
+            return
         ed = self.get_current_editor()
         if ed and hasattr(ed, 'show_replace_bar'):
             ed.show_replace_bar()
@@ -2233,6 +2301,8 @@ class ModernMainWindow(QMainWindow):
         Returns:
             Результат выполнения операции или результирующий объект.
         """
+        if kind == "agentTeam" and getattr(self, "focus_deck", None) and self.focus_deck.team:
+            return self.focus_deck, self.focus_deck.indexOf(self.focus_deck.team)
         for group in self.editor_groups():
             match = next((i for i in range(group.count()) if group.widget(i).property("pyscribeSpecial") == kind), None)
             if match is not None:
@@ -2348,22 +2418,23 @@ class ModernMainWindow(QMainWindow):
         self.on_text_changed()
 
     def action_open_settings(self):
-        """Open Settings as a unique editor tab."""
+        """Open one window-modal editor while retaining the document selection."""
         record_action("settings_opened")
-        found = self._find_special_tab("settings")
-        if found:
-            group, idx = found
-            self._set_active_group(group)
-            group.setCurrentIndex(idx)
-            self._sync_special_activity()
+        if self._settings_dialog is not None:
+            self._settings_dialog.raise_()
+            self._settings_dialog.activateWindow()
             return
-        settings_window = SettingsWidget(
-            self.app_manager.settings, str(self.app_manager.base_path), self
-        )
-        settings_window.setProperty("pyscribeSpecial", "settings")
-        index = self.active_tab_widget.addTab(settings_window, "Настройки")
-        self.active_tab_widget.setCurrentIndex(index)
-        self._settings_tab = settings_window
+        from widgets.SettingsWidget import SettingsDialog
+        dialog = SettingsDialog(self)
+        self._settings_dialog = dialog
+        self._settings_tab = dialog.settings
+        dialog.finished.connect(self._settings_finished)
+        dialog.open()
+        self._sync_special_activity()
+
+    def _settings_finished(self, _result):
+        self._settings_dialog = None
+        self._settings_tab = None
         self._sync_special_activity()
 
     def action_open_documentation(self):
@@ -2471,6 +2542,10 @@ class ModernMainWindow(QMainWindow):
         activity = self.activity_bar
         enabled = {key: self.extension_enabled(key) for key in ("todo", "ai", "git", "intelligence")}
         self.top_bar.set_agent_enabled(enabled["ai"])
+        if self.focus_deck.active() is not None and not enabled["ai"]:
+            self.focus_deck.dismiss()
+        self.agent_prompt.setVisible(enabled["ai"] and self.focus_deck.isHidden())
+        self.top_bar.refresh_branch()
         center_tab = self._find_special_tab("projectCenter")
         if center_tab:
             center = center_tab[0].widget(center_tab[1])
@@ -2719,27 +2794,24 @@ class ModernMainWindow(QMainWindow):
             except (OSError, subprocess.SubprocessError) as exc:
                 CustomDialog(f"Шаг перед запуском не выполнен:\n{step}\n\n{exc}").exec()
                 return False
-            output = decode_console_output((completed.stdout or b"") + (completed.stderr or b""))
+            stdout = decode_console_output(completed.stdout or b"")
+            stderr = decode_console_output(completed.stderr or b"")
+            output = stdout + ("\n" if stdout and stderr and not stdout.endswith("\n") else "") + stderr
+            if output:
+                self._report_pre_launch_output(profile, step, output, completed.returncode)
             if completed.returncode != 0:
                 CustomDialog(pre_launch_failure(profile, step, completed.returncode, output)).exec()
                 return False
-            if output.strip():
-                self._report_pre_launch_output(profile, step, output)
         return True
 
-    def _report_pre_launch_output(self, profile, step, output):
-        """Показать вывод успешного pre-launch шага в терминале."""
-        lines = output.strip().splitlines()[-20:]
-        terminal = None
+    def _report_pre_launch_output(self, profile, step, output, code=0):
+        """Keep the complete output of both successful and failed launch steps."""
         console = getattr(self, "console_widget", None)
-        if console is not None:
-            try:
-                terminal = console.get_terminal()
-            except Exception:
-                terminal = None
+        terminal = console.get_terminal() if console is not None else None
         if terminal is not None and hasattr(terminal, "append_system_line"):
-            for line in lines:
-                terminal.append_system_line(line)
+            terminal.append_system_line(output)
+            return
+        if code:
             return
         self.workbench.announce(
             f"Профиль «{profile.name}»: шаг выполнен — {step}"
@@ -3205,6 +3277,8 @@ class ModernMainWindow(QMainWindow):
         if index < 0 or index >= self.active_tab_widget.count():
             return False
         w = self.active_tab_widget.widget(index)
+        if getattr(w, "is_office_tab", False):
+            return w.is_modified()
         if self.is_special_widget(w):
             return False
         if hasattr(w, "is_modified"):
@@ -3717,7 +3791,7 @@ class ModernMainWindow(QMainWindow):
     def _sync_special_activity(self):
         """Синхронизирует состояние между компонентами special activity.
         """
-        settings_open = any(
+        settings_open = self._settings_dialog is not None or any(
             group.currentWidget() is not None and (
                 group.currentWidget().property("pyscribeSpecial") == "settings"
                 or (getattr(self, "_settings_tab", None) is not None and group.currentWidget() is self._settings_tab)
@@ -3768,6 +3842,8 @@ class ModernMainWindow(QMainWindow):
         if kind == "welcome":
             self._welcome_tab = None
         elif kind == "settings":
+            if self._settings_dialog is not None:
+                self._settings_dialog.reject()
             self._settings_tab = None
         self._sync_special_activity()
 
@@ -3812,7 +3888,7 @@ class ModernMainWindow(QMainWindow):
         cname = widget.__class__.__name__
         if cname in {"Ui_Welcome", "SettingsWidget", "DocumentViewerWidget", "HexViewer",
                      "MarkdownViewerWidget", "DiagramViewerWidget", "PDFViewerWidget",
-                     "TableViewerWidget", "ImageViewerWidget", "VectorImageViewerWidget"}:
+                     "TableViewerWidget", "ImageViewerWidget", "VectorImageViewerWidget", "VideoViewerWidget"}:
             return True
         fp = getattr(widget, "file_path", None)
         if not fp:
@@ -3847,7 +3923,7 @@ class ModernMainWindow(QMainWindow):
 
     def on_editor_modification_changed(self, editor, modified: bool):
         """Handle document modification signal: add/remove '*' marker on the exact matching tab."""
-        if self.is_special_widget(editor):
+        if self.is_special_widget(editor) and not getattr(editor, "is_office_tab", False):
             return
         group, index = self.find_tab_for_widget(editor)
         if group is None or index < 0:
@@ -3928,7 +4004,9 @@ class ModernMainWindow(QMainWindow):
         count = 0
         for i in range(group.count()):
             w = group.widget(i)
-            if not self.is_special_widget(w) and "*" in group.tabText(i):
+            if getattr(w, "is_office_tab", False):
+                count += int(w.is_modified())
+            elif not self.is_special_widget(w) and "*" in group.tabText(i):
                 count += 1
         return count
 
@@ -3986,7 +4064,7 @@ class ModernMainWindow(QMainWindow):
         """
         for i in range(group.count()):
             w = group.widget(i)
-            if self.is_special_widget(w):
+            if self.is_special_widget(w) and not getattr(w, "is_office_tab", False):
                 continue
             fp = getattr(w, "file_path", None)
             if not fp:
@@ -4043,6 +4121,9 @@ class ModernMainWindow(QMainWindow):
         if index < 0 or index >= self.active_tab_widget.count():
             return
 
+        from design.file_icons import file_icon
+
+        self.active_tab_widget.setTabIcon(index, file_icon(title))
         current_text = self.active_tab_widget.tabText(index)
         if "*" in current_text:
             title += " *"

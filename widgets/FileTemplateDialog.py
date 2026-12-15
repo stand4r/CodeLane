@@ -40,7 +40,6 @@ class FileTemplateDialog(QtWidgets.QDialog):
         self.resize(820, 520)
         self._build_ui()
         self._fill_templates()
-        self._apply_style()
 
     def _build_ui(self) -> None:
         layout = QtWidgets.QVBoxLayout(self)
@@ -83,6 +82,7 @@ class FileTemplateDialog(QtWidgets.QDialog):
         self.create_button = self.buttons.addButton(
             "Создать", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole
         )
+        self.create_button.setObjectName("primary")
         self.cancel_button = self.buttons.addButton(
             "Отмена", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole
         )
@@ -153,22 +153,6 @@ class FileTemplateDialog(QtWidgets.QDialog):
     def _accept_current(self) -> None:
         self.selected_template = self._current_template()
         self.accept()
-
-    def _apply_style(self) -> None:
-        self.setStyleSheet("""
-            QDialog#fileTemplateDialog { background: #252526; }
-            QLabel#fileTemplateHeader { color: #ffffff; font-size: 14px; font-weight: 600; }
-            QLabel#fileTemplateHint { color: #9a9a9a; font-size: 11px; }
-            QListWidget#fileTemplateList { background: #1e1e1e; color: #cccccc; border: 1px solid #3c3c3c;
-                                           border-radius: 8px; outline: none; padding: 4px; }
-            QListWidget#fileTemplateList::item { padding: 8px 10px; border-radius: 6px; margin: 1px 2px; }
-            QListWidget#fileTemplateList::item:selected { background: #094771; color: #ffffff; }
-            QPlainTextEdit#fileTemplatePreview { background: #1e1e1e; color: #d4d4d4; border: 1px solid #3c3c3c;
-                                                 border-radius: 8px; padding: 8px; }
-            QPushButton { background: #0e639c; color: #ffffff; border: 1px solid #1177bb;
-                          border-radius: 6px; min-width: 96px; min-height: 28px; padding: 4px 14px; }
-            QPushButton:hover { background: #1177bb; }
-        """)
 
     def template_body(self) -> str:
         """Готовый текст файла: пустая строка для пункта «Без шаблона»."""

@@ -1,8 +1,10 @@
-"""Read-only, theme-aware viewer for Office and OpenDocument text."""
+"""Paginated Office reader with a local DOCX editor."""
 from ui.designer import designer_form
 from pathlib import Path
+from io import BytesIO
+import logging
 
-from design.icons import set_line_icon
+from widgets.FocusWorkbench import tool, toolbar_viewport
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from services.background import run_async
@@ -115,6 +117,7 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
 
     def show_document(self, document, page_count, sheet, margins):
         old = self.document
+        self.hit = None
         self.document = document
         document.setParent(self)
         old.deleteLater()
@@ -145,7 +148,8 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
 
     def _emit_page(self, *_args):
         count = self.page_count
-        page = min(count, int(self.verticalScrollBar().value() / self._page_pitch()) + 1)
+        bar = self.verticalScrollBar()
+        page = min(count, int((bar.value() + self.viewport().height() / 2) / self._page_pitch()) + 1)
         self.page_changed.emit(page, count)
 
     def resizeEvent(self, event):
@@ -242,6 +246,12 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
         left = self._sheet_left(scale)
         size = self.document.pageSize()
         context = QtGui.QAbstractTextDocumentLayout.PaintContext()
+        if getattr(self, "hit", None):
+            selection = QtGui.QAbstractTextDocumentLayout.Selection()
+            selection.cursor = self.hit
+            selection.format.setBackground(QtGui.QColor("#ffcb80"))
+            selection.format.setForeground(QtGui.QColor("#262125"))
+            context.selections = [selection]
         context.palette.setColor(QtGui.QPalette.ColorRole.Text, self.ink)
         for page in range(first, last):
             top = self.gap + page * pitch - offset
@@ -264,6 +274,10 @@ class _PageCanvas(QtWidgets.QAbstractScrollArea):
 class DocumentViewerWidget(QtWidgets.QWidget):
     """Read document packages and lay out their pages without a converter."""
 
+    modified = QtCore.pyqtSignal(bool)
+    path_changed = QtCore.pyqtSignal(str, str)
+    is_office_tab = True
+
     def __init__(self, file_path, parent=None):
         super().__init__(parent)
         self.file_path = str(file_path)
@@ -273,14 +287,22 @@ class DocumentViewerWidget(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
-        toolbar = QtWidgets.QHBoxLayout()
+        self.word = None
+        self._preview_revision = None
+        self.edit_when_ready = False
+        self.last_save_error = ""
+        strip = QtWidgets.QFrame()
+        strip.setObjectName("wordToolbar")
+        toolbar = QtWidgets.QHBoxLayout(strip)
+        toolbar.setContentsMargins(4, 2, 4, 2)
         name = QtWidgets.QLabel(Path(self.file_path).name)
         name.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         name.setObjectName("markdownTitle")
         name.setToolTip(self.file_path)
         name.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         toolbar.addWidget(name, 1)
-        layout.addLayout(toolbar)
+        self.name = name
+        layout.addWidget(toolbar_viewport(strip))
         self.stack = QtWidgets.QStackedWidget()
         layout.addWidget(self.stack, 1)
         self.status = QtWidgets.QLabel()
@@ -294,23 +316,68 @@ class DocumentViewerWidget(QtWidgets.QWidget):
             self.status.hide()
             return
 
-        self._theme = QtWidgets.QComboBox()
-        self._theme.setAccessibleName("Тема страницы")
-        self._theme.addItems(["Белая страница", "Тёмная страница"])
-        toolbar.addWidget(self._theme)
         self.canvas = _PageCanvas(self)
         self.canvas.page_changed.connect(self._show_page_number)
         self.stack.addWidget(self.canvas)
-        for icon, tooltip, factor in (
-            ("minus", "Уменьшить масштаб", 1 / 1.15),
-            ("add", "Увеличить масштаб", 1.15),
-        ):
-            button = QtWidgets.QToolButton()
-            set_line_icon(button, icon)
-            button.setAccessibleName(tooltip)
-            button.setToolTip(tooltip)
-            button.clicked.connect(lambda checked=False, value=factor: self.canvas.change_zoom(value))
-            toolbar.addWidget(button)
+        self._theme = QtWidgets.QComboBox()
+        self._theme.setAccessibleName("Тема страницы")
+        self._theme.addItems(["Белая страница", "Тёмная страница"])
+        self.page = QtWidgets.QSpinBox()
+        self.page.setMinimum(1)
+        self.page.setAccessibleName("Страница")
+        self.page.editingFinished.connect(lambda: self.go_to_page(self.page.value()))
+        self.reader_tools = [self._theme, self.page,
+            tool(self, "minus", "Уменьшить", lambda: self.canvas.change_zoom(1 / 1.15)),
+            tool(self, "fit-width", "По ширине", lambda: self.canvas.change_zoom(1 / self.canvas.zoom)),
+            tool(self, "add", "Увеличить", lambda: self.canvas.change_zoom(1.15))]
+        for widget in self.reader_tools:
+            toolbar.addWidget(widget)
+        toolbar.addWidget(tool(self, "search", "Поиск · Ctrl+F", self.show_find_bar))
+        self.edit_button = QtWidgets.QPushButton("Редактировать")
+        if suffix == ".docx":
+            self.edit_button.clicked.connect(self._toggle_mode)
+            toolbar.addWidget(self.edit_button)
+            self.save_button = tool(self, "save", "Сохранить · Ctrl+S", self.save_file)
+            self.save_button.setEnabled(False)
+            toolbar.addWidget(self.save_button)
+            self.modified.connect(self.save_button.setEnabled)
+        else:
+            self.edit_button.hide()
+        menu_button = tool(self, "more", "Действия с документом", lambda: None)
+        menu = QtWidgets.QMenu(menu_button)
+        if suffix == ".docx":
+            menu.addAction("Сохранить как…").triggered.connect(self.save_as)
+        menu.addAction("Экспорт PDF…").triggered.connect(lambda: self._print(True))
+        menu.addAction("Печать…").triggered.connect(lambda: self._print(False))
+        menu_button.setMenu(menu)
+        menu_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        toolbar.addWidget(menu_button)
+        find_row = QtWidgets.QFrame()
+        row = QtWidgets.QHBoxLayout(find_row)
+        row.setContentsMargins(2, 1, 2, 1)
+        self.query = QtWidgets.QLineEdit()
+        self.query.setPlaceholderText("Найти в документе")
+        self.query.setClearButtonEnabled(True)
+        self.query.returnPressed.connect(self.find)
+        self.query.textChanged.connect(self._clear_hit)
+        row.addWidget(self.query, 1)
+        row.addWidget(tool(self, "arrow-up", "Предыдущее", lambda: self.find(True)))
+        row.addWidget(tool(self, "arrow-down", "Следующее", self.find))
+        self.replacement = QtWidgets.QLineEdit()
+        self.replacement.setPlaceholderText("Заменить на")
+        self.replace_tools = [self.replacement, tool(self, "replace", "Заменить", lambda: self.word.replace()),
+                              QtWidgets.QPushButton("Заменить все")]
+        self.replace_tools[-1].clicked.connect(lambda: self.word.replace(True))
+        for item in self.replace_tools:
+            row.addWidget(item)
+        self.find_row = toolbar_viewport(find_row)
+        row.addWidget(tool(self, "close", "Закрыть поиск", self._close_find))
+        layout.insertWidget(1, self.find_row)
+        self.find_row.hide()
+        for key, action in (("Ctrl+F", self.show_find_bar), ("Escape", self._close_find)):
+            shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+            shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(action)
         self._theme.currentIndexChanged.connect(self._render)
         self._preview = None
         self._busy = False
@@ -326,7 +393,200 @@ class DocumentViewerWidget(QtWidgets.QWidget):
         self._render()
 
     def _show_page_number(self, page, total):
-        self.status.setText(f"Страница {page} из {total} · Режим чтения")
+        if self.word and self.stack.currentWidget() is self.word:
+            return
+        self.page.setMaximum(total)
+        if not self.page.hasFocus():
+            self.page.setValue(page)
+        self.status.setText(f"Страница {page} из {total}   ·   {self.canvas.zoom:.0%}   ·   Чтение")
+
+    def _clear_hit(self):
+        self.canvas.hit = None
+        self.canvas.viewport().update()
+
+    def _close_find(self):
+        self.find_row.hide()
+        self._clear_hit()
+        (self.word.text if self._editing() else self.canvas).setFocus()
+
+    def show_find_bar(self):
+        for item in self.replace_tools:
+            item.setVisible(self._editing())
+        self.find_row.show()
+        self.query.setFocus()
+        self.query.selectAll()
+
+    def find(self, backward=False):
+        needle = self.query.text()
+        if not needle or self._busy:
+            return
+        editing = self._editing()
+        doc = self.word.model.qt if editing else self.canvas.document
+        current = self.word.text.textCursor() if editing else getattr(self.canvas, "hit", None)
+        flags = QtGui.QTextDocument.FindFlag
+        direction = flags.FindBackward if backward else flags(0)
+        edge = doc.characterCount() - 1 if backward else 0
+        pos = (current.selectionStart() if backward else current.selectionEnd()) if current else edge
+        hit = doc.find(needle, pos, direction)
+        if hit.isNull() and pos != edge:
+            hit = doc.find(needle, edge, direction)
+        if hit.isNull():
+            self.status.setText("Совпадений нет")
+            return
+        if editing:
+            self.word.text.setTextCursor(hit)
+            self.word.text.ensureCursorVisible()
+            self.word.show_status()
+            return
+        self.canvas.hit = hit
+        block = hit.block()
+        rect = doc.documentLayout().blockBoundingRect(block)
+        line = block.layout().lineForTextPosition(hit.selectionStart() - block.position())
+        y = rect.top() + (line.y() if line.isValid() else 0)
+        scale = self.canvas._scale()
+        page = int(y // doc.pageSize().height())
+        top = (y + self.canvas.margins.top()) * scale + (page + 1) * self.canvas.gap
+        self.canvas.verticalScrollBar().setValue(round(top - self.canvas.viewport().height() / 3))
+        self.canvas._emit_page()
+        self.canvas.viewport().update()
+
+    def _editing(self):
+        return self.word is not None and self.stack.currentWidget() is self.word
+
+    def _toggle_mode(self):
+        if self._busy:
+            return
+        self.find_row.hide()
+        if self._editing():
+            self._render()
+            return
+        if self.word:
+            self._show_editor()
+            return
+        self._busy = True
+        self.edit_button.setEnabled(False)
+        self._theme.setEnabled(False)
+        self.status.setText("Подготовка редактора…")
+        path, thread = self.file_path, self.thread()
+
+        def load():
+            from services.docx_edit import DocxEdit
+            return DocxEdit(path, thread)
+
+        run_async(load, self._editor_ready, self._editor_error)
+
+    def _editor_error(self, error):
+        self._busy = False
+        self._theme.setEnabled(True)
+        self.edit_button.setEnabled(True)
+        QtWidgets.QMessageBox.warning(self, "Редактирование DOCX", str(error))
+
+    def _editor_ready(self, model):
+        from widgets.WordEditor import WordEditor
+        self.word = WordEditor(model, self)
+        self._preview_revision = model.qt.revision()
+        self.stack.addWidget(self.word)
+        model.qt.modificationChanged.connect(self.modified)
+        self._busy = False
+        self._theme.setEnabled(True)
+        self.edit_button.setEnabled(True)
+        self._show_editor()
+
+    def _show_editor(self):
+        self.stack.setCurrentWidget(self.word)
+        self.edit_button.setText("Просмотр")
+        for item in self.reader_tools:
+            item.hide()
+        self.word.text.setFocus()
+        self.word.show_status()
+
+    def _snapshot(self):
+        if self.word and self.word.model.qt.revision() != self._preview_revision:
+            return self.word.model.encode()
+        return None
+
+    def is_modified(self):
+        return self.word is not None and self.word.model.qt.isModified()
+
+    def save_file(self):
+        if not self.is_modified():
+            return True
+        return self._save(Path(self.file_path))
+
+    def save_as(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Сохранить как", str(self.file_path), "Word (*.docx)")
+        if not path:
+            return False
+        target = Path(path).resolve()
+        if target.suffix.lower() != ".docx":
+            target = Path(str(target) + ".docx")
+            if target.exists():
+                QtWidgets.QMessageBox.warning(self, "Сохранение", "Файл уже существует. Выберите другое имя.")
+                return False
+        return self._save(target)
+
+    def _save(self, target):
+        from hashlib import sha256
+        original = Path(self.file_path)
+        try:
+            if self._busy:
+                return False
+            if self.word:
+                if target == original and target.exists() and sha256(target.read_bytes()).digest() != self.word.model.digest:
+                    raise ValueError("Файл изменён другой программой. Используйте «Сохранить как».")
+                self.word.model.write(target)
+            elif original != target:
+                data = original.read_bytes()
+                out = QtCore.QSaveFile(str(target))
+                if not out.open(QtCore.QIODevice.OpenModeFlag.WriteOnly) or out.write(data) != len(data) or not out.commit():
+                    raise OSError(out.errorString())
+            if target != original:
+                self.file_path = target
+                self.name.setText(target.name)
+                self.name.setToolTip(str(target))
+                self.path_changed.emit(str(original), str(target))
+            self.last_save_error = ""
+            self.status.setText("Документ сохранён")
+            return True
+        except Exception as exc:
+            self.last_save_error = str(exc)
+            QtWidgets.QMessageBox.warning(self, "Не удалось сохранить DOCX", str(exc))
+            return False
+
+    def _print(self, pdf):
+        from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
+        if self._busy:
+            return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        if pdf:
+            path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Экспорт PDF",
+                str(Path(self.file_path).with_suffix(".pdf")), "PDF (*.pdf)")
+            if not path:
+                return
+            if not path.lower().endswith(".pdf"):
+                QtWidgets.QMessageBox.warning(self, "Экспорт", "Укажите файл с расширением .pdf")
+                return
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(path)
+        elif QPrintDialog(printer, self).exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        try:
+            payload = self._snapshot()
+            preview = OfficeReader(self.file_path, docx_source=BytesIO(payload)) if payload else self._preview
+            if preview is None:
+                return
+            if payload or self._theme.currentIndex():
+                _, document, _, _, _ = _make_layout(self.file_path, preview, False, self.thread())
+            else:
+                document = self.canvas.document
+            margins = preview.margins
+            printer.setPageSize(QtGui.QPageSize(preview.sheet * .75, QtGui.QPageSize.Unit.Point))
+            printer.setPageMargins(QtCore.QMarginsF(margins.left() * .75, margins.top() * .75,
+                                                     margins.right() * .75, margins.bottom() * .75),
+                                   QtGui.QPageLayout.Unit.Point)
+            document.print(printer)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "Печать документа", str(exc))
 
     def go_to_page(self, page: int) -> None:
         """Scroll the reading canvas to a 1-based page number."""
@@ -339,16 +599,32 @@ class DocumentViewerWidget(QtWidgets.QWidget):
     def _render(self, *_args):
         if self._busy:
             return
-        self._busy = True
-        self._theme.setEnabled(False)
         self._scroll_position = self.canvas.verticalScrollBar().value()
+        try:
+            data = self._snapshot()
+        except Exception as exc:
+            self._editor_error(exc)
+            return
+        self._busy = True
+        self.edit_button.setEnabled(False)
+        self._theme.setEnabled(False)
         self.stack.setCurrentWidget(self._loading)
         self.status.setText("Чтение и раскладка страниц…")
         path, preview = self.file_path, self._preview
         dark = self._theme.currentIndex() == 1
         gui_thread = self.thread()
-        run_async(lambda: _make_layout(path, preview, dark, gui_thread),
-                  self._document_ready, self._show_error)
+
+        def render():
+            try:
+                source = OfficeReader(path, docx_source=BytesIO(data)) if data is not None else preview
+                return _make_layout(path, source, dark, gui_thread)
+            except Exception as exc:
+                logging.getLogger("pyscribe").exception("Не удалось подготовить документ для просмотра")
+                if not str(exc).strip():
+                    raise ValueError(f"Ошибка чтения документа ({type(exc).__name__})") from exc
+                raise
+
+        run_async(render, self._document_ready, self._show_error)
 
     def _document_ready(self, result):
         preview, document, page_count, paper, ink = result
@@ -359,8 +635,22 @@ class DocumentViewerWidget(QtWidgets.QWidget):
         self.canvas.verticalScrollBar().setValue(self._scroll_position)
         self._busy = False
         self._theme.setEnabled(True)
+        self.edit_button.setEnabled(True)
+        self.edit_button.setText("Редактировать")
+        for item in self.reader_tools:
+            item.show()
+        if self.word:
+            self._preview_revision = self.word.model.qt.revision()
+        self.canvas._emit_page()
+        if self.edit_when_ready:
+            self.edit_when_ready = False
+            self._toggle_mode()
 
     def _show_error(self, message):
+        if self.word:
+            self._show_editor()
+            self._editor_error(message)
+            return
         error = QtWidgets.QLabel(f"Не удалось открыть документ:\n{message}")
         error.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         error.setWordWrap(True)
@@ -369,3 +659,4 @@ class DocumentViewerWidget(QtWidgets.QWidget):
         self.stack.setCurrentWidget(error)
         self.status.setText("Ошибка чтения")
         self._busy = False
+        self.edit_button.setEnabled(True)

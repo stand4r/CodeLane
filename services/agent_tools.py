@@ -143,19 +143,19 @@ def _tool(name: str, description: str, properties: Dict[str, Any],
 
 
 TOOL_DEFINITIONS: List[Dict[str, Any]] = [
-    _tool("find_files", "Найти пути файлов по glob без чтения содержимого. Учитывает исключения проекта; offset с 0, продолжение в next_offset.",
+    _tool("find_files", "Пути по glob. offset от 0, продолжение в next_offset.",
           {"pattern": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
            "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, []),
     _tool("apply_patch", "Применить патч к нескольким файлам. Формат: *** Begin Patch, *** Add/Update/Delete File: путь, @@ и строки с пробелом/+/-, *** End Patch. Для переноса: *** Move to: путь после Update File. Контекст должен быть однозначным. Все файлы проверяются до записи; открытые вкладки меняются в буфере.",
           {"patch": {"type": "string"}}, ["patch"]),
-    _tool("exec_command", "Запустить команду и получить вывод или session_id для продолжения через write_stdin. Параметр команды — cmd; command принимается как синоним. Сессия ограничена timeout_sec; незавершённые команды останавливаются в конце задачи. Для интерактивных TTY-приложений используй встроенный терминал.",
+    _tool("exec_command", "Запуск до завершения или session_id через 4 с. Обычно не задавай yield_time_ms. В конце задачи процесс остановится. Для TTY используй терминал.",
           {"cmd": {"type": "string"}, "cwd": {"type": "string"},
            "shell": {"type": "string", "enum": _USER_SHELL_ENUM},
            "yield_time_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
            "timeout_sec": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT,
                            "description": f"Секунды, 1–{MAX_TIMEOUT}; большее значение ограничивается."},
            "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 48000}}, ["cmd"]),
-    _tool("write_stdin", "Получить следующий вывод командной сессии или передать текст в stdin. terminate=true останавливает дерево процессов. completed и exit_code подтверждают завершение; дочитай has_more_output. Если процесс уже завершён, ввод не передаётся, а оставшийся вывод возвращается.",
+    _tool("write_stdin", "Ввод или ожидание (до 8 с). Дочитай до completed=true без has_more_output. terminate останавливает дерево процессов.",
           {"session_id": {"type": "string"}, "chars": {"type": "string"},
            "yield_time_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
            "max_output_chars": {"type": "integer", "minimum": 256, "maximum": 48000},
@@ -192,10 +192,7 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     ),
     _tool(
         "read_file",
-        "Чтение строк кода после search_in_project. Для текста PDF, DOCX, ODT и XLSX используй read_document; "
-        "для страниц документа или скана — view_document_pages. "
-        "offset — строка от 1, limit — число строк (по умолчанию 200), "
-        "0 — без лимита строк в пределах страницы, column — позиция продолжения длинной строки из ответа.",
+        "Код. offset от 1, limit строк (обычно достаточно 30–80, 0 — вся страница). column продолжает длинную строку.",
         {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"},
          "column": {"type": "integer", "minimum": 0}},
         ["path"],
@@ -779,7 +776,7 @@ class LocalToolbox:
             raise ToolError("Проект не открыт.")
         return project_overview(self.root, limit)
 
-    def exec_command(self, cmd, cwd="", shell="", yield_time_ms=1000,
+    def exec_command(self, cmd, cwd="", shell="", yield_time_ms=4000,
                      timeout_sec=300, max_output_chars=12000):
         if not self._allowed("exec_command"):
             raise ToolError("Выполнение команд запрещено настройками доступа.")
@@ -807,7 +804,7 @@ class LocalToolbox:
         return json.dumps(self.command_sessions.poll(session_id, yield_time_ms=yield_time_ms,
                                                     max_output_chars=max_output_chars), ensure_ascii=False)
 
-    def write_stdin(self, session_id, chars="", yield_time_ms=1000, max_output_chars=12000,
+    def write_stdin(self, session_id, chars="", yield_time_ms=8000, max_output_chars=12000,
                     terminate=False):
         if not self._allowed("write_stdin"):
             raise ToolError("Управление командами запрещено настройками доступа.")

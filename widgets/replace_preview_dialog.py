@@ -3,6 +3,7 @@ from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.regex_replace import ReplacementPlan
+from design.file_icons import file_icon
 
 DIALOG_QSS = """
 QDialog { background: #1E1E24; }
@@ -70,6 +71,7 @@ class ReplacePreviewDialog(QtWidgets.QDialog):
         layout.addWidget(pattern_line)
 
         self.tree = QtWidgets.QTreeWidget()
+        self.tree.setIconSize(QtCore.QSize(16, 16))
         self.tree.setObjectName('previewTree')
         self.tree.setColumnCount(3)
         self.tree.setHeaderLabels(['Файл / строка', 'Было', 'Станет'])
@@ -124,6 +126,7 @@ class ReplacePreviewDialog(QtWidgets.QDialog):
         highlight_new = QtGui.QBrush(QtGui.QColor('#8ED6A8'))
         for file in self.plan.files:
             node = QtWidgets.QTreeWidgetItem([f'{file.rel}  ({file.count})', '', ''])
+            node.setIcon(0, file_icon(file.path))
             node.setToolTip(0, str(file.path))
             font = node.font(0)
             font.setBold(True)

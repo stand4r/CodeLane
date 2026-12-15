@@ -1,7 +1,8 @@
-"""Editor group with compact VS Code-like tabs and cross-group drag/drop."""
+"""Editor tabs with cross-group drag/drop and compact document controls."""
 from ui.designer import designer_form
 from uuid import uuid4
 from PyQt6 import QtCore, QtGui, QtWidgets
+from design.file_icons import file_icon
 
 
 @designer_form
@@ -18,11 +19,38 @@ class EditorTabBar(QtWidgets.QTabBar):
         self.setUsesScrollButtons(True)
         self._press_pos = None
         self._press_index = -1
+        self._hovered = -1
+        self.setMouseTracking(True)
+        self.currentChanged.connect(self._sync_close_buttons)
         self.setAcceptDrops(True)
         self.setIconSize(QtCore.QSize(16, 16))
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
 
+    def _sync_close_buttons(self):
+        for index in range(self.count()):
+            button = self.tabButton(index, QtWidgets.QTabBar.ButtonPosition.RightSide)
+            if button:
+                button.setVisible(index in (self.currentIndex(), self._hovered))
+
+    def tabInserted(self, index):
+        super().tabInserted(index)
+        self._sync_close_buttons()
+
+    def tabRemoved(self, index):
+        super().tabRemoved(index)
+        self._hovered = -1
+        self._sync_close_buttons()
+
+    def leaveEvent(self, event):
+        self._hovered = -1
+        self._sync_close_buttons()
+        super().leaveEvent(event)
+
     def mouseMoveEvent(self, event):
+        hovered = self.tabAt(event.pos())
+        if hovered != self._hovered:
+            self._hovered = hovered
+            self._sync_close_buttons()
         if (self._press_pos is not None and self._press_index >= 0 and
                 event.buttons() & QtCore.Qt.MouseButton.LeftButton and
                 (event.pos() - self._press_pos).manhattanLength() >= QtWidgets.QApplication.startDragDistance()):
@@ -41,6 +69,12 @@ class EditorTabBar(QtWidgets.QTabBar):
         super().mouseMoveEvent(event)
 
     def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.MiddleButton:
+            index = self.tabAt(event.pos())
+            if index >= 0:
+                self.tabCloseRequested.emit(index)
+            event.accept()
+            return
         self._press_pos = event.pos()
         self._press_index = self.tabAt(event.pos())
         super().mousePressEvent(event)
@@ -112,16 +146,23 @@ class TabWidget(QtWidgets.QTabWidget):
         for child in widget.findChildren(QtCore.QObject):
             child.installEventFilter(self)
 
-    def addTab(self, *args):
-        index = super().addTab(*args)
-        if args:
-            self._watch_page(args[0])
+    @staticmethod
+    def _with_file_icon(page, *args):
+        if len(args) == 1:
+            path = getattr(page, "file_path", None)
+            language = getattr(page, "language", None)
+            if path or language:
+                return page, file_icon(path, language), args[0]
+        return (page, *args)
+
+    def addTab(self, page, *args):
+        index = super().addTab(*self._with_file_icon(page, *args))
+        self._watch_page(page)
         return index
 
-    def insertTab(self, *args):
-        index = super().insertTab(*args)
-        if args:
-            self._watch_page(args[1] if len(args) > 1 and isinstance(args[0], int) else args[0])
+    def insertTab(self, index, page, *args):
+        index = super().insertTab(index, *self._with_file_icon(page, *args))
+        self._watch_page(page)
         return index
 
     def removeTab(self, index):

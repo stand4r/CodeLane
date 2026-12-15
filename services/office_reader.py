@@ -11,6 +11,46 @@ except ImportError:  # Keep the application usable before optional deps are inst
 from PyQt6 import QtCore, QtGui
 
 
+def numbering_root(document):
+    """Read the optional DOCX list definitions without creating a new part."""
+    from docx.opc.constants import RELATIONSHIP_TYPE as Rel
+
+    for rel in document.part.rels.values():
+        if rel.reltype == Rel.NUMBERING and not rel.is_external:
+            return getattr(rel.target_part, "element", None)
+    return None
+
+
+def paragraph_alignment(paragraph, style):
+    """Resolve inherited and direction-relative Word alignment without rewriting XML."""
+    from docx.oxml.ns import qn
+
+    alignment = rtl = None
+    seen = set()
+    element = paragraph._p
+    while element is not None:
+        props = element.find(qn("w:pPr"))
+        if props is not None:
+            jc = props.find(qn("w:jc"))
+            if alignment is None and jc is not None:
+                alignment = jc.get(qn("w:val"))
+            bidi = props.find(qn("w:bidi"))
+            if rtl is None and bidi is not None:
+                rtl = bidi.get(qn("w:val"), "1") not in ("0", "false", "off")
+        if alignment and (alignment not in ("start", "end") or rtl is not None):
+            break
+        if style is None or style.style_id in seen:
+            break
+        seen.add(style.style_id)
+        element = style.element
+        style = style.base_style
+    if alignment in ("start", "end"):
+        return "right" if (alignment == "end") != bool(rtl) else "left"
+    if alignment in ("both", "distribute", "thaiDistribute"):
+        return "justify"
+    return alignment if alignment in ("left", "center", "right") else None
+
+
 def _text(value):
     return escape(value).replace("\n", "<br>").replace("\t", "&nbsp;" * 4)
 
@@ -99,7 +139,7 @@ def _table(rows, break_before=False, grid=True):
 
 
 class OfficeReader:
-    def __init__(self, path):
+    def __init__(self, path, *, docx_source=None):
         self.file_path = path
         self.sheet = QtCore.QSizeF(794, 1123)
         self.margins = QtCore.QMarginsF(88, 88, 88, 88)
@@ -107,7 +147,7 @@ class OfficeReader:
         self.default_font_size_pt = 11.0
         self.default_line_height = 1.15
         self.images = []
-        self.content = self._docx_html() if Path(path).suffix.lower() == ".docx" else self._odt_html()
+        self.content = self._docx_html(docx_source) if Path(path).suffix.lower() == ".docx" else self._odt_html()
 
     def _embedded_image(self, data, width=None, height=None, floating=None):
         buffer = QtCore.QBuffer()
@@ -134,7 +174,7 @@ class OfficeReader:
         style = f' style="float:{floating}"' if floating else ""
         return f'<img src="{url.toString()}" width="{width}" height="{height}"{style}>'
 
-    def _docx_html(self):
+    def _docx_html(self, source=None):
         from docx import Document
         from docx.oxml.ns import qn
         from docx.oxml.table import CT_Tbl
@@ -143,6 +183,7 @@ class OfficeReader:
         from docx.text.paragraph import Paragraph
         from docx.text.run import Run
         from docx.enum.section import WD_SECTION_START
+        from docx.enum.style import WD_STYLE_TYPE
         from docx.enum.text import WD_LINE_SPACING
 
         page_break = "<!--page-break-->"
@@ -206,21 +247,28 @@ class OfficeReader:
                         parts.append(image)
             return "".join(parts)
 
-        def inherited_format(paragraph, name):
+        inherited = {}
+
+        def inherited_format(paragraph, style, name):
             value = getattr(paragraph.paragraph_format, name)
-            style = paragraph.style
-            visited = set()
-            while value is None and style is not None and style.style_id not in visited:
-                visited.add(style.style_id)
-                value = getattr(style.paragraph_format, name)
-                style = style.base_style
-            return value
+            if value is not None or style is None:
+                return value
+            key = style.style_id, name
+            if key not in inherited:
+                seen = set()
+                while style is not None and style.style_id not in seen:
+                    seen.add(style.style_id)
+                    value = getattr(style.paragraph_format, name)
+                    if value is not None:
+                        break
+                    style = style.base_style
+                inherited[key] = value
+            return inherited[key]
 
         def load_num_maps(document):
             maps = {}
-            try:
-                root = document.part.numbering_part._element
-            except AttributeError:
+            root = numbering_root(document)
+            if root is None:
                 return maps
             abstract = {}
             for node in root.findall(qn("w:abstractNum")):
@@ -239,7 +287,7 @@ class OfficeReader:
                 maps[num_id] = abstract.get(aid_node.get(qn("w:val")), {})
             return maps
 
-        def list_marker(paragraph, list_state, num_maps):
+        def list_marker(paragraph, style_name, list_state, num_maps):
             p_pr = paragraph._p.pPr
             num_pr = p_pr.find(qn("w:numPr")) if p_pr is not None else None
             if num_pr is not None:
@@ -247,6 +295,8 @@ class OfficeReader:
                 if num_node is None:
                     return ""
                 num_id = int(num_node.get(qn("w:val")))
+                if num_id == 0:
+                    return ""
                 ilvl_node = num_pr.find(qn("w:ilvl"))
                 ilvl = int(ilvl_node.get(qn("w:val"))) if ilvl_node is not None else 0
                 counters = list_state.setdefault(num_id, {})
@@ -266,7 +316,6 @@ class OfficeReader:
                 if fmt == "upperRoman":
                     return f"{_roman(value).upper()}.&nbsp;"
                 return f"{value}.&nbsp;"
-            style_name = paragraph.style.name if paragraph.style else ""
             if style_name.startswith("List Bullet"):
                 return "•&nbsp;"
             if style_name.startswith("List Number"):
@@ -275,19 +324,11 @@ class OfficeReader:
                 return f"{list_state[key]}.&nbsp;"
             return ""
 
-        def paragraph_css(paragraph):
+        def paragraph_css(paragraph, style):
             css = []
-            alignment = paragraph.alignment
-            style = paragraph.style
-            visited = set()
-            while alignment is None and style is not None and style.style_id not in visited:
-                visited.add(style.style_id)
-                alignment = style.paragraph_format.alignment
-                style = style.base_style
-            if alignment is not None:
-                label = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(int(alignment))
-                if label:
-                    css.append(f"text-align:{label}")
+            label = paragraph_alignment(paragraph, style)
+            if label:
+                css.append(f"text-align:{label}")
             for prop, name in (
                 ("space_before", "margin-top"),
                 ("space_after", "margin-bottom"),
@@ -295,13 +336,12 @@ class OfficeReader:
                 ("right_indent", "margin-right"),
                 ("first_line_indent", "text-indent"),
             ):
-                points = _pt(inherited_format(paragraph, prop))
+                points = _pt(inherited_format(paragraph, style, prop))
                 if points is None or abs(points) < 0.5:
                     continue
                 # Qt's HTML engine stacks huge Word spacing into overlapping lines.
                 points = max(-48, min(36, points))
                 css.append(f"{name}:{points:g}pt")
-            style = paragraph.style
             if style is not None and style.name and style.name not in {"Normal", "List Paragraph"}:
                 if style.font.size:
                     css.append(f"font-size:{max(8, min(28, style.font.size.pt)):g}pt")
@@ -416,20 +456,14 @@ class OfficeReader:
             return "".join(parts)
 
         def paragraph_html(paragraph, pending_break, list_state, num_maps):
-            style = paragraph.style
-            name = style.name if style else ""
+            style = styles.get(paragraph._p.style, default_style)
+            name = (style.name or "") if style else ""
             level = re.fullmatch(r"Heading ([1-6])", name)
             tag = f"h{level[1]}" if level else "h1" if name == "Title" else "p"
-            marker = list_marker(paragraph, list_state, num_maps)
+            marker = list_marker(paragraph, name, list_state, num_maps)
             text = f"{marker}{paragraph_parts(paragraph)}" if marker else paragraph_parts(paragraph)
-            before = paragraph.paragraph_format.page_break_before
-            visited = set()
-            while before is None and style is not None and style.style_id not in visited:
-                visited.add(style.style_id)
-                before = style.paragraph_format.page_break_before
-                style = style.base_style
-            pending_break = pending_break or bool(before)
-            base_css = paragraph_css(paragraph)
+            pending_break = pending_break or bool(inherited_format(paragraph, style, "page_break_before"))
+            base_css = paragraph_css(paragraph, style)
             html = []
             pieces = text.split(page_break)
             for index, piece in enumerate(pieces):
@@ -511,13 +545,12 @@ class OfficeReader:
                 parts.append('<p style="page-break-before:always">&nbsp;</p>')
             return "".join(parts)
 
-        doc = Document(self.file_path)
+        doc = Document(source if source is not None else self.file_path)
         list_state = {}
         num_maps = load_num_maps(doc)
-        try:
-            normal = doc.styles["Normal"]
-        except KeyError:
-            normal = None
+        styles = {style.style_id: style for style in doc.styles if style.type == WD_STYLE_TYPE.PARAGRAPH}
+        default_style = doc.styles.default(WD_STYLE_TYPE.PARAGRAPH)
+        normal = doc.styles["Normal"] if "Normal" in doc.styles else default_style
         if normal is not None:
             if normal.font.name:
                 self.default_font_name = normal.font.name
@@ -531,6 +564,8 @@ class OfficeReader:
                         self.default_line_height = float(spacing)
                 except (TypeError, ValueError):
                     pass
+        if not len(doc.sections):
+            return blocks(doc.element.body, doc, (), list_state, num_maps)
         section = doc.sections[0]
         width = section.page_width
         height = section.page_height

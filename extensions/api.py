@@ -9,6 +9,7 @@ class CompletionItem:
     kind: str = "symbol"
     detail: str = ""
     sort_text: str = ""
+    insert_text: str = ""
 
 
 @dataclass

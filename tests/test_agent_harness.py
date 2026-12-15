@@ -201,6 +201,90 @@ def test_rejected_internal_calls_stop_even_when_the_arguments_change():
     assert all(not event.ok for event in events[1:])
 
 
+def test_repeated_command_results_stop_even_with_new_sessions_and_split_output():
+    service = _service()
+    calls = []
+    sessions = []
+    tools = [{"type": "function", "function": {"name": name}} for name in ("exec_command", "write_stdin")]
+
+    def provider(messages, offered, *_):
+        calls.append(bool(offered))
+        if not offered:
+            return "Не удалось завершить задачу.", []
+        if len(calls) % 2:
+            return "", [ToolCall(str(len(calls)), "exec_command", {"cmd": "check"})]
+        return "", [ToolCall(str(len(calls)), "write_stdin", {"session_id": sessions[-1]})]
+
+    def run(name, args):
+        start = name == "exec_command"
+        if start:
+            sessions.append(str(len(sessions)))
+        split = len(sessions)
+        return json.dumps({"session_id": sessions[-1], "completed": not start,
+                           "exit_code": None if start else 0,
+                           "output": "stable"[:split] if start else "stable"[split:]})
+
+    service._openai_tool_round = provider
+    answer = service.converse("Проверь результат", tools=tools, tool_runner=run)
+    assert answer == "Не удалось завершить задачу."
+    assert service.last_stop_reason == "stalled"
+    assert len(sessions) == 3 and calls == [True] * 6 + [False]
+
+
+def test_poll_existing_command_instead_of_launching_it_twice():
+    service = ScriptedService([
+        ("", [ToolCall("start", "exec_command", {"cmd": "check"})]),
+        ("", [ToolCall("dup", "exec_command", {"cmd": "check", "yield_time_ms": 200})]),
+        ("", [ToolCall("poll", "write_stdin", {"session_id": "a"})]),
+        ("готово", []),
+    ])
+    executed = []
+
+    def run(name, args):
+        executed.append(name)
+        return json.dumps({"session_id": "a", "completed": name == "write_stdin"})
+
+    result = AgentHarness(service, tools=[{}], tool_runner=run).run(_user_messages())
+    assert executed == ["exec_command", "write_stdin"]
+    assert result.tool_runs[1].repeated and "session_id=a" in result.tool_runs[1].output
+    assert result.stop_reason == "answer"
+
+
+def test_command_with_new_output_or_after_edit_is_not_a_loop():
+    check = ToolCall("run", "exec_command", {"cmd": "check"})
+    edits = [ToolCall("edit", "edit_file", {"path": "a.py"})]
+    service = ScriptedService([("", [check]), ("", [check]), ("", edits),
+                               ("", [check]), ("", [check]), ("", [check]), ("готово", [])])
+    outputs = iter(("a", "a", "a", "a", "b"))
+
+    def run(name, args):
+        if name == "edit_file":
+            return "ok"
+        return json.dumps({"session_id": "s", "completed": True, "exit_code": 0, "output": next(outputs)})
+
+    result = AgentHarness(service, tools=[{}], tool_runner=run).run(_user_messages())
+    assert result.stop_reason == "answer" and result.text == "готово"
+
+
+def test_interactive_agent_reserves_last_round_for_summary(monkeypatch):
+    monkeypatch.setattr("services.ai_service.MAX_TOOL_ROUNDS", 5)
+    service = _service()
+    executed = []
+
+    def provider(messages, tools, *_):
+        if not tools:
+            return "Просмотрены четыре файла.", []
+        key = str(len(executed))
+        return "", [ToolCall(key, "read_file", {"path": key})]
+
+    service._openai_tool_round = provider
+    answer = service.converse("Изучи проект", tools=[{"function": {"name": "read_file"}}],
+                              tool_runner=lambda name, args: executed.append(args["path"]) or "file")
+    assert answer == "Просмотрены четыре файла."
+    assert executed == ["0", "1", "2", "3"]
+    assert service.last_stop_reason == "stalled"
+
+
 def test_narration_before_tools_is_not_part_of_the_answer():
     """«Читаю файл…» before a tool call must not leak into the final answer."""
     service = ScriptedService([
@@ -668,6 +752,52 @@ def test_invalid_read_arguments_are_reported_as_tool_errors():
                           tool_runner=lambda name, args: getattr(box, name)(**args)).run(_user_messages())
     assert not result.tool_runs[0].ok
     assert "Ошибка инструмента" in result.tool_runs[0].output
+
+
+def test_chat_catalog_is_task_specific_and_keeps_mcp_tools_reachable():
+    from services.agent_tools import LocalToolbox
+    from services.mcp_client import MCPTool
+    from services.tool_discovery import lookup_tools
+
+    box = LocalToolbox(str(ROOT), ui_action=lambda *_: "{}")
+    tools = box.definitions() + [MCPTool("docs", f"article_{i}").as_openai_tool() for i in range(30)]
+    service = _service()
+    visible = []
+
+    def provider(messages, offered, *_):
+        visible.append({item["function"]["name"] for item in offered})
+        return "ok", []
+
+    service._openai_tool_round = provider
+    service.converse("Исправь код", tools=tools)
+    service.converse("Прочти PDF, проверь git и docs__article_22", tools=tools)
+    assert {"lookup_tools", "call_tool", "read_file", "apply_patch"} <= visible[0]
+    specialized = {"read_document", "git_read", "docs__article_22"}
+    assert visible[0].isdisjoint(specialized) and specialized <= visible[1]
+    catalog = {item["function"]["name"]: item for item in tools}
+    first = json.loads(lookup_tools(catalog, {"query": "docs__"})[0])
+    assert len(first["tools"]) == first["next_offset"] == 12
+    second = json.loads(lookup_tools(catalog, {"query": "docs__", "offset": first["next_offset"]})[0])
+    assert not set(first["tools"]).intersection(second["tools"])
+    assert json.loads(lookup_tools(catalog, {"query": "docs__article_22"})[0])[0]["name"] == "docs__article_22"
+
+
+def test_mcp_output_is_recoverable_and_calls_are_not_cached():
+    from services.agent_harness import MCP_PREVIEW_CHARS
+
+    text = "x" * 10000 + "central result" + "y" * 10000
+    service = ScriptedService([
+        ("", [ToolCall(str(i), "call_tool", {"name": "docs__read", "arguments": {}})]) for i in range(3)
+    ] + [("ok", [])])
+    tools = [{"type": "function", "function": {"name": "docs__read"}}]
+    outputs = iter([text, text, "Ошибка MCP-инструмента docs__read: сбой"])
+    harness = AgentHarness(service, tools=tools, tool_runner=lambda *_: next(outputs))
+    result = harness.run(_user_messages())
+    first, second, failed = result.tool_runs
+    assert len(first.output) <= MCP_PREVIEW_CHARS
+    key, = harness.evidence.values
+    assert key in first.output and harness.evidence.read(key) == text
+    assert "не изменился" in second.output and not failed.ok
 
 
 def test_desktop_tools_are_visible_and_found_by_combined_queries():

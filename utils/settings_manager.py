@@ -1,8 +1,8 @@
-import json
+import os
 from pathlib import Path
 from typing import Any, Dict
 
-from design.themes import LEGACY_GRAPHITE, THEMES
+from design.themes import LEGACY_GRAPHITE, PREVIOUS_GRAPHITE, THEMES
 
 BUILTIN_EXTENSIONS = {
     "todo": ("To Do", "Список задач проекта и личные задачи."),
@@ -16,7 +16,7 @@ DEFAULT_SETTINGS = {
     **{f"extension_{key}": True for key in BUILTIN_EXTENSIONS},
     "theme": "graphite",
     **THEMES["graphite"],
-    "editor_font": "Segoe UI",
+    "editor_font": "Consolas" if os.name == "nt" else "DejaVu Sans Mono",
     "editor_font_size": 12,
     "terminal_font_size": 12,
     # Empty = auto: the best installed interface face is picked at startup
@@ -42,6 +42,9 @@ DEFAULT_SETTINGS = {
     "ai_tls_ca_bundle": "",
     # Per-provider keys: {"deepseek": "sk-...", "gemini": "AIza..."}.
     "ai_provider_keys": {},
+    "ai_provider_options": {},
+    "ai_extra_keys": {},
+    "ai_key_names": {},
     "ai_temperature": 3,
     # 0 = no local output budget (the provider's own maximum applies).
     "ai_max_tokens": 0,
@@ -76,6 +79,9 @@ DEFAULT_SETTINGS = {
     "show_line_numbers": True,
     "syntax_highlighting": True,
     "word_wrap": False,
+    "auto_completion": True,
+    "completion_parentheses": True,
+    "completion_signatures": True,
     "auto_save_interval": 30,
     "format_on_save": False,
     "restore_session": False,
@@ -113,10 +119,13 @@ class SettingsManager:
     
     def load_settings(self):
         """Загрузить настройки из файла"""
-        if self.config_path.exists():
+        from core.ai_store import read_settings_file
+        self.storage_error = ""
+        self._storage_locked = False
+        loaded = {}
+        if self.config_path.is_file():
             try:
-                with open(self.config_path, 'r', encoding='utf-8') as f:
-                    loaded = json.load(f)
+                loaded = read_settings_file(self.config_path)
                 self.settings = dict(DEFAULT_SETTINGS)
                 if isinstance(loaded, dict):
                     name = loaded.get("theme", "graphite")
@@ -124,37 +133,51 @@ class SettingsManager:
                         self.settings.update(THEMES[name])
                     if name == "graphite":
                         loaded = {key: value for key, value in loaded.items()
-                                  if key not in LEGACY_GRAPHITE or value != LEGACY_GRAPHITE[key]}
+                                  if key not in LEGACY_GRAPHITE or value not in (LEGACY_GRAPHITE[key], PREVIOUS_GRAPHITE[key])}
                     self.settings.update(loaded)
-            except Exception:
+            except (OSError, ValueError, TypeError):
+                self._storage_locked = True
+                self.storage_error = "Не удалось прочитать настройки. Файл сохранён без изменений."
                 self.settings = dict(DEFAULT_SETTINGS)
         else:
             self.settings = dict(DEFAULT_SETTINGS)
         # Agent keys and providers live next to the program. That file wins
         # over a copy left in the user profile from an older install.
         if self.agent_path is not None:
-            from core.ai_store import read_agent_file, write_agent_file
-            stored = read_agent_file(self.agent_path)
-            if stored:
+            from core.ai_store import read_agent_file
+            try:
+                stored = read_agent_file(self.agent_path)
+            except (OSError, ValueError, TypeError):
+                self._storage_locked = True
+                self.storage_error = "Хранилище ИИ недоступно. Проверьте файл и учётную запись Windows."
+                stored = {}
+            if stored is not None:
+                # An old profile can contain a stale copy of a deleted key.
+                self.settings = {k: v for k, v in self.settings.items() if not str(k).startswith("ai_")}
+                self.settings.update({k: v for k, v in DEFAULT_SETTINGS.items() if k.startswith("ai_")})
                 self.settings.update(stored)
-            else:
-                write_agent_file(self.settings, self.agent_path)
-        # The JSON file is the source of truth at startup. Missing keys are
-        # filled in memory; persistence happens only when settings are changed.
-    
+                loaded = stored
+        # The selected key is also exposed to legacy callers of AIService.
+        from services.ai_connections import Connections
+        if "ai_provider" in loaded:
+            for field in ("ai_base_url", "ai_model"):
+                if field not in loaded:
+                    self.settings.pop(field, None)
+        self.settings.update(Connections(self.settings).values())
+
     def save_settings(self):
-        """Сохранить настройки в файл"""
-        try:
-            if self.agent_path is not None:
-                from core.ai_store import write_agent_file
-                write_agent_file(self.settings, self.agent_path)
-            self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(self.settings, f, indent=4, ensure_ascii=False)
-            return True
-        except Exception:
+        """Persist AI data only once and never overwrite an unreadable vault."""
+        from core.ai_store import write_settings_file
+        if self._storage_locked:
             return False
-    
+        self.storage_error = ""
+        try:
+            write_settings_file(self.config_path, self.settings, agent_path=self.agent_path)
+            return True
+        except (OSError, ValueError, TypeError):
+            self.storage_error = "Не удалось сохранить настройки."
+            return False
+
     def get_setting(self, key: str, default: Any = None) -> Any:
         """Получить значение настройки"""
         return self.settings.get(key, default)

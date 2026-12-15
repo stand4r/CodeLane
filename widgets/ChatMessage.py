@@ -27,8 +27,8 @@ __all__ = ["AssistantMessage", "CodeSnippet", "InlineCodeText",
 SENTINEL_BG = "#010203"
 INLINE_PROP = int(QtGui.QTextFormat.Property.UserProperty) + 1
 
-CHIP_RADIUS = 5.0
-CHIP_PAD_X = 2.0
+CHIP_RADIUS = 3.0
+CHIP_PAD_X = 0.5
 
 
 def _forward_wheel_to_chat(widget: QtWidgets.QWidget, event) -> bool:
@@ -47,7 +47,7 @@ def _forward_wheel_to_chat(widget: QtWidgets.QWidget, event) -> bool:
     bar.setValue(bar.value() - event.angleDelta().y())
     return True
 
-LINE_HEIGHT = "145%"
+LINE_HEIGHT = "132%"
 
 
 def chat_editor_font() -> QtGui.QFont:
@@ -91,6 +91,17 @@ def chat_code_font_px() -> int:
 
 def chat_small_px() -> int:
     return max(11, chat_font_px() - 2)
+
+
+def _text_accent():
+    """Accent with enough contrast for small inline text on a light surface."""
+    from design.colors import workbench_accent
+
+    palette = QtWidgets.QApplication.palette()
+    accent = QtGui.QColor(workbench_accent())
+    if palette.window().color().lightness() >= 128 and accent.lightness() > 110:
+        accent = accent.darker(165)
+    return accent.name()
 
 
 def _tinted_surface(palette, amount):
@@ -171,7 +182,7 @@ def _inline(value: str, chip: bool = True) -> str:
 _LIST_ITEM = re.compile(r"^( *)([-*+]|(\d+)[.)])\s+(.*)$")
 
 
-def _render_list(lines: List[str], index: int, first: re.Match) -> tuple[str, int]:
+def _render_list(lines: List[str], index: int, first: re.Match, depth: int = 1) -> tuple[str, int]:
     indent = len(first[1])
     tag = "ol" if first[3] else "ul"
     start = f' start="{first[3]}"' if first[3] else ""
@@ -186,14 +197,14 @@ def _render_list(lines: List[str], index: int, first: re.Match) -> tuple[str, in
         while index < len(lines) and lines[index].startswith(" " * (indent + 2)) and lines[index].strip():
             nested = _LIST_ITEM.match(lines[index])
             if nested:
-                child_html, index = _render_list(lines, index, nested)
+                child_html, index = _render_list(lines, index, nested, depth + 1)
                 item_html += child_html
             else:
                 item_html += " " + _inline(lines[index].strip(), chip=False)
                 index += 1
         items.append(f"<li>{item_html}</li>")
     return (
-        f'<{tag}{start} style="margin:4px 0 12px 0; -qt-list-indent:1;">'
+        f'<{tag}{start} style="margin:3px 0 6px 0; -qt-list-indent:{depth}; line-height:{LINE_HEIGHT};">'
         f'{"".join(items)}</{tag}>'
     ), index
 
@@ -212,7 +223,7 @@ def markdown_to_html(text: str) -> str:
     palette = QtWidgets.QApplication.palette()
     table_header = _tinted_surface(palette, 0.09).name()
     border = _tinted_surface(palette, 0.23).name()
-    quote_text = _tinted_surface(palette, 0.78).name()
+    quote_text = _tinted_surface(palette, 0.76).name()
 
     def flush():
         if paragraph:
@@ -220,11 +231,11 @@ def markdown_to_html(text: str) -> str:
             # A line that is entirely bold is the model's sub-heading.
             if len(paragraph) == 1 and re.fullmatch(r"<b>.+</b>", text, flags=re.S):
                 blocks.append(
-                    f'<p style="margin:14px 0 8px 0; font-size:{body + 2}px;'
-                    f' font-weight:600; line-height:1.35;">{text}</p>')
+                    f'<p style="margin:{12 if blocks else 0}px 0 5px 0; font-size:{body + 2}px;'
+                    f' font-weight:600; line-height:125%;">{text}</p>')
             else:
                 blocks.append(
-                    f'<p style="margin:0 0 8px 0; font-size:{body}px;'
+                    f'<p style="margin:0 0 6px 0; font-size:{body}px;'
                     f' line-height:{LINE_HEIGHT};">' + text + "</p>")
             paragraph.clear()
 
@@ -275,10 +286,10 @@ def markdown_to_html(text: str) -> str:
         if heading:
             flush()
             level = len(heading.group(1))
-            size = body + {1: 6, 2: 3, 3: 2}.get(level, 1)
-            top = 18 if level <= 2 else 14
+            size = body + {1: 4, 2: 2}.get(level, 1)
+            top = 12 if blocks else 0
             blocks.append(
-                f'<p style="margin:{top}px 0 8px 0; font-size:{size}px;'
+                f'<p style="margin:{top}px 0 5px 0; font-size:{size}px;'
                 f' font-weight:600; line-height:130%;">{_inline(heading.group(2))}</p>')
             index += 1
             continue
@@ -297,9 +308,9 @@ def markdown_to_html(text: str) -> str:
                 quote.append(_inline(lines[index].strip().lstrip(">").strip()))
                 index += 1
             blocks.append(
-                f'<table cellspacing="0" cellpadding="0" style="margin:10px 0;"><tr>'
-                f'<td width="3" bgcolor="{border}"></td>'
-                f'<td style="padding:6px 12px; color:{quote_text};'
+                f'<table cellspacing="0" cellpadding="0" style="margin:4px 0;"><tr>'
+                f'<td width="2" bgcolor="{_text_accent()}"></td>'
+                f'<td style="padding:3px 10px; color:{quote_text};'
                 f' font-size:{body}px; line-height:{LINE_HEIGHT};">'
                 f'{"<br>".join(quote)}</td></tr></table>')
             continue
@@ -361,12 +372,35 @@ class InlineCodeText(QtWidgets.QTextBrowser):
         return super().eventFilter(obj, event)
 
     # -- content -------------------------------------------------------
+    def set_prompt(self, text: str):
+        """Keep pasted paths and source literal, including very long tokens."""
+        self._prompt = text
+        self.setObjectName("aiUserBubbleText")
+        self.setOpenExternalLinks(False)
+        self.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.document().setDefaultFont(chat_body_font())
+        self.setPlainText(text)
+        self._fit_height()
+
+    def text(self):
+        return self._prompt if hasattr(self, "_prompt") else self.toPlainText()
+
+    def set_width(self, width):
+        self.setFixedWidth(max(80, width))
+        self.document().setTextWidth(self.width())
+        self._fit_height()
+
     def set_html(self, html_text: str):
         self.document().setDefaultFont(chat_body_font())
         palette = QtWidgets.QApplication.palette()
         text = palette.color(QtGui.QPalette.ColorRole.Text).name()
-        link = "#8EC3FF" if palette.color(QtGui.QPalette.ColorRole.Window).lightness() < 128 else "#19558A"
-        self.document().setDefaultStyleSheet(f"a {{ color: {link}; }}")
+        accent = _text_accent()
+        family = chat_editor_font().family().replace("'", "")
+        self.document().setIndentWidth(chat_font_px() * 1.55)
+        self.document().setDefaultStyleSheet(
+            f"a {{ color: {accent}; }} code {{ font-family: '{family}'; color: {accent}; }}"
+            f"li {{ font-size: {chat_font_px()}px; margin-bottom: 4px; }}"
+        )
         body = (f'<div style="color:{text}; font-size:{chat_font_px()}px;'
                 f' line-height:{LINE_HEIGHT};">{html_text or ""}</div>')
         self.setHtml(body)
@@ -434,7 +468,7 @@ class InlineCodeText(QtWidgets.QTextBrowser):
     # -- geometry ------------------------------------------------------
     def _fit_height(self):
         height = self.document().size().height()
-        self.setFixedHeight(max(18, int(height) + 6))
+        self.setFixedHeight(max(18, int(height) + (2 if hasattr(self, "_prompt") else 5)))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -442,7 +476,8 @@ class InlineCodeText(QtWidgets.QTextBrowser):
 
     # -- painting ------------------------------------------------------
     def paintEvent(self, event):
-        self._paint_chips()
+        if not hasattr(self, "_prompt"):
+            self._paint_chips()
         super().paintEvent(event)
 
     def _paint_chips(self):
@@ -453,7 +488,7 @@ class InlineCodeText(QtWidgets.QTextBrowser):
         painter = QtGui.QPainter(self.viewport())
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(_tinted_surface(QtWidgets.QApplication.palette(), 0.14))
+        painter.setBrush(_tinted_surface(QtWidgets.QApplication.palette(), 0.075))
         try:
             block = document.begin()
             while block.isValid():
@@ -463,7 +498,7 @@ class InlineCodeText(QtWidgets.QTextBrowser):
                     iterator = block.begin()
                     while not iterator.atEnd():
                         fragment = iterator.fragment()
-                        if fragment.isValid() and                                 fragment.charFormat().property(INLINE_PROP):
+                        if fragment.isValid() and fragment.charFormat().property(INLINE_PROP):
                             self._paint_fragment_chip(
                                 painter, block, text_layout, block_rect, fragment)
                         iterator += 1
@@ -532,17 +567,20 @@ class _DiffHighlighter(QtGui.QSyntaxHighlighter):
     """Colour added, removed and hunk lines in a ```diff block."""
 
     def highlightBlock(self, text: str):
-        stripped = text.lstrip()
-        if stripped.startswith("+") and not stripped.startswith("+++"):
-            color = "#3FB950"
-        elif stripped.startswith("-") and not stripped.startswith("---"):
-            color = "#F85149"
-        elif stripped.startswith("@@"):
-            color = "#79B8FF"
+        dark = QtWidgets.QApplication.palette().base().color().lightness() < 128
+        if text.startswith("+") and not text.startswith("+++ "):
+            color = "#ADD495" if dark else "#346C36"
+        elif text.startswith("-") and not text.startswith("--- "):
+            color = "#F3A496" if dark else "#A53229"
+        elif text.startswith("@@"):
+            color = _text_accent()
         else:
             return
         fmt = QtGui.QTextCharFormat()
-        fmt.setForeground(QtGui.QColor(color))
+        tint = QtGui.QColor(color)
+        fmt.setForeground(tint)
+        tint.setAlpha(28)
+        fmt.setBackground(tint)
         self.setFormat(0, len(text), fmt)
 
 
@@ -591,12 +629,15 @@ class CodeSnippet(QtWidgets.QWidget):
         header_layout.setContentsMargins(10, 3, 6, 3)
         header_layout.setSpacing(6)
         title = QtWidgets.QLabel(_language_label(self._language))
+        title.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         title.setObjectName("chatCodeLanguage")
         header_layout.addWidget(title)
         header_layout.addStretch(1)
         self.copy_btn = QtWidgets.QToolButton()
         self.copy_btn.setObjectName("chatCodeCopy")
         self.copy_btn.setText("Копировать")
+        from design.icons import set_line_icon
+        set_line_icon(self.copy_btn, "copy", 14)
         self.copy_btn.setAccessibleName("Скопировать блок кода")
         self.copy_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.copy_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
@@ -645,7 +686,7 @@ class CodeSnippet(QtWidgets.QWidget):
         try:
             background = QtWidgets.QApplication.palette().color(QtGui.QPalette.ColorRole.Base)
             self.highlighter = ModernSyntaxHighlighter(
-                self.view.document(), config, light_background=background.lightness() >= 128,
+                self.view.document(), config, focus=True, light_background=background.lightness() >= 128,
             )
         except Exception:
             self.highlighter = None
@@ -683,9 +724,11 @@ class CodeSnippet(QtWidgets.QWidget):
         try:
             QtWidgets.QApplication.clipboard().setText(self._code)
             self.copy_btn.setText("Скопировано")
-            QtCore.QTimer.singleShot(
-                1200, lambda: self.copy_btn.setText("Копировать")
-                if self.copy_btn else None)
+            if not hasattr(self, "_copy_timer"):
+                self._copy_timer = QtCore.QTimer(self.copy_btn)
+                self._copy_timer.setSingleShot(True)
+                self._copy_timer.timeout.connect(lambda: self.copy_btn.setText("Копировать"))
+            self._copy_timer.start(1200)
         except Exception:
             pass
 
@@ -700,7 +743,7 @@ class AssistantMessage(QtWidgets.QWidget):
         self._width = 520
         self._layout = QtWidgets.QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(10)
+        self._layout.setSpacing(6)
         self._parts: List[QtWidgets.QWidget] = []
         self._markdown = ""
         self.set_markdown(markdown or "")
@@ -743,10 +786,10 @@ class AssistantMessage(QtWidgets.QWidget):
         self._width = max(180, int(width))
         for part in self._parts:
             try:
-                part.setFixedWidth(self._width)
                 if isinstance(part, InlineCodeText):
-                    part._fit_height()
+                    part.set_width(self._width)
                 elif isinstance(part, CodeSnippet):
+                    part.setFixedWidth(self._width)
                     part._fit_height()
             except RuntimeError:
                 pass

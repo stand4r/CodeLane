@@ -12,6 +12,7 @@ from core.regex_replace import (
     apply_plan,
     plan_replacements,
 )
+from design.file_icons import file_icon
 from design.icons import set_line_icon
 from widgets.replace_preview_dialog import ReplacePreviewDialog
 
@@ -140,6 +141,7 @@ class SearchPanel(QtWidgets.QWidget):
         layout.addLayout(replace_row)
 
         self.results = QtWidgets.QTreeWidget()
+        self.results.setIconSize(QtCore.QSize(16, 16))
         self.results.setHeaderHidden(True)
         self.results.setRootIsDecorated(True)
         self.results.setUniformRowHeights(True)
@@ -310,7 +312,10 @@ class SearchPanel(QtWidgets.QWidget):
         items = []
         for path, rows in files:
             path_str = str(path)
-            file_item = QtWidgets.QTreeWidgetItem([f'{path.name}  ·  {path.relative_to(root)}'])
+            folder = path.relative_to(root).parent
+            label = path.name if folder == Path('.') else f'{path.name}  ·  {folder}'
+            file_item = QtWidgets.QTreeWidgetItem([label])
+            file_item.setIcon(0, file_icon(path))
             file_item.setData(0, QtCore.Qt.ItemDataRole.UserRole, path_str)
             file_item.setToolTip(0, path_str)
             children = []

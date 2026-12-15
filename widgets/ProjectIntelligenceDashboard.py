@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from typing import Optional
 
-from design.icons import line_icon, set_line_icon
+from design.icons import IconLabel, line_icon, set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.logging_config import get_logger
@@ -769,7 +769,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         header = QtWidgets.QFrame()
         header.setObjectName('intelligenceHeader')
         hl = QtWidgets.QHBoxLayout(header)
-        hl.setContentsMargins(4, 0, 4, 0)
+        hl.setContentsMargins(0, 0, 0, 10)
         hl.setSpacing(6)
 
         title_box = QtWidgets.QVBoxLayout()
@@ -798,20 +798,26 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         self.open_graph_button = QtWidgets.QToolButton()
         self.open_graph_button.setObjectName('intelligenceHeaderBtn')
         self.open_graph_button.setText('Граф')
+        set_line_icon(self.open_graph_button, 'model')
         self.open_graph_button.setToolTip('Открыть интерактивную карту/граф связей проекта')
         self.open_graph_button.clicked.connect(self._open_graph_editor)
 
         self.defense_guide_button = QtWidgets.QToolButton()
-        self.defense_guide_button.setObjectName('intelligenceHeaderBtnPrimary')
+        self.defense_guide_button.setObjectName('intelligenceHeaderBtn')
         self.defense_guide_button.setText('Паспорт')
+        set_line_icon(self.defense_guide_button, 'document')
         self.defense_guide_button.setToolTip('Сформировать архитектурный паспорт и сводный отчёт проекта')
         self.defense_guide_button.clicked.connect(self._open_defense_guide)
         self.analyzers_button = QtWidgets.QToolButton()
         self.analyzers_button.setObjectName('intelligenceHeaderBtn')
         self.analyzers_button.setText('Анализаторы')
+        self.analyzers_button.setToolTip('Выбрать профиль и проверки')
+        set_line_icon(self.analyzers_button, 'sliders')
         self.analyzers_button.clicked.connect(self.open_analyzers_requested)
         for button in (self.analyzers_button, self.open_graph_button,
                        self.defense_guide_button, self.refresh_button):
+            button.setAccessibleName(button.text() or button.toolTip())
+            button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
             hl.addWidget(button)
         root.addWidget(header)
 
@@ -868,11 +874,16 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             section = QtWidgets.QFrame()
             section.setObjectName('analysisSection')
             section_layout = QtWidgets.QVBoxLayout(section)
-            section_layout.setContentsMargins(10, 10, 10, 10)
+            section_layout.setContentsMargins(14, 12, 14, 12)
             section_layout.setSpacing(8)
             heading = QtWidgets.QLabel(title)
             heading.setObjectName('analysisSectionTitle')
-            section_layout.addWidget(heading)
+            row = QtWidgets.QHBoxLayout()
+            glyph = {'tips': 'nav-todo', 'structure': 'code', 'impact': 'context', 'tests': 'circle-check'}
+            icon = IconLabel(16, line_icon(glyph[key]))
+            row.addWidget(icon)
+            row.addWidget(heading, 1)
+            section_layout.addLayout(row)
             section_layout.addWidget(page)
             self._analysis_sections[key] = section
         body.addStretch()
@@ -890,6 +901,12 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
             self._arrange_sections()
 
     def _arrange_sections(self):
+        style = QtCore.Qt.ToolButtonStyle
+        buttons = (self.analyzers_button, self.open_graph_button, self.defense_guide_button)
+        limit = 350 + sum(self.fontMetrics().horizontalAdvance(btn.text()) for btn in buttons)
+        for button in buttons:
+            button.setToolButtonStyle(style.ToolButtonTextBesideIcon if self.width() >= limit
+                                      else style.ToolButtonIconOnly)
         wide = self.width() >= 850
         if wide == self._wide_layout:
             return
@@ -964,7 +981,7 @@ class ProjectIntelligenceDashboard(QtWidgets.QWidget):
         metrics.setObjectName('analysisSectionContent')
         self.metrics_grid = QtWidgets.QGridLayout(metrics)
         self.metrics_grid.setContentsMargins(0, 0, 0, 0)
-        self.metrics_grid.setSpacing(5)
+        self.metrics_grid.setSpacing(8)
         self.overview_content.addWidget(metrics, 3)
 
         self.metric_widgets = {}

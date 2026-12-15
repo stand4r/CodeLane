@@ -18,6 +18,8 @@ from __future__ import annotations
 from ui.designer import designer_form
 
 import csv
+import io
+from itertools import islice
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -52,14 +54,25 @@ class TableViewModel(QtCore.QAbstractTableModel):
     def __init__(self, headers: List[str], rows: List[List[str]], parent=None):
         super().__init__(parent)
         self._raw_headers = list(headers)
-        self._raw_rows = [list(r) for r in rows]
+        self._raw_rows = rows
+        self._sort_column = -1
+        self._sort_keys = {}
         # Normalize column counts across all rows
         self._col_count = max(len(self._raw_headers), max((len(r) for r in self._raw_rows), default=0))
         if len(self._raw_headers) < self._col_count:
             self._raw_headers.extend([f"Колонка {i + 1}" for i in range(len(self._raw_headers), self._col_count)])
-        for r in self._raw_rows:
-            if len(r) < self._col_count:
-                r.extend([""] * (self._col_count - len(r)))
+
+    def matches(self, row, needle):
+        return any(needle in str(value).casefold() for value in self._raw_rows[row])
+
+    def sort_key(self, index):
+        row, col = index.row(), index.column()
+        if col != self._sort_column:
+            self._sort_column = col
+            self._sort_keys.clear()
+        if row not in self._sort_keys:
+            self._sort_keys[row] = self.data(index, QtCore.Qt.ItemDataRole.UserRole)
+        return self._sort_keys[row]
 
     def rowCount(self, parent=QtCore.QModelIndex()) -> int:
         if parent.isValid():
@@ -78,7 +91,8 @@ class TableViewModel(QtCore.QAbstractTableModel):
         if r < 0 or r >= len(self._raw_rows) or c < 0 or c >= self._col_count:
             return None
 
-        val = self._raw_rows[r][c]
+        row = self._raw_rows[r]
+        val = row[c] if c < len(row) else ""
         if role == QtCore.Qt.ItemDataRole.DisplayRole:
             return str(val)
         if role == QtCore.Qt.ItemDataRole.TextAlignmentRole:
@@ -107,14 +121,15 @@ class TableViewModel(QtCore.QAbstractTableModel):
 
     def get_row(self, row: int) -> List[str]:
         if 0 <= row < len(self._raw_rows):
-            return list(self._raw_rows[row])
+            values = self._raw_rows[row]
+            return list(values) + [""] * (self._col_count - len(values))
         return []
 
     def get_headers(self) -> List[str]:
         return list(self._raw_headers)
 
     def get_all_rows(self) -> List[List[str]]:
-        return [list(r) for r in self._raw_rows]
+        return [self.get_row(i) for i in range(len(self._raw_rows))]
 
 
 class TableSortFilterProxy(QtCore.QSortFilterProxyModel):
@@ -127,7 +142,10 @@ class TableSortFilterProxy(QtCore.QSortFilterProxyModel):
         self.setDynamicSortFilter(True)
 
     def set_filter_query(self, text: str):
-        self._filter_text = text.strip().lower()
+        needle = text.strip().casefold()
+        if needle == self._filter_text:
+            return
+        self._filter_text = needle
         self.invalidateFilter()
 
     def filterAcceptsRow(self, source_row: int, source_parent: QtCore.QModelIndex) -> bool:
@@ -136,17 +154,11 @@ class TableSortFilterProxy(QtCore.QSortFilterProxyModel):
         model = self.sourceModel()
         if not model:
             return True
-        cols = model.columnCount(source_parent)
-        for c in range(cols):
-            idx = model.index(source_row, c, source_parent)
-            val = model.data(idx, QtCore.Qt.ItemDataRole.DisplayRole)
-            if val and self._filter_text in str(val).lower():
-                return True
-        return False
+        return model.matches(source_row, self._filter_text)
 
     def lessThan(self, left: QtCore.QModelIndex, right: QtCore.QModelIndex) -> bool:
-        left_data = self.sourceModel().data(left, QtCore.Qt.ItemDataRole.UserRole)
-        right_data = self.sourceModel().data(right, QtCore.Qt.ItemDataRole.UserRole)
+        model = self.sourceModel()
+        left_data, right_data = model.sort_key(left), model.sort_key(right)
         if left_data is None or right_data is None:
             return super().lessThan(left, right)
         return left_data < right_data
@@ -163,7 +175,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         self.file_path: Optional[str] = str(Path(file_path).resolve()) if file_path else None
         self.setObjectName("tableViewer")
 
-        self.sheets_data: Dict[str, List[List[str]]] = {}
+        self.sheets_data: Dict[str, Optional[List[List[str]]]] = {}
         self.current_sheet: str = ""
         self.first_row_as_header = True
         self.current_delimiter = "auto"
@@ -172,6 +184,10 @@ class TableViewerWidget(QtWidgets.QWidget):
         self.source_model: Optional[TableViewModel] = None
         self.proxy_model: Optional[TableSortFilterProxy] = None
 
+        self._filter_timer = QtCore.QTimer(self, singleShot=True, interval=170)
+        self._filter_timer.timeout.connect(self._apply_search_filter)
+        self._stats_timer = QtCore.QTimer(self, singleShot=True, interval=8)
+        self._stats_timer.timeout.connect(self._next_stats)
         self._build_ui()
         if self.file_path:
             self.load_table(self.file_path)
@@ -181,84 +197,6 @@ class TableViewerWidget(QtWidgets.QWidget):
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-
-        # Style sheet matching PyScribe theme
-        self.setStyleSheet("""
-            QWidget#tableViewer {
-                background: #1e1e1e;
-                color: #cccccc;
-            }
-            #tableToolbar {
-                background: #252526;
-                border-bottom: 1px solid #333333;
-                padding: 4px;
-            }
-            QTableView {
-                background: #1e1e1e;
-                color: #d4d4d4;
-                gridline-color: #2d2d2d;
-                border: none;
-                selection-background-color: #094771;
-                selection-color: #ffffff;
-                font-family: "Segoe UI", "Cascadia Code", sans-serif;
-                font-size: 10pt;
-            }
-            QHeaderView::section {
-                background: #252526;
-                color: #cccccc;
-                border: 1px solid #333333;
-                padding: 4px 8px;
-                font-weight: bold;
-            }
-            QHeaderView::section:hover {
-                background: #2a2d2e;
-            }
-            QLineEdit#tableSearch {
-                background: #3c3c3c;
-                color: #f0f0f0;
-                border: 1px solid #555555;
-                border-radius: 4px;
-                padding: 3px 8px;
-            }
-            QLineEdit#tableSearch:focus {
-                border-color: #007acc;
-            }
-            QComboBox, QToolButton {
-                background: #333333;
-                color: #cccccc;
-                border: 1px solid #444444;
-                border-radius: 4px;
-                padding: 3px 6px;
-            }
-            QComboBox:hover, QToolButton:hover {
-                background: #3a3d41;
-                border-color: #007acc;
-            }
-            QToolButton:pressed {
-                background: #007acc;
-                color: #ffffff;
-            }
-            #tableStatus {
-                background: #252526;
-                color: #999999;
-                border-top: 1px solid #333333;
-                padding: 3px 10px;
-                font-size: 9pt;
-            }
-            QTabBar::tab {
-                background: #2d2d2d;
-                color: #aaaaaa;
-                padding: 5px 12px;
-                margin-right: 2px;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
-            }
-            QTabBar::tab:selected {
-                background: #1e1e1e;
-                color: #00f2fe;
-                font-weight: bold;
-            }
-        """)
 
         # 1. Toolbar
         toolbar = QtWidgets.QWidget()
@@ -277,7 +215,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         t_layout.addWidget(self.search_edit)
 
         self.match_count_lbl = QtWidgets.QLabel("")
-        self.match_count_lbl.setStyleSheet("color: #888888; font-size: 9pt;")
+        self.match_count_lbl.setObjectName("focusCaption")
         t_layout.addWidget(self.match_count_lbl)
 
         t_layout.addWidget(self._separator())
@@ -344,12 +282,28 @@ class TableViewerWidget(QtWidgets.QWidget):
         self.open_editor_btn.clicked.connect(self._request_open_in_editor)
         t_layout.addWidget(self.open_editor_btn)
 
-        root.addWidget(toolbar)
+        from widgets.FocusWorkbench import toolbar_viewport
+        root.addWidget(toolbar_viewport(toolbar))
+
+        value_row = QtWidgets.QHBoxLayout()
+        value_row.setContentsMargins(8, 3, 8, 3)
+        self.cell_label = QtWidgets.QLabel("—")
+        self.cell_label.setMinimumWidth(44)
+        self.cell_value = QtWidgets.QLineEdit()
+        self.cell_value.setReadOnly(True)
+        self.cell_value.setPlaceholderText("Значение выбранной ячейки")
+        self.cell_value.setAccessibleName("Значение ячейки")
+        value_row.addWidget(self.cell_label)
+        value_row.addWidget(self.cell_value, 1)
+        root.addLayout(value_row)
 
         # 2. Main Table View
         self.table_view = QtWidgets.QTableView()
         self.table_view.setObjectName("mainTableView")
         self.table_view.setAlternatingRowColors(True)
+        self.table_view.horizontalHeader().setSortIndicator(-1, QtCore.Qt.SortOrder.AscendingOrder)
+        self.table_view.horizontalHeader().setSortIndicatorClearable(True)
+        self.table_view.horizontalHeader().setResizeContentsPrecision(80)
         self.table_view.setSortingEnabled(True)
         self.table_view.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table_view.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectItems)
@@ -375,21 +329,25 @@ class TableViewerWidget(QtWidgets.QWidget):
         s_layout.setContentsMargins(8, 2, 8, 2)
         self.status_left = QtWidgets.QLabel("Готово")
         self.status_right = QtWidgets.QLabel("")
-        s_layout.addWidget(self.status_left)
-        s_layout.addStretch()
-        s_layout.addWidget(self.status_right)
+        for label in (self.status_left, self.status_right):
+            label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+            label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        s_layout.addWidget(self.status_left, 2)
+        s_layout.addWidget(self.status_right, 3)
         root.addWidget(self.status_bar)
 
         # Keyboard shortcuts
-        QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Find, self, activated=self.search_edit.setFocus)
-        QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Copy, self.table_view, activated=self.copy_selection)
+        shortcut = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Find, self, activated=self.search_edit.setFocus)
+        shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        shortcut = QtGui.QShortcut(QtGui.QKeySequence.StandardKey.Copy, self.table_view, activated=self.copy_selection)
+        shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetShortcut)
 
     @staticmethod
     def _separator() -> QtWidgets.QFrame:
         line = QtWidgets.QFrame()
         line.setFrameShape(QtWidgets.QFrame.Shape.VLine)
         line.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
-        line.setStyleSheet("color: #444444;")
+        line.setObjectName("viewerSeparator")
         return line
 
     # Data Loading
@@ -418,6 +376,7 @@ class TableViewerWidget(QtWidgets.QWidget):
         suffix = Path(self.file_path).suffix.lower()
 
         is_excel = suffix in {".xlsx", ".xlsm"}
+        self.open_editor_btn.setVisible(not is_excel)
         self.delim_label.setVisible(not is_excel)
         self.delim_combo.setVisible(not is_excel)
         self.enc_label.setVisible(not is_excel)
@@ -468,6 +427,16 @@ class TableViewerWidget(QtWidgets.QWidget):
         finally:
             self._stop_table_loading()
 
+    @staticmethod
+    def _read_sheet(sheet):
+        rows = []
+        for row in sheet.iter_rows(values_only=True):
+            end = len(row)
+            while end and row[end - 1] is None:
+                end -= 1
+            rows.append(["" if value is None else str(value) for value in row[:end]])
+        return rows
+
     def _load_excel_file(self, file_path: str):
         from services.background import run_async
         generation = getattr(self, '_load_generation', 0) + 1
@@ -477,11 +446,16 @@ class TableViewerWidget(QtWidgets.QWidget):
             import openpyxl
             wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
             try:
-                return {
-                    name: [["" if value is None else str(value) for value in row]
-                           for row in wb[name].iter_rows(values_only=True)]
-                    for name in wb.sheetnames
-                }
+                sheets = {}
+                budget = 50000
+                for sheet in wb.worksheets:
+                    cells = (sheet.max_row or 1) * (sheet.max_column or 1)
+                    if sheets and (not sheet.max_row or cells > budget):
+                        sheets[sheet.title] = None
+                    else:
+                        sheets[sheet.title] = TableViewerWidget._read_sheet(sheet)
+                        budget -= cells
+                return sheets
             finally:
                 wb.close()
 
@@ -515,6 +489,8 @@ class TableViewerWidget(QtWidgets.QWidget):
 
     @staticmethod
     def _decode_bytes(data: bytes, preferred_enc: str) -> str:
+        if data.startswith(b"\xef\xbb\xbf"):
+            return data.decode("utf-8-sig", errors="replace")
         encodings = [preferred_enc, "utf-8-sig", "utf-8", "cp1251", "latin-1"]
         for enc in encodings:
             try:
@@ -534,9 +510,7 @@ class TableViewerWidget(QtWidgets.QWidget):
 
         rows = []
         try:
-            reader = csv.reader(text.splitlines(), delimiter=delimiter)
-            for row in reader:
-                rows.append([str(c) for c in row])
+            return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
         except Exception:
             # Fallback simple split
             for line in text.splitlines():
@@ -545,7 +519,7 @@ class TableViewerWidget(QtWidgets.QWidget):
 
     @staticmethod
     def _detect_delimiter(text: str) -> str:
-        sample = "\n".join(text.splitlines()[:30])
+        sample = "".join(islice(io.StringIO(text[:65536]), 30))
         try:
             sniffer = csv.Sniffer()
             dialect = sniffer.sniff(sample, delimiters=[",", ";", "\t", "|"])
@@ -574,14 +548,22 @@ class TableViewerWidget(QtWidgets.QWidget):
             headers = [f"Колонка {i + 1}" for i in range(max_c)]
             data_rows = raw_rows
 
+        self._stats_timer.stop()
+        self._stats = None
+        self.status_right.clear()
+        self._current_cell(QtCore.QModelIndex())
+        previous = self.source_model
         self.source_model = TableViewModel(headers, data_rows, self)
-        self.proxy_model = TableSortFilterProxy(self)
+        if self.proxy_model is None:
+            self.proxy_model = TableSortFilterProxy(self)
+            self.table_view.setModel(self.proxy_model)
+            selection = self.table_view.selectionModel()
+            selection.selectionChanged.connect(self._on_selection_changed)
+            selection.currentChanged.connect(self._current_cell)
+        self.table_view.horizontalHeader().setSortIndicator(-1, QtCore.Qt.SortOrder.AscendingOrder)
         self.proxy_model.setSourceModel(self.source_model)
-        self.table_view.setModel(self.proxy_model)
-
-        # Listen to selection changes for statistics
-        selection_model = self.table_view.selectionModel()
-        selection_model.selectionChanged.connect(self._on_selection_changed)
+        if previous:
+            previous.deleteLater()
 
         self._apply_search_filter()
         self.resize_columns_to_contents()
@@ -590,35 +572,62 @@ class TableViewerWidget(QtWidgets.QWidget):
         """Fit columns to contents with reasonable upper limits."""
         if not self.proxy_model:
             return
-        header = self.table_view.horizontalHeader()
         cols = self.proxy_model.columnCount()
-        if self.proxy_model.rowCount() > 2000:
-            metrics = self.table_view.fontMetrics()
-            for col in range(cols):
-                label = str(self.proxy_model.headerData(
-                    col, QtCore.Qt.Orientation.Horizontal,
-                    QtCore.Qt.ItemDataRole.DisplayRole) or "")
-                width = metrics.horizontalAdvance(label) + 32
-                for row in range(min(80, self.proxy_model.rowCount())):
-                    value = str(self.proxy_model.data(
-                        self.proxy_model.index(row, col),
-                        QtCore.Qt.ItemDataRole.DisplayRole) or "")
-                    width = max(width, metrics.horizontalAdvance(value) + 24)
-                self.table_view.setColumnWidth(col, max(60, min(360, width)))
+        for col in range(min(150, cols)):
+            self.table_view.resizeColumnToContents(col)
+            width = self.table_view.columnWidth(col)
+            self.table_view.setColumnWidth(col, max(60, min(360, width + 16)))
+
+    def _current_cell(self, index):
+        if not index.isValid():
+            self.cell_label.setText("—")
+            self.cell_value.clear()
             return
-        for c in range(cols):
-            self.table_view.resizeColumnToContents(c)
-            w = self.table_view.columnWidth(c)
-            self.table_view.setColumnWidth(c, max(60, min(360, w + 16)))
+        source = self.proxy_model.mapToSource(index)
+        column = source.column() + 1
+        letters = ""
+        while column:
+            column, digit = divmod(column - 1, 26)
+            letters = chr(65 + digit) + letters
+        row = source.row() + 1 + int(self.first_row_as_header)
+        self.cell_label.setText(f"{letters}{row}")
+        self.cell_value.setText(str(source.data() or ""))
+        self.cell_value.setCursorPosition(0)
 
     # Sheet / Delimiter / Encoding Handlers
     def _on_sheet_changed(self, index: int):
         sheet_name = self.sheet_tab_bar.tabText(index)
-        if sheet_name in self.sheets_data:
-            self.current_sheet = sheet_name
-            rows = self.sheets_data[sheet_name]
-            self._display_sheet_data(rows)
-            self._update_status_left(f"Лист: {sheet_name} · {len(rows):,} строк")
+        if sheet_name not in self.sheets_data:
+            return
+        self.current_sheet = sheet_name
+        generation = self._load_generation = self._load_generation + 1
+        rows = self.sheets_data[sheet_name]
+        if rows is not None:
+            self._sheet_ready(generation, sheet_name, rows)
+            return
+        from services.background import run_async
+        path = self.file_path
+        self._display_sheet_data([])
+        self._start_table_loading(f"Открываем лист {sheet_name}…")
+
+        def read():
+            import openpyxl
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            try:
+                return TableViewerWidget._read_sheet(wb[sheet_name])
+            finally:
+                wb.close()
+
+        run_async(read, lambda data: self._sheet_ready(generation, sheet_name, data),
+                  lambda error: self._table_load_failed(generation, error), parent=self)
+
+    def _sheet_ready(self, generation, sheet_name, rows):
+        if generation != self._load_generation:
+            return
+        self._stop_table_loading()
+        self.sheets_data[sheet_name] = rows
+        self._display_sheet_data(rows)
+        self._update_status_left(f"Лист: {sheet_name} · {len(rows):,} строк")
 
     def _on_delim_changed(self, index: int):
         self.current_delimiter = self.delim_combo.itemData(index) or "auto"
@@ -632,13 +641,17 @@ class TableViewerWidget(QtWidgets.QWidget):
 
     def _on_header_toggled(self, checked: bool):
         self.first_row_as_header = checked
-        if self.current_sheet in self.sheets_data:
+        if self.sheets_data.get(self.current_sheet) is not None:
             self._display_sheet_data(self.sheets_data[self.current_sheet])
 
     def _on_search_text(self, text: str):
-        self._apply_search_filter()
+        if text and self.source_model and self.source_model.rowCount() > 5000:
+            self._filter_timer.start()
+        else:
+            self._apply_search_filter()
 
     def _apply_search_filter(self):
+        self._filter_timer.stop()
         if not self.proxy_model:
             return
         query = self.search_edit.text()
@@ -652,28 +665,53 @@ class TableViewerWidget(QtWidgets.QWidget):
 
     # Selection and Statistics
     def _on_selection_changed(self):
-        indexes = self.table_view.selectedIndexes()
-        if not indexes:
-            self.status_right.setText("")
-            return
+        self._stats_timer.stop()
+        ranges = list(self.table_view.selectionModel().selection())
+        count = sum(r.width() * r.height() for r in ranges)
+        self.status_right.setToolTip("")
+        self.status_right.setText(f"Выделено: {count:,} ячеек" if count else "")
+        self._stats = self._statistics(ranges, count) if count else None
+        if self._stats:
+            self._next_stats()
 
-        count = len(indexes)
-        numbers = []
-        for idx in indexes:
-            val = idx.data(QtCore.Qt.ItemDataRole.DisplayRole)
-            parsed = _parse_number(val)
-            if parsed is not None:
-                numbers.append(parsed)
+    def _next_stats(self):
+        info = next(self._stats)
+        if info is None:
+            self._stats_timer.start()
+        else:
+            self.status_right.setText(info)
+            self.status_right.setToolTip(info)
+            self._stats = None
 
+    def _statistics(self, ranges, count):
+        total = 0.0
+        low, high = float("inf"), float("-inf")
+        numeric = seen = 0
+        for rect in ranges:
+            for row in range(rect.top(), rect.bottom() + 1):
+                source = self.proxy_model.mapToSource(self.proxy_model.index(row, 0))
+                if not source.isValid():
+                    continue
+                values = self.source_model._raw_rows[source.row()]
+                for value in values[rect.left():rect.right() + 1]:
+                    number = _parse_number(value)
+                    if number is not None:
+                        numeric += 1
+                        total += number
+                        low, high = min(low, number), max(high, number)
+                    seen += 1
+                if seen >= 2000:
+                    seen = 0
+                    yield None
         info = f"Выделено: {count:,} ячеек"
-        if numbers:
-            s = sum(numbers)
-            avg = s / len(numbers)
-            info += f"  ·  Сумма: {s:,.2f}  ·  Среднее: {avg:,.2f}  ·  Мин: {min(numbers):,.2f}  ·  Макс: {max(numbers):,.2f}"
-        self.status_right.setText(info)
+        if numeric:
+            info += (f"  ·  Сумма: {total:,.2f}  ·  Среднее: {total / numeric:,.2f}"
+                     f"  ·  Мин: {low:,.2f}  ·  Макс: {high:,.2f}")
+        yield info
 
     def _update_status_left(self, text: str):
         self.status_left.setText(text)
+        self.status_left.setToolTip(text)
 
     def _show_error(self, message: str):
         self.status_left.setText(f"Ошибка: {message}")
@@ -687,7 +725,7 @@ class TableViewerWidget(QtWidgets.QWidget):
     def _show_context_menu(self, pos: QtCore.QPoint):
         menu = QtWidgets.QMenu(self)
         act_copy = menu.addAction("Копировать ячейку (Ctrl+C)")
-        act_copy.triggered.connect(self.copy_selection)
+        act_copy.triggered.connect(lambda: self.copy_selection())
 
         act_copy_tsv = menu.addAction("Копировать как TSV (для Excel)")
         act_copy_tsv.triggered.connect(lambda: self.copy_selection(delimiter="\t"))
@@ -706,28 +744,28 @@ class TableViewerWidget(QtWidgets.QWidget):
 
     def copy_selection(self, delimiter: str = "\t"):
         """Copy selected cells into clipboard formatted as tabular text."""
-        indexes = self.table_view.selectedIndexes()
-        if not indexes:
+        selection = list(self.table_view.selectionModel().selection())
+        if not selection:
             return
-
-        # Sort indices by row, then by col
-        rows: Dict[int, Dict[int, str]] = {}
-        for idx in indexes:
-            r = idx.row()
-            c = idx.column()
-            val = idx.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""
-            if r not in rows:
-                rows[r] = {}
-            rows[r][c] = str(val)
-
-        lines = []
-        for r in sorted(rows.keys()):
-            row_dict = rows[r]
-            sorted_cols = [row_dict[c] for c in sorted(row_dict.keys())]
-            lines.append(delimiter.join(sorted_cols))
-
-        clipboard_text = "\n".join(lines)
-        QtWidgets.QApplication.clipboard().setText(clipboard_text)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, delimiter=delimiter, lineterminator="\n")
+        if len(selection) == 1:
+            region = selection[0]
+            for row in range(region.top(), region.bottom() + 1):
+                index = self.proxy_model.mapToSource(self.proxy_model.index(row, 0))
+                values = self.source_model.get_row(index.row())
+                writer.writerow(values[region.left():region.right() + 1])
+        else:
+            # Keep disjoint ranges in visual row order, without building a QModelIndex per cell.
+            ranges = {}
+            for region in selection:
+                for row in range(region.top(), region.bottom() + 1):
+                    ranges.setdefault(row, []).append((region.left(), region.right()))
+            for row, spans in sorted(ranges.items()):
+                index = self.proxy_model.mapToSource(self.proxy_model.index(row, 0))
+                values = self.source_model.get_row(index.row())
+                writer.writerow(value for left, right in sorted(spans) for value in values[left:right + 1])
+        QtWidgets.QApplication.clipboard().setText(output.getvalue().removesuffix("\n"))
 
     def copy_current_row(self):
         idx = self.table_view.currentIndex()
@@ -752,8 +790,8 @@ class TableViewerWidget(QtWidgets.QWidget):
                 writer = csv.writer(f)
                 if self.first_row_as_header:
                     writer.writerow(self.source_model.get_headers())
-                for r in self.source_model.get_all_rows():
-                    writer.writerow(r)
+                for row in range(self.source_model.rowCount()):
+                    writer.writerow(self.source_model.get_row(row))
             QtWidgets.QMessageBox.information(self, "Экспорт завершён", f"Таблица успешно сохранена в:\n{out_path}")
         except Exception as exc:
             QtWidgets.QMessageBox.warning(self, "Ошибка экспорта", str(exc))
@@ -769,17 +807,16 @@ class TableViewerWidget(QtWidgets.QWidget):
 
         try:
             headers = self.source_model.get_headers()
-            rows = self.source_model.get_all_rows()
-            data = []
-            for r in rows:
-                obj = {}
-                for h, val in zip(headers, r):
-                    parsed_num = _parse_number(val)
-                    obj[h] = parsed_num if parsed_num is not None else val
-                data.append(obj)
-
             with open(out_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("[")
+                for i in range(self.source_model.rowCount()):
+                    obj = {}
+                    for h, val in zip(headers, self.source_model.get_row(i)):
+                        parsed_num = _parse_number(val)
+                        obj[h] = parsed_num if parsed_num is not None else val
+                    f.write(",\n" if i else "\n")
+                    json.dump(obj, f, ensure_ascii=False)
+                f.write("\n]")
             QtWidgets.QMessageBox.information(self, "Экспорт завершён", f"Таблица успешно экспортирована в:\n{out_path}")
         except Exception as exc:
             QtWidgets.QMessageBox.warning(self, "Ошибка экспорта", str(exc))

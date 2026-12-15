@@ -1,4 +1,4 @@
-"""Adversarial testing — «Адвокат дьявола».
+"""Adversarial testing.
 
 Given a Python module, generate boundary inputs for its functions, execute them
 in an isolated subprocess with a timeout, detect crashes and hangs, then
@@ -16,6 +16,7 @@ Design notes
 * Only crash-type findings are reported. "Wrong result" needs an oracle the tool
   does not have, so it is deliberately not guessed.
 """
+
 from __future__ import annotations
 
 import ast
@@ -48,20 +49,31 @@ RESULT_MARKER = "###ADVERSARY_RESULT###"
 # Values tried for a parameter whose role could not be inferred. Plausible
 # values come first: passing None to everything buries real bugs in noise.
 GENERIC_POOL: List[Any] = [
-    [], "", 0, {}, -1, 1, [1, 2, 3], "a", None, {"a": 1}, True, 10 ** 6,
+    [],
+    "",
+    0,
+    {},
+    -1,
+    1,
+    [1, 2, 3],
+    "a",
+    None,
+    {"a": 1},
+    True,
+    10**6,
 ]
 
 # Values tried when a role was inferred from the function body.
 ROLE_POOLS: Dict[str, List[Any]] = {
     "sequence": [[], [0], [None], [1, 2, 3], "", "abc"],
-    "number": [0, -1, 1, 10 ** 6, 0.0],
+    "number": [0, -1, 1, 10**6, 0.0],
     "string": ["", "a", "юникод", "x" * 500],
     "mapping": [{}, {"a": 1}, {0: None}, {"a": 1, "b": 2}],
 }
 
 # Values tried for a known annotation.
 TYPE_POOLS: Dict[str, List[Any]] = {
-    "int": [0, -1, 1, 10 ** 6, -10 ** 6],
+    "int": [0, -1, 1, 10**6, -(10**6)],
     "float": [0.0, -1.5, 1e6, float("inf")],
     "str": ["", "a", "юникод", "x" * 500],
     "bool": [True, False],
@@ -148,7 +160,7 @@ class Finding:
 
     function: str
     args: List[Any]
-    kind: str                     # error | hang | ok | import_error | missing
+    kind: str  # error | hang | ok | import_error | missing
     error_type: str = ""
     error_message: str = ""
     line: Optional[int] = None
@@ -202,8 +214,7 @@ class AdversaryReport:
         """
         buckets: Dict[Tuple[str, str, str], List[Finding]] = {}
         for finding in self.failures:
-            key = (finding.function, finding.kind, finding.error_type,
-                   finding.error_message[:120])
+            key = (finding.function, finding.kind, finding.error_type, finding.error_message[:120])
             buckets.setdefault(key, []).append(finding)
         grouped: List[Tuple[Finding, int]] = []
         for items in buckets.values():
@@ -214,9 +225,11 @@ class AdversaryReport:
 
     def to_markdown(self) -> str:
         lines = [f"# Испытания: {Path(self.module_path).name}", ""]
-        lines.append(f"Функций проверено: {self.functions_checked} · "
-                     f"случаев запущено: {self.cases_run} · "
-                     f"найдено проблем: {len(self.groups())}")
+        lines.append(
+            f"Функций проверено: {self.functions_checked} · "
+            f"случаев запущено: {self.cases_run} · "
+            f"найдено проблем: {len(self.groups())}"
+        )
         lines.append("")
         if self.error:
             lines.append(f"> {self.error}")
@@ -233,14 +246,50 @@ class AdversaryReport:
 
 
 # Discovery and input generation
-_SEQUENCE_CALLS = {"len", "sum", "min", "max", "sorted", "list", "set", "tuple",
-                   "enumerate", "any", "all", "reversed", "zip"}
+_SEQUENCE_CALLS = {
+    "len",
+    "sum",
+    "min",
+    "max",
+    "sorted",
+    "list",
+    "set",
+    "tuple",
+    "enumerate",
+    "any",
+    "all",
+    "reversed",
+    "zip",
+}
 _MAPPING_METHODS = {"items", "keys", "values", "get", "setdefault", "update"}
-_STRING_METHODS = {"split", "strip", "lstrip", "rstrip", "upper", "lower",
-                   "startswith", "endswith", "replace", "format", "join",
-                   "encode", "title", "capitalize", "find"}
-_SEQUENCE_METHODS = {"append", "extend", "insert", "pop", "remove", "index",
-                     "count", "sort", "reverse"}
+_STRING_METHODS = {
+    "split",
+    "strip",
+    "lstrip",
+    "rstrip",
+    "upper",
+    "lower",
+    "startswith",
+    "endswith",
+    "replace",
+    "format",
+    "join",
+    "encode",
+    "title",
+    "capitalize",
+    "find",
+}
+_SEQUENCE_METHODS = {
+    "append",
+    "extend",
+    "insert",
+    "pop",
+    "remove",
+    "index",
+    "count",
+    "sort",
+    "reverse",
+}
 
 
 def _infer_roles(func: ast.AST, names: Sequence[str]) -> Dict[str, str]:
@@ -327,14 +376,16 @@ def discover_functions(source: str) -> List[FunctionSpec]:
             name = _annotation_name(argument.annotation)
             if name:
                 annotations[argument.arg] = name
-        specs.append(FunctionSpec(
-            name=node.name,
-            lineno=node.lineno,
-            arg_names=args,
-            annotations=annotations,
-            roles=_infer_roles(node, args),
-            is_async=isinstance(node, ast.AsyncFunctionDef),
-        ))
+        specs.append(
+            FunctionSpec(
+                name=node.name,
+                lineno=node.lineno,
+                arg_names=args,
+                annotations=annotations,
+                roles=_infer_roles(node, args),
+                is_async=isinstance(node, ast.AsyncFunctionDef),
+            )
+        )
     return specs
 
 
@@ -399,8 +450,7 @@ def _product_size(pools: Sequence[Sequence[Any]]) -> int:
 class AdversaryRunner:
     """Runs generated cases in a subprocess and minimizes failing inputs."""
 
-    def __init__(self, python_executable: Optional[str] = None,
-                 timeout: int = DEFAULT_TIMEOUT):
+    def __init__(self, python_executable: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT):
         self.python = python_executable or sys.executable
         self.timeout = timeout
         self._runner_path: Optional[str] = None
@@ -410,7 +460,8 @@ class AdversaryRunner:
         if self._runner_path and os.path.exists(self._runner_path):
             return self._runner_path
         handle = tempfile.NamedTemporaryFile(
-            "w", suffix="_adversary_runner.py", delete=False, encoding="utf-8")
+            "w", suffix="_adversary_runner.py", delete=False, encoding="utf-8"
+        )
         handle.write(RUNNER_TEMPLATE.replace("__RESULT_MARKER__", RESULT_MARKER))
         handle.close()
         self._runner_path = handle.name
@@ -425,31 +476,47 @@ class AdversaryRunner:
                 pass
         self._runner_path = None
 
-    def execute(self, module_path: str, function_name: str,
-                args: Sequence[Any]) -> Finding:
+    def execute(self, module_path: str, function_name: str, args: Sequence[Any]) -> Finding:
         """Run one call and classify the outcome."""
-        command = [self.python, self._runner(), str(module_path), function_name,
-                   json.dumps(list(args), ensure_ascii=False)]
+        command = [
+            self.python,
+            self._runner(),
+            str(module_path),
+            function_name,
+            json.dumps(list(args), ensure_ascii=False),
+        ]
         for attempt in range(3):
             try:
                 completed = run_hidden(
-                    command, capture_output=True, text=True, timeout=self.timeout,
-                    encoding="utf-8", errors="replace",
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    encoding="utf-8",
+                    errors="replace",
                     cwd=str(Path(module_path).parent),
                 )
             except subprocess.TimeoutExpired:
                 return Finding(function=function_name, args=list(args), kind="hang")
             except OSError as exc:
-                return Finding(function=function_name, args=list(args),
-                               kind="import_error", error_type="OSError",
-                               error_message=str(exc))
+                return Finding(
+                    function=function_name,
+                    args=list(args),
+                    kind="import_error",
+                    error_type="OSError",
+                    error_message=str(exc),
+                )
             # On affected Windows systems even an empty Python process can
             # sporadically die during startup with 0xC0000005. Such a process
             # never emitted our result marker, so one failure is not evidence
             # that the tested function crashed.
-            startup_fault = (os.name == "nt" and completed.returncode is not None
-                             and completed.returncode & 0xFFFFFFFF == 0xC0000005
-                             and not completed.stdout and not completed.stderr)
+            startup_fault = (
+                os.name == "nt"
+                and completed.returncode is not None
+                and completed.returncode & 0xFFFFFFFF == 0xC0000005
+                and not completed.stdout
+                and not completed.stderr
+            )
             if not startup_fault or attempt == 2:
                 break
 
@@ -457,18 +524,28 @@ class AdversaryRunner:
         for line in reversed((completed.stdout or "").splitlines()):
             if line.startswith(RESULT_MARKER):
                 try:
-                    payload = json.loads(line[len(RESULT_MARKER):])
+                    payload = json.loads(line[len(RESULT_MARKER) :])
                 except json.JSONDecodeError:
                     payload = None
                 break
         if payload is None:
             stderr = (completed.stderr or "").strip().splitlines()
-            message = stderr[-1] if stderr else (
-                f"процесс завершился с кодом 0x{completed.returncode & 0xFFFFFFFF:08X}"
-                if completed.returncode is not None else "нет ответа от процесса")
-            return Finding(function=function_name, args=list(args),
-                           kind="error", error_type="ProcessError",
-                           error_message=message[:300])
+            message = (
+                stderr[-1]
+                if stderr
+                else (
+                    f"процесс завершился с кодом 0x{completed.returncode & 0xFFFFFFFF:08X}"
+                    if completed.returncode is not None
+                    else "нет ответа от процесса"
+                )
+            )
+            return Finding(
+                function=function_name,
+                args=list(args),
+                kind="error",
+                error_type="ProcessError",
+                error_message=message[:300],
+            )
         return Finding(
             function=function_name,
             args=list(args),
@@ -491,8 +568,7 @@ class AdversaryRunner:
         if isinstance(value, dict) and len(value) > 1:
             keys = list(value.keys())
             half = len(keys) // 2
-            return [{k: value[k] for k in keys[:half]},
-                    {k: value[k] for k in keys[:1]}]
+            return [{k: value[k] for k in keys[:half]}, {k: value[k] for k in keys[:1]}]
         return []
 
     def minimize(self, module_path: str, finding: Finding) -> Finding:
@@ -511,8 +587,11 @@ class AdversaryRunner:
                 trial[position] = candidate
                 budget -= 1
                 result = self.execute(module_path, best.function, trial)
-                if (result.failed and result.kind == best.kind
-                        and result.error_type == best.error_type):
+                if (
+                    result.failed
+                    and result.kind == best.kind
+                    and result.error_type == best.error_type
+                ):
                     best = result
                     changed = True
                     break
@@ -521,8 +600,9 @@ class AdversaryRunner:
         return best
 
     # -- public --------------------------------------------------------
-    def run_function(self, module_path: str, spec: FunctionSpec,
-                     limit: int = MAX_CASES_PER_FUNCTION) -> Tuple[List[Finding], int]:
+    def run_function(
+        self, module_path: str, spec: FunctionSpec, limit: int = MAX_CASES_PER_FUNCTION
+    ) -> Tuple[List[Finding], int]:
         """Run all generated cases for one function."""
         findings: List[Finding] = []
         cases = generate_cases(spec, limit=limit)
@@ -530,8 +610,7 @@ class AdversaryRunner:
             findings.append(self.execute(module_path, spec.name, args))
         return findings, len(cases)
 
-    def run_file(self, module_path: str,
-                 limit: int = MAX_CASES_PER_FUNCTION) -> AdversaryReport:
+    def run_file(self, module_path: str, limit: int = MAX_CASES_PER_FUNCTION) -> AdversaryReport:
         """Check every top-level function of a file."""
         report = AdversaryReport(module_path=str(module_path))
         path = Path(module_path)
@@ -553,8 +632,7 @@ class AdversaryRunner:
             report.cases_run += count
             for finding in findings:
                 if finding.failed:
-                    report.findings.append(
-                        self.minimize(str(path), finding))
+                    report.findings.append(self.minimize(str(path), finding))
                 else:
                     report.findings.append(finding)
         return report
@@ -590,11 +668,13 @@ def failing_cases_pytest(module_path: str, findings: Sequence[Finding]) -> str:
         if not finding.failed:
             continue
         lines.append(f"    ({finding.function!r}, {finding.args!r}),")
-    lines.extend([
-        "])",
-        "def test_no_crash(function, args):",
-        '    """Вызов не должен бросать исключение."""',
-        "    getattr(_MODULE, function)(*args)",
-        "",
-    ])
+    lines.extend(
+        [
+            "])",
+            "def test_no_crash(function, args):",
+            '    """Вызов не должен бросать исключение."""',
+            "    getattr(_MODULE, function)(*args)",
+            "",
+        ]
+    )
     return "\n".join(lines)

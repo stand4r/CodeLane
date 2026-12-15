@@ -1,6 +1,7 @@
 from ui.designer import designer_form
 from PyQt6 import QtCore, QtGui, QtWidgets
 from design.brand_mark import KvelyraLockup
+from widgets.StartPage import FittedLabel, StartBanner, scale_px, start_page
 from design.icons import line_icon
 from widgets.ProjectManager import project_manager
 
@@ -121,10 +122,18 @@ class AnimatedCard(QtWidgets.QFrame):
             painter.setPen(QtGui.QPen(self.cardAccent, 1.5))
             painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 8, 8)
         if self.has_accent_bar:
-            symbol = QtCore.QRect(10, (self.height() - 20) // 2, 20, 20)
-            ink = self.cardAccent if p else self.palette().windowText().color()
+            box = QtCore.QRectF(scale_px(6), (self.height() - scale_px(34)) / 2, scale_px(34), scale_px(34))
+            ink = self.cardAccent
+            fill = QtGui.QColor(ink)
+            fill.setAlpha(29 if not p else 48)
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.setBrush(fill)
+            painter.drawRoundedRect(box, scale_px(8), scale_px(8))
+            symbol = box.adjusted(scale_px(7), scale_px(7), -scale_px(7), -scale_px(7)).toRect()
         else:
-            symbol = QtCore.QRect(14, 14, 24, 24)
+            edge = scale_px(21)
+            y = (self.height() - edge) // 2 if getattr(self, "compact", False) else scale_px(14)
+            symbol = QtCore.QRect(scale_px(15), y, edge, edge)
             ink = self.cardAccent
         line_icon(getattr(self, "symbol", "folder"), ink.name()).paint(painter, symbol)
 
@@ -150,83 +159,83 @@ class Ui_Welcome(QtWidgets.QWidget):
         self.refresh_recent_projects()
 
     def _build(self):
-        root = QtWidgets.QVBoxLayout(self)
-        root.setContentsMargins(24, 42, 24, 24)
-        content = QtWidgets.QWidget(self)
-        content.setObjectName('welcomeContent')
-        content.setMaximumWidth(760)
-        row = QtWidgets.QHBoxLayout()
-        root.addLayout(row, 1)
-        row.addStretch(1)
-        row.addWidget(content, 20)
-        row.addStretch(1)
-        column = QtWidgets.QVBoxLayout(content)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(24)
-
-        brand = KvelyraLockup(content)
-        heading = QtWidgets.QHBoxLayout()
-        heading.addWidget(brand)
+        column = start_page(self, 880)
+        self.banner = StartBanner()
+        heading = QtWidgets.QVBoxLayout(self.banner)
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(scale_px(12))
         heading.addStretch()
-        command = QtWidgets.QPushButton("Палитра команд    Ctrl+Shift+P")
-        command.setObjectName("welcomeCommands")
-        command.setToolTip("Палитра команд (Ctrl+Shift+P)")
-        self.commands_button = command
-        command.setIcon(line_icon("terminal"))
-        command.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        command.clicked.connect(self._open_commands)
-        heading.addWidget(command)
-        column.addLayout(heading)
+        self.brand = KvelyraLockup(self.banner)
+        heading.addWidget(self.brand, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        self.commands_button = QtWidgets.QPushButton("Палитра команд    Ctrl+Shift+P")
+        self.commands_button.setObjectName("welcomeCommands")
+        self.commands_button.setToolTip("Палитра команд (Ctrl+Shift+P)")
+        self.commands_button.setIcon(line_icon("terminal"))
+        self.commands_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.commands_button.clicked.connect(self._open_commands)
+        heading.addWidget(self.commands_button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
+        heading.addStretch()
+        column.addWidget(self.banner)
 
-        actions = QtWidgets.QHBoxLayout()
-        actions.setSpacing(10)
-        self.open_project_card = self.create_action_card('Открыть проект', 'Ctrl+Shift+O', 'folder')
-        self.new_file_card = self.create_action_card('Новый файл', 'Ctrl+N', 'new-file')
-        self.open_file_card = self.create_action_card('Открыть файл', 'Ctrl+O', 'file')
-        actions.addWidget(self.open_project_card, 1)
-        actions.addWidget(self.new_file_card, 1)
-        actions.addWidget(self.open_file_card, 1)
-        column.addLayout(actions)
-
+        self.actions = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.Direction.LeftToRight)
+        self.actions.setSpacing(scale_px(12))
+        self.open_project_card = self.create_action_card("Открыть проект", "Ctrl+Shift+O", "folder")
+        self.new_file_card = self.create_action_card("Новый файл", "Ctrl+N", "new-file")
+        self.open_file_card = self.create_action_card("Открыть файл", "Ctrl+O", "file")
+        for card in (self.open_project_card, self.new_file_card, self.open_file_card):
+            self.actions.addWidget(card, 1)
+        column.addLayout(self.actions)
+        column.addSpacing(scale_px(4))
         section = QtWidgets.QFrame()
-        section.setObjectName('welcomeRecentSection')
+        section.setObjectName("welcomeRecentSection")
         sl = QtWidgets.QVBoxLayout(section)
         sl.setContentsMargins(0, 0, 0, 0)
-        sl.setSpacing(10)
+        sl.setSpacing(scale_px(10))
         header = QtWidgets.QHBoxLayout()
-        label = QtWidgets.QLabel('Недавние проекты')
-        label.setObjectName('welcomeSectionTitle')
-        header.addWidget(label); header.addStretch()
+        label = QtWidgets.QLabel("Недавние проекты")
+        label.setObjectName("welcomeSectionTitle")
+        header.addWidget(label)
+        separator = QtWidgets.QFrame()
+        separator.setObjectName("welcomeRule")
+        separator.setFixedHeight(1)
+        header.addSpacing(scale_px(10))
+        header.addWidget(separator, 1)
         sl.addLayout(header)
-
-        self.recent_scroll = QtWidgets.QScrollArea()
-        self.recent_scroll.setWidgetResizable(True)
-        self.recent_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        self.recent_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.recent_scroll.setMinimumHeight(0)
         self.recent_container = QtWidgets.QWidget()
         self.recent_layout = QtWidgets.QVBoxLayout(self.recent_container)
         self.recent_layout.setContentsMargins(0, 0, 0, 0)
-        self.recent_layout.setSpacing(1)
+        self.recent_layout.setSpacing(scale_px(2))
         self.recent_layout.addStretch()
-        self.recent_scroll.setWidget(self.recent_container)
-        sl.addWidget(self.recent_scroll, 1)
-        column.addWidget(section)
-
-        self.empty_recent = QtWidgets.QLabel('Нет недавних проектов')
-        self.empty_recent.setObjectName('welcomeMuted')
-        self.empty_recent.setVisible(False)
+        sl.addWidget(self.recent_container)
+        self.empty_recent = QtWidgets.QLabel("Здесь появятся открытые проекты")
+        self.empty_recent.setObjectName("welcomeMuted")
+        self.empty_recent.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.empty_recent.setMinimumHeight(scale_px(64))
         sl.addWidget(self.empty_recent)
-        column.addStretch(1)
+        column.addWidget(section)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        compact = event.size().width() < 570
+        self.on_ui_scale_changed()
+
+    def on_ui_scale_changed(self, scale=None):
+        compact = self.width() < scale_px(610)
+        self.banner.setMinimumHeight(scale_px(166 if compact else 234))
+        self.brand.set_compact(compact)
         self.commands_button.setText("Команды" if compact else "Палитра команд    Ctrl+Shift+P")
+        horizontal = QtWidgets.QBoxLayout.Direction.LeftToRight
+        vertical = QtWidgets.QBoxLayout.Direction.TopToBottom
+        self.actions.setDirection(vertical if compact else horizontal)
         for card in self.get_cards().values():
-            label = card.shortcut_label
-            label.setVisible(not compact)
-            card.layout().setContentsMargins(14, 50 if compact else 12, 14, 14)
+            card.compact = compact
+            layout = card.layout()
+            layout.setDirection(QtWidgets.QBoxLayout.Direction.RightToLeft if compact else vertical)
+            layout.setContentsMargins(scale_px(48 if compact else 15), scale_px(12), scale_px(15), scale_px(12))
+            layout.setSpacing(scale_px(8 if compact else 14))
+            layout.setStretch(1, 1 if compact else 0)
+            card.shortcut_label.setVisible(self.width() >= scale_px(342))
+        for label in self.recent_container.findChildren(QtWidgets.QLabel, "welcomeProjectTime"):
+            label.setVisible(self.width() >= scale_px(430))
 
     def _open_commands(self):
         show = getattr(self.window(), "show_command_palette", None)
@@ -239,11 +248,11 @@ class Ui_Welcome(QtWidgets.QWidget):
         card.setAccessibleName(title)
         card.symbol = symbol
         layout = QtWidgets.QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 14)
-        layout.setSpacing(12)
+        layout.setContentsMargins(15, 12, 15, 12)
+        layout.setSpacing(14)
         key = QtWidgets.QLabel(shortcut)
         key.setObjectName("welcomeShortcut")
-        key.setMinimumHeight(26)
+        key.setMinimumHeight(scale_px(26))
         card.shortcut_label = key
         layout.addWidget(key, 0, QtCore.Qt.AlignmentFlag.AlignRight)
         card.title_label = QtWidgets.QLabel(title)
@@ -259,16 +268,13 @@ class Ui_Welcome(QtWidgets.QWidget):
         card = AnimatedCard(has_accent_bar=True)
         card.setObjectName('welcomeProject')
         layout = QtWidgets.QHBoxLayout(card)
-        layout.setContentsMargins(42, 8, 12, 8)
+        layout.setContentsMargins(scale_px(54), scale_px(8), scale_px(12), scale_px(8))
         card.setAccessibleName(project.get_display_name())
 
-        name = QtWidgets.QLabel(project.get_display_name())
-        name.setObjectName('welcomeProjectName')
+        name = FittedLabel("welcomeProjectName", project.get_display_name())
         name.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
-        path = QtWidgets.QLabel(project.root_path)
-        path.setObjectName('welcomeProjectPath')
-        path.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        path = FittedLabel("welcomeProjectPath", project.root_path, middle=True)
         card.setToolTip(project.root_path)
         path.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
@@ -279,7 +285,8 @@ class Ui_Welcome(QtWidgets.QWidget):
         layout.addLayout(info, 1)
 
         opened = QtWidgets.QLabel(project.get_last_opened_display())
-        opened.setObjectName('welcomeProjectTime')
+        opened.setObjectName("welcomeProjectTime")
+        opened.setVisible(self.width() >= scale_px(430))
         opened.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         layout.addWidget(opened)
 
@@ -302,13 +309,14 @@ class Ui_Welcome(QtWidgets.QWidget):
     def refresh_recent_projects(self):
         while self.recent_layout.count() > 1:
             item = self.recent_layout.takeAt(0)
-            if item.widget(): item.widget().deleteLater()
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
         projects = project_manager.get_recent_projects(8)
         for project in projects:
             self.recent_layout.insertWidget(self.recent_layout.count() - 1, self._project_card(project))
-        self.recent_scroll.setMaximumHeight(min(310, self.recent_layout.sizeHint().height()))
         self.empty_recent.setVisible(not projects)
-        self.recent_scroll.setVisible(bool(projects))
+        self.recent_container.setVisible(bool(projects))
 
     def showEvent(self, event):
         """Stagger the action cards in the first time the page appears."""

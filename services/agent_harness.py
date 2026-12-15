@@ -18,7 +18,6 @@ and receives a plain :class:`AgentResult`, which keeps it testable.
 """
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import time
@@ -31,7 +30,7 @@ from core.logging_config import get_logger
 from services.ai_budget import CONTEXT_COMPACTION_BYTES, input_tokens, request_size, total_tokens
 from services.ai_service import AIError, AIService, ToolCall
 from services.local_evidence import MAX_EVIDENCE_PAGE, LocalEvidence
-from services.tool_discovery import match_tools
+from services.tool_discovery import direct_names, lookup_tools
 from services.agent_context import AgentContext, CONTEXT_TOOLS, CONTEXT_TOOL_NAMES
 
 logger = get_logger("ai_agent")
@@ -63,8 +62,8 @@ MAX_TOOL_RESULT_CHARS = 2_000_000
 
 # How many identical (tool, arguments) calls are allowed before the harness
 # answers with the cached result and asks the model to continue.
-SAME_CALL_LIMIT = 8
-STALLED_ROUND_LIMIT = 20
+SAME_CALL_LIMIT = 3
+STALLED_ROUND_LIMIT = 5
 VISUAL_NO_EDIT_NUDGE_ROUNDS = 4
 VISUAL_NO_EDIT_FINAL_ROUNDS = 12
 STALLED_NOTICE = "Работа остановлена. Несколько раундов подряд не дали новых результатов или изменений."
@@ -73,8 +72,9 @@ RECENT_TOOL_CHARS = 60_000
 # at the small general budget would rewrite that prefix every round and
 # wipe the discount. Compact only near the long-context window, and leave
 # half the budget free so the following rounds can append.
-PREFIX_COMPACTION_BYTES = 1_200_000
+PREFIX_COMPACTION_BYTES = 320_000
 DISCOVERY_PREVIEW_CHARS = 800
+MCP_PREVIEW_CHARS = 5_000
 STATE_CHANGING_TOOLS = frozenset({
     "apply_patch", "exec_command", "write_stdin",
     "edit_file", "write_file", "editor_save", "explorer_edit", "todo_edit", "project_config_edit",
@@ -83,6 +83,8 @@ STATE_CHANGING_TOOLS = frozenset({
     "assign_team", "delegate_task", "browser_control", "browser_navigate",
     "computer_control", "process_control",
 })
+EDIT_TOOLS = frozenset({"apply_patch", "edit_file", "write_file", "editor_save", "explorer_edit"})
+COMMAND_TOOLS = frozenset({"exec_command", "write_stdin"})
 FILE_READ_TOOLS = frozenset({"read_file", "read_document"})
 # These actions may modify files even when they fail or return no output.
 FILE_READ_INVALIDATORS = STATE_CHANGING_TOOLS | frozenset({
@@ -91,8 +93,10 @@ FILE_READ_INVALIDATORS = STATE_CHANGING_TOOLS | frozenset({
     "exec_command", "write_stdin",
 })
 LOOKUP_TOOL = {"type": "function", "function": {
-    "name": "lookup_tools", "description": "Найти доступные инструменты по имени, словам или описанию. Вызывай найденный инструмент по имени либо через call_tool.",
-    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}}
+    "name": "lookup_tools",
+    "description": "Поиск всех функций IDE и MCP по слову или серверу. Имя → схема для call_tool. Следующая страница: offset=next_offset.",
+    "parameters": {"type": "object", "properties": {
+        "query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}}}}}
 CALL_TOOL = {"type": "function", "function": {
     "name": "call_tool", "description": "Вызвать дополнительный инструмент по схеме из lookup_tools.",
     "parameters": {"type": "object", "properties": {
@@ -192,8 +196,64 @@ class AgentResult:
     usage: Dict[str, int]
     rounds: int
     tool_runs: List[ToolRun] = field(default_factory=list)
-    stop_reason: str = "answer"  # answer | stopped | stalled | empty
+    stop_reason: str = "answer"  # answer | stopped | stalled | incomplete | empty
     truncated: bool = False
+    stop_detail: str = ""
+
+
+class _CommandProgress:
+    """Compare entire command results, independent of session IDs and output paging."""
+
+    def __init__(self):
+        self.pending = {}
+        self.seen = set()
+        self.repeats = 0
+        self.failures = 0
+        self.launches = 0
+
+    @staticmethod
+    def _key(args):
+        # Do not let a different wait interval or page size start another process.
+        return (args.get("cmd") or args.get("command"), args.get("cwd") or "", args.get("shell") or "")
+
+    def existing_session(self, args):
+        key = self._key(args)
+        return next((sid for sid, (other, _) in self.pending.items() if key == other), None)
+
+    def record(self, run):
+        try:
+            state = json.loads(run.output)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(state, dict):
+            return None
+        sid = state.get("session_id")
+        if not isinstance(sid, str) or not sid:
+            return None
+        if run.name == "exec_command":
+            self.launches += 1
+        if sid not in self.pending:
+            key = self._key(run.arguments)
+            self.pending[sid] = (key, hashlib.sha256(json.dumps(key, ensure_ascii=False).encode("utf-8", "replace")))
+        _, digest = self.pending[sid]
+        digest.update(str(state.get("output", "")).encode("utf-8", "replace"))
+        if not state.get("completed") or state.get("has_more_output"):
+            return sid
+        self.pending.pop(sid)
+        failed = state.get("exit_code") not in (None, 0) or bool(state.get("reason"))
+        self.failures = self.failures + 1 if failed else 0
+        result = (digest.digest(), str(state.get("exit_code")), str(state.get("reason")))
+        self.repeats = self.repeats + 1 if result in self.seen else 0
+        self.seen.add(result)
+        return sid
+
+    @property
+    def stalled(self):
+        return self.repeats >= 2 or self.failures >= 5
+
+    def edited(self):
+        self.seen.clear()
+        self.repeats = self.failures = self.launches = 0
 
 
 class AgentHarness:
@@ -206,6 +266,8 @@ class AgentHarness:
         tool_runner: Optional[Callable[[str, Dict[str, Any]], str]] = None,
         *,
         max_rounds: Optional[int] = None,
+        task_prompt: Optional[str] = None,
+        agent_run=None,
         on_text: Optional[Callable[[str], None]] = None,
         on_reasoning: Optional[Callable[[str], None]] = None,
         on_usage: Optional[Callable[[Dict[str, Any]], None]] = None,
@@ -219,28 +281,25 @@ class AgentHarness:
         read_version: Optional[Callable[[str, Dict[str, Any]], Any]] = None,
     ):
         self.service = service
+        self.agent_run = agent_run
+        self.max_rounds = None if unlimited_rounds or max_rounds is None else max(1, int(max_rounds))
         self.tools = list(tools or [])
         self._catalog = {t["function"]["name"]: t for t in self.tools
                          if isinstance(t.get("function"), dict) and t["function"].get("name")}
         self._deferred = {}
         names = {t.get("function", {}).get("name") for t in self.tools}
-        if len(names) > 18 and names.isdisjoint({"lookup_tools", "call_tool"}):
-            common = {"read_file", "read_document", "view_document_pages", "search_in_project", "project_map", "list_directory", "edit_file", "write_file",
-                      "find_files", "apply_patch", "exec_command", "write_stdin", "view_image",
-                      "computer_control", "desktop_state", "capture_screen", "screenshot",
-                      "run_terminal_command", "terminal_execute", "terminal_output", "terminal_control", "run_project_tests",
-                      "assign_team", "ask_user",
-                      "delegate_task", "accept_proposal", "optimize_team", "read_local_evidence",
-                      "finish_stage", "discover_tools", "read_previous_result",
-                      "web__fetch_page", "memory__memory_search", "memory__memory_write",
-                      "memory__memory_read", "memory__memory_delete",
-                      "scenario__scenario_read", "scenario__scenario_write",
-                      "scenario__scenario_list",
-                      "mcp_list_resources", "mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"}
+        large = len(names) > 18 or request_size([], self.tools, 12_000) > 12_000
+        if large and names.isdisjoint({"lookup_tools", "call_tool"}):
+            common = direct_names(self._catalog, task_prompt)
             self._deferred = {t["function"]["name"]: t for t in self.tools
                               if t.get("function", {}).get("name") and t["function"]["name"] not in common}
             self.tools = [t for t in self.tools if t.get("function", {}).get("name") not in self._deferred]
-            self.tools.extend((LOOKUP_TOOL, CALL_TOOL))
+            if self._deferred:
+                servers = sorted({name.split("__", 1)[0] for name in self._deferred if "__" in name})
+                lookup = dict(LOOKUP_TOOL["function"])
+                if servers:
+                    lookup["description"] += " MCP: " + ", ".join(servers[:12]) + ("…" if len(servers) > 12 else "")
+                self.tools.extend(({"type": "function", "function": lookup}, CALL_TOOL))
         self.evidence = getattr(service, "_team_evidence", None) or LocalEvidence()
         if self.tools:
             self.enable_evidence_tool()
@@ -278,6 +337,10 @@ class AgentHarness:
         self._observations.clear()
         self._file_reads.clear()
         self.context = AgentContext()
+        if self.agent_run:
+            self.context.plan = list(self.agent_run.record.plan)
+        completion_hint = ""
+        completion_checked = False
         usage = self.usage = AgentUsage()
         runs: List[ToolRun] = []
         seen_calls: Dict[str, int] = {}
@@ -288,6 +351,7 @@ class AgentHarness:
         turn_starts = []
         rounds = 0
         stop_reason = "answer"
+        stop_detail = ""
         self._prefix_cache = bool(getattr(self.service, "uses_prefix_cache", False))
         self._sent_request = None
         self._sent_length = 0
@@ -301,9 +365,15 @@ class AgentHarness:
                              for message in messages if message.get("role") == "user")
         file_edit_done = False
         visual_no_edit_rounds = 0
-        active_sessions: set[str] = set()
+        commands = self._commands = _CommandProgress()
+        active_sessions = commands.pending
         session_unpolled_rounds = 0
 
+        suggested_native_tools = False
+        window = getattr(self.service, "local_context_size", 0)
+        # Estimate text bytes conservatively. Preserve room for generation on
+        # local servers that share a fixed context between input and output.
+        request_limit = min(CONTEXT_COMPACTION_BYTES, 2 * window) if window else CONTEXT_COMPACTION_BYTES
         while True:
             if self.should_stop():
                 stop_reason = "stopped"
@@ -314,9 +384,12 @@ class AgentHarness:
             else:
                 request = self._request_messages(
                     messages, tool_results, rounds + 1, self.evidence, turn_starts, self.tools, previews,
-                    context=self.context,
+                    context=self.context, request_limit=request_limit,
                 )
-            if active_sessions and session_unpolled_rounds >= 3:
+            if completion_hint:
+                request = self._with_focus(request, completion_hint)
+                completion_hint = ""
+            elif active_sessions and session_unpolled_rounds and session_unpolled_rounds % 3 == 0:
                 request = self._with_focus(request,
                     "Есть незавершённая команда. Получи её вывод через write_stdin для session_id: "
                     + ", ".join(sorted(active_sessions)) + ".")
@@ -324,27 +397,47 @@ class AgentHarness:
                 request = self._with_focus(request,
                     "Ты уже изучил изображение и инструменты. Сейчас внеси конкретное изменение "
                     "для задачи пользователя или честно объясни препятствие. Не продолжай обзор без цели.")
-            if visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_FINAL_ROUNDS:
+            exhausted = self.max_rounds is not None and rounds + 1 >= self.max_rounds
+            visual_stall = visual_request and not file_edit_done and visual_no_edit_rounds >= VISUAL_NO_EDIT_FINAL_ROUNDS
+            if exhausted or visual_stall or (commands.stalled and not active_sessions):
+                if exhausted:
+                    stop_detail = f"Достигнут лимит шагов задачи ({self.max_rounds})."
+                elif commands.stalled:
+                    stop_detail = "Остановлены повторные или неуспешные команды."
+                else:
+                    stop_detail = "Агент долго изучал изображение без правок."
                 request = self._with_focus(request,
-                    "Заверши текущий ответ сейчас. Инструменты в этом раунде недоступны. "
+                    stop_detail + " Заверши текущий ответ сейчас. Инструменты в этом раунде недоступны. "
                     "Скажи, что реально сделано и что осталось; не утверждай, что правка выполнена без проверки.")
                 text, _ = self._one_round(request, usage, tools_override=[])
                 rounds += 1
-                if self._tool_markup_as_text(text):
+                if self.should_stop():
+                    stop_reason = "stopped"
+                    break
+                if not exhausted and self._tool_markup_as_text(text):
                     retry = self._with_focus(request,
                         "Предыдущий ответ содержал разметку вызова инструмента вместо ответа. "
                         "Напиши только обычный текст по-русски, без DSML и без вызовов инструментов.")
                     text, _ = self._one_round(retry, usage, tools_override=[])
                     rounds += 1
-                answer = text.strip() or (
-                    "Запрос остановлен после длительного цикла инструментов без изменения файлов. "
-                    "Попробуйте уточнить задачу или продолжить её отдельным сообщением.")
+                answer = text.strip() or (stop_detail + " Уточните задачу или продолжите отдельным сообщением.")
                 if self._tool_markup_as_text(answer):
                     answer = ("Провайдер вывел служебный вызов инструмента как текст. "
                               "Задача не завершена; повторите запрос или смените модель.")
                 stop_reason = "stalled"
                 break
-            measured_limit = PREFIX_COMPACTION_BYTES if self._prefix_cache else CONTEXT_COMPACTION_BYTES
+            if commands.repeats or commands.failures >= 2:
+                request = self._with_focus(request,
+                    "Повторные команды не дают результата. Не повторяй их. Используй уже полученные данные, "
+                    "перейди к другому способу решения или объясни препятствие.")
+            elif commands.launches >= 4 and not suggested_native_tools and not active_sessions:
+                suggested_native_tools = True
+                request = self._with_focus(request,
+                    "Не затягивай работу в консоли. Если данных достаточно, выполни правку или дай ответ сейчас.")
+            elif self.max_rounds and rounds == self.max_rounds - 4:
+                request = self._with_focus(request,
+                    "Осталось три шага с инструментами. Заверши текущую правку и дай итог.")
+            measured_limit = PREFIX_COMPACTION_BYTES if self._prefix_cache else request_limit
             self.context.request_bytes = request_size(request, self.tools, measured_limit)
             text, calls = self._one_round(request, usage)
             rounds += 1
@@ -353,10 +446,9 @@ class AgentHarness:
                 stop_reason = "stopped"
                 break
 
-            if self.service.truncated and calls:
-                raise AIError("Ответ достиг лимита токенов. Неполные команды пропущены.")
-
             if not calls and self._tool_markup_as_text(text):
+                if self.max_rounds and rounds >= self.max_rounds - 1:
+                    continue
                 retry = self._with_focus(request,
                     "Ты вывел DSML-разметку вызова инструмента как текст. "
                     "Используй настоящий вызов доступной функции или ответь обычным текстом без служебной разметки.")
@@ -368,9 +460,27 @@ class AgentHarness:
                     stop_reason = "stalled"
                     break
 
+            if calls and self.service.truncated:
+                raise AIError("Ответ достиг лимита токенов. Неполные команды пропущены.")
+
             if not calls:
+                # A response can arrive while an existing process still has
+                # output. Allow one correction within the normal round budget.
+                if (self.agent_run and not self.service.truncated and not completion_checked
+                        and (not self.max_rounds or rounds + 1 < self.max_rounds)):
+                    if active_sessions and "write_stdin" in self._catalog:
+                        completion_hint = (
+                            "До итога получи вывод через write_stdin для уже запущенных сессий "
+                            + ", ".join(sorted(active_sessions)) + ". Не запускай команды повторно.")
+                    elif (runs or self.agent_run.evidence.tests_requested) and self.agent_run.evidence.unconfirmed_test_claim(text):
+                        completion_hint = (
+                            "Результат тестов не подтверждён для последних правок. "
+                            "Исправь итог по фактическому выводу. Не запускай непрошенные проверки.")
+                    if completion_hint:
+                        completion_checked = True
+                        continue
                 answer = text
-                if self.service.truncated:
+                if self.service.truncated and not window:
                     answer = self._join(answer, self._extend_truncated(request, answer, usage))
                 if self.should_stop():
                     narration = answer or narration
@@ -394,30 +504,18 @@ class AgentHarness:
                 resolved = self._resolve_call(call)
                 result_index = len(messages)
                 signature, run = self._handle_call(messages, resolved, runs, seen_calls)
-                if run.ok and resolved.name in {"exec_command", "write_stdin"}:
-                    try:
-                        state = json.loads(run.output)
-                    except (ValueError, TypeError):
-                        state = {}
-                    session_id = state.get("session_id") if isinstance(state, dict) else None
-                    if isinstance(session_id, str) and session_id:
+                if run.ok and resolved.name in COMMAND_TOOLS:
+                    session_id = commands.record(run)
+                    if session_id:
                         polled_session = True
-                        if state.get("completed") and not state.get("has_more_output"):
-                            active_sessions.discard(session_id)
-                        else:
-                            active_sessions.add(session_id)
-                if run.ok and resolved.name in {"apply_patch", "edit_file", "write_file", "editor_save",
-                                                "explorer_edit"}:
+                        if session_id in active_sessions:
+                            progressed = True
+                if run.ok and resolved.name in EDIT_TOOLS:
                     file_edit_done = True
+                    commands.edited()
                 if len(messages) > result_index + 1:
                     images.append(messages.pop())
                 tool_results.append((result_index, rounds))
-                if resolved.name in {"exec_command", "write_stdin"} and run.ok:
-                    try:
-                        if json.loads(run.output).get("completed") is False:
-                            progressed = True  # A bounded command is still making progress in the OS.
-                    except (ValueError, AttributeError):
-                        pass
                 if run.ok and not run.repeated and run.output and not run.output.startswith((
                     "Результат не изменился", "Файл уже содержит запрошенный текст",
                 )):
@@ -435,8 +533,6 @@ class AgentHarness:
                 session_unpolled_rounds = 0
             elif active_sessions:
                 session_unpolled_rounds += 1
-                if session_unpolled_rounds >= 8:
-                    active_sessions.clear()
             if file_edit_done:
                 visual_no_edit_rounds = 0
             elif not active_sessions and not (had_active_session and polled_session):
@@ -449,6 +545,10 @@ class AgentHarness:
                             rounds, ",".join(run.name for run in runs[-8:]))
                 break
 
+        if stop_reason == "answer" and self.agent_run:
+            stop_detail = self.agent_run.remaining(answer, active_sessions)
+            if stop_detail:
+                stop_reason = "incomplete"
         if stop_reason == "stopped":
             answer = answer or narration
         measured = usage.as_dict()
@@ -469,12 +569,13 @@ class AgentHarness:
             rounds=rounds,
             tool_runs=runs,
             stop_reason=stop_reason,
+            stop_detail=stop_detail,
             truncated=bool(self.service.truncated),
         )
 
     @staticmethod
     def _request_messages(messages, tool_results, round_number, evidence=None, turn_starts=(), tools=(),
-                          previews=None, context=None):
+                          previews=None, context=None, request_limit=CONTEXT_COMPACTION_BYTES):
         request = list(messages)
         evidence = evidence if evidence is not None else LocalEvidence()
         previews = previews if previews is not None else {}
@@ -512,7 +613,7 @@ class AgentHarness:
                 reference = (f"Same result as tool call {first}; "
                              f"full result: read_local_evidence(id='{evidence_id}').")
                 request[index] = {**message, "content": [{**block, "content": reference}] if block else reference}
-        remaining = RECENT_TOOL_CHARS
+        remaining = min(RECENT_TOOL_CHARS, request_limit // 3)
         for index, result_round in reversed(tool_results):
             if request[index] is not messages[index]:
                 continue
@@ -535,10 +636,10 @@ class AgentHarness:
             if preview != output:
                 request[index] = {**message, "content": [{**block, "content": preview}] if block else preview}
 
-        if not force and request_size(request, tools) <= CONTEXT_COMPACTION_BYTES:
+        if not force and request_size(request, tools, request_limit) <= request_limit:
             return request
         compact = AgentHarness._archive_completed_edits(request, evidence)
-        if not force and request_size(compact, tools) <= CONTEXT_COMPACTION_BYTES:
+        if not force and request_size(compact, tools, request_limit) <= request_limit:
             return compact
         if turn_starts:
             # Drop whole exchanges to preserve the provider's tool call/result
@@ -549,7 +650,7 @@ class AgentHarness:
                 archived = messages[turn_starts[0]:start]
                 note = {"role": "assistant", "content": context.checkpoint(archived, evidence, commit=False)}
                 candidate = prefix + [note] + request[start:]
-                if start == turn_starts[-1] or request_size(candidate, tools) <= CONTEXT_COMPACTION_BYTES:
+                if start == turn_starts[-1] or request_size(candidate, tools, request_limit) <= request_limit:
                     note["content"] = context.checkpoint(archived, evidence)
                     return candidate
         return compact
@@ -763,14 +864,17 @@ class AgentHarness:
             # Record the exact bytes about to be sent, nudges included, so the
             # next round can repeat them. A shallow copy keeps the transcript
             # free to grow without rewriting this prefix.
-            self._sent_request = copy.deepcopy(messages)
+            self._sent_request = list(messages)
             self._sent_length = self._transcript_length
         for attempt in range(RETRY_ATTEMPTS):
             if self.should_stop():
                 return "", []
             self.service.last_usage = {}
             text = ""
+            succeeded = False
             started = time.monotonic()
+            if self.agent_run:
+                self.agent_run.record.rounds += 1
             if self.on_request:
                 self.on_request()
             try:
@@ -790,7 +894,6 @@ class AgentHarness:
                 succeeded = True
                 return text, calls
             except (AIError, ConnectionError, IncompleteRead, TimeoutError) as exc:
-                succeeded = False
                 error = exc if isinstance(exc, AIError) else AIError(
                     f"Соединение с API прервано: {exc}", retryable=True)
                 logger.warning("AI request failed: attempt=%d error=%s", attempt + 1, error)
@@ -812,7 +915,7 @@ class AgentHarness:
             self._sleep(RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)])
 
     def _resolve_call(self, call):
-        if call.name == "call_tool" and isinstance(call.arguments, dict):
+        if not call.argument_error and call.name == "call_tool" and isinstance(call.arguments, dict):
             name, args = call.arguments.get("name"), call.arguments.get("arguments")
             if isinstance(name, str) and name in self._catalog and isinstance(args, dict):
                 return ToolCall(call.id, name, args)
@@ -831,8 +934,8 @@ class AgentHarness:
         if getattr(exc, "retryable", False):
             return True
         status = getattr(exc, "status", None)
-        if status in RETRYABLE_STATUS:
-            return True
+        if status is not None:
+            return status in RETRYABLE_STATUS
         text = str(exc).lower()
         return any(token in text for token in (
             "429", "500", "502", "503", "504", "timed out", "timeout",
@@ -882,6 +985,12 @@ class AgentHarness:
 
     def _handle_call(self, messages: List[Dict[str, Any]], call: ToolCall,
                      runs: List[ToolRun], seen_calls: Dict[str, int]) -> tuple[str, ToolRun]:
+        if call.argument_error:
+            output = "Ошибка: " + call.argument_error
+            self._append_tool_result(messages, call, output)
+            run = ToolRun(call.name, {}, output, ok=False)
+            self._record_tool_run(runs, run)
+            return call.name, run
         args = dict(call.arguments or {})
         if call.name in FILE_READ_TOOLS:
             # Explicit defaults must not bypass the duplicate-read guard.
@@ -919,8 +1028,10 @@ class AgentHarness:
         seen_calls[signature] = seen_calls.get(signature, 0) + 1
         repeated = call.name != "write_stdin" and seen_calls[signature] > SAME_CALL_LIMIT
 
-        if repeated:
-            output = self._repeat_notice(call)
+        session = self._commands.existing_session(args) if call.name == "exec_command" else None
+        if session or repeated:
+            output = (f"Команда уже запущена. Получи её вывод через write_stdin с session_id={session}."
+                      if session else self._repeat_notice(call))
             self._append_tool_result(messages, call, output)
             run = ToolRun(call.name, call.arguments, output, ok=False, repeated=True)
             self._record_tool_run(runs, run)
@@ -942,18 +1053,13 @@ class AgentHarness:
             except (TypeError, ValueError) as exc:
                 output, ok = f"Ошибка контекста: {exc}", False
         elif call.name == "lookup_tools" and self._catalog:
-            query = str(call.arguments.get("query", "")).strip().casefold()
-            matches = match_tools(self._catalog, query)
-            output = json.dumps([self._catalog[name]["function"] for name in matches]
-                                if query and len(matches) <= 5 else matches, ensure_ascii=False)
-            if len(matches) > 5:
-                output += " Уточни имя для получения схемы."
-            ok = bool(matches)
+            output, ok = lookup_tools(self._catalog, call.arguments)
         elif call.name == "call_tool":
             output, ok = "Ошибка: укажи имя доступного инструмента и аргументы из его схемы.", False
         elif call.name == "read_local_evidence":
             try:
-                output = self.evidence.read(**call.arguments, page_limit=MAX_EVIDENCE_PAGE,
+                page_limit = MAX_EVIDENCE_PAGE if call.arguments.get("length") else 8_000
+                output = self.evidence.read(**call.arguments, page_limit=page_limit,
                                             should_stop=self.should_stop)
             except (KeyError, TypeError, ValueError) as exc:
                 output, ok = f"Ошибка чтения локального результата: {exc}", False
@@ -971,7 +1077,8 @@ class AgentHarness:
         image_data = output if isinstance(output, dict) and "__image__" in output else None
         text = (image_data.get("description", "Снимок экрана передан модели.") if image_data else
                 "" if output is None else str(output))
-        if text.startswith(("Ошибка MCP Kvelyra:", "Ошибка:", "Ошибка правки:", "Неизвестный инструмент.")):
+        if text.startswith(("Ошибка MCP", "Ошибка инструмента:", "Ошибка:", "Ошибка правки:",
+                            "Неизвестный инструмент.")):
             ok = False
         if call.name == "apply_patch" and ok:
             try:
@@ -980,20 +1087,24 @@ class AgentHarness:
                 ok = False
         if ok and cacheable and call.name in FILE_READ_TOOLS and not image_data:
             self._file_reads[signature] = (call.id, self.evidence.put(text))
-        if call.name != "read_local_evidence" and len(text) > self.tool_result_limit:
-            text = self.evidence.preview(text, self.tool_result_limit)
-        if ok and call.name == "search_in_project" and len(text) > 1200:
+        # Deduplicate only after execution. MCP operations can have side effects,
+        # so neither the call nor its permission checks may be skipped.
+        mcp_result = "__" in call.name or call.name.startswith("mcp_")
+        if ok and (mcp_result or call.name in {"search_in_project", "lookup_tools"}) and len(text) > 1200:
+            key = self.evidence.put(text)
             previous = self._observations.get(signature)
-            if previous and previous[0] == text:
-                # Still execute the tool to check freshness, but send the same
-                # payload only once. The full text remains recoverable locally.
-                key = self.evidence.put(text)
-                text = (f"Результат не изменился с вызова {previous[1]}; "
-                        "используй текст выше без повторного чтения. "
+            if previous and previous[0] == key:
+                text = (f"Результат не изменился с вызова {previous[1]}. "
                         f"Полный результат: read_local_evidence(id={key!r}).")
             else:
-                self._observations[signature] = (text, call.id)
-        self._append_tool_result(messages, call, text)
+                self._observations[signature] = (key, call.id)
+        limit = self.tool_result_limit
+        if mcp_result or call.name in {"lookup_tools", "find_files", "list_directory", "search_in_project"}:
+            limit = min(limit, MCP_PREVIEW_CHARS)
+        if call.name != "read_local_evidence" and len(text) > limit:
+            text = self.evidence.preview(text, limit)
+        visible = self._command_output(text) if call.name in COMMAND_TOOLS else text
+        self._append_tool_result(messages, call, visible)
         if image_data:
             data = image_data["__image__"]
             mime = image_data.get("media_type", "image/png")
@@ -1011,8 +1122,26 @@ class AgentHarness:
         self._record_tool_run(runs, run)
         return signature, run
 
+    @staticmethod
+    def _command_output(text):
+        """Keep launch metadata on the local run, not in every model-facing poll."""
+        try:
+            result = json.loads(text)
+        except ValueError:
+            return text
+        if not isinstance(result, dict) or "completed" not in result or "output" not in result:
+            return text
+        result.pop("command", None)
+        if result["completed"] and not result.get("has_more_output"):
+            result.pop("session_id", None)
+        if not result.get("reason"):
+            result.pop("reason", None)
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+
     def _record_tool_run(self, runs, run):
         runs.append(run)
+        if self.agent_run:
+            self.agent_run.observe(run)
         if self.on_tool_end:
             try:
                 self.on_tool_end(run)

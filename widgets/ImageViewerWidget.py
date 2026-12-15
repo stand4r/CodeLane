@@ -45,6 +45,14 @@ def _decode_raster(path: str, data: bytes, *, max_pixels: int | None = None):
     return image, natural, fmt
 
 
+def _read_picture(path):
+    payload = load_image_file(path)
+    data = payload.pop("data")
+    image, natural, fmt = _decode_raster(payload["path"], data)
+    gif = data if fmt == "GIF" and natural.width() * natural.height() <= DECODE_PIXEL_LIMIT else None
+    return payload, image, natural, fmt, gif
+
+
 @designer_form
 class ImageViewerWidget(QtWidgets.QWidget):
     def __init__(self, file_path, parent=None):
@@ -67,10 +75,16 @@ class ImageViewerWidget(QtWidgets.QWidget):
         toolbar.addWidget(title, 1)
         self.view = ZoomGraphicsView(self)
         self.view.zoom_changed.connect(self._show_zoom)
+        self.movie_button = QtWidgets.QToolButton()
+        self.movie_button.clicked.connect(self._toggle_movie)
+        self.movie_button.hide()
+        toolbar.addWidget(self.movie_button)
         for icon, tip, callback in (
+            ("reload", "Перечитать файл", self.reload),
             ("minus", "Уменьшить", lambda: self.view.change_zoom(1 / 1.15)),
             ("add", "Увеличить", lambda: self.view.change_zoom(1.15)),
             ("fit-page", "Вписать в окно", self.view.fit_view),
+            ("rotate", "Повернуть на 90°", self.view.rotate_right),
             ("copy", "Копировать", self._copy_image),
         ):
             button = QtWidgets.QToolButton()
@@ -89,6 +103,8 @@ class ImageViewerWidget(QtWidgets.QWidget):
         layout.addWidget(self.view, 1)
         self.status = QtWidgets.QLabel("Открываем изображение…")
         self.status.setObjectName("documentStatus")
+        self.status.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        self.status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
         self.reload()
 
@@ -98,14 +114,14 @@ class ImageViewerWidget(QtWidgets.QWidget):
         self._busy = True
         self._stop_movie()
         self.status.setText("Чтение файла…")
-        run_async(lambda: load_image_file(self.file_path), self._loaded, self._failed)
+        path = self.file_path
+        run_async(lambda: _read_picture(path), self._loaded, self._failed)
 
-    def _loaded(self, payload):
-        self._meta = payload
+    def _loaded(self, result):
+        self._meta, image, natural, fmt, animation = result
         try:
-            if payload["suffix"] == ".gif" and self._start_gif(payload["data"]):
+            if animation and self._start_gif(animation):
                 return
-            image, natural, fmt = _decode_raster(payload["path"], payload["data"])
             pixmap = QtGui.QPixmap.fromImage(image)
             picture = QtWidgets.QGraphicsPixmapItem(pixmap)
             picture.setTransformationMode(QtCore.Qt.TransformationMode.SmoothTransformation)
@@ -135,7 +151,10 @@ class ImageViewerWidget(QtWidgets.QWidget):
         self._movie_device = device
         self._movie = movie
         movie.frameChanged.connect(lambda _index: picture.setPixmap(movie.currentPixmap()))
+        self._paused = False
+        self.movie_button.show()
         movie.start()
+        self._sync_movie()
         natural = movie.frameRect().size()
         self._status_head = self._describe(natural, "GIF", frames=movie.frameCount())
         self._show_zoom(self.view.zoom_percent())
@@ -152,16 +171,37 @@ class ImageViewerWidget(QtWidgets.QWidget):
     def _show_zoom(self, percent: int):
         hint = "колёсико — масштаб · перетаскивание — сдвиг · Shift+колёсико — прокрутка"
         head = self._status_head or Path(self.file_path).name
-        self.status.setText(f"{head} · {percent}% · {hint}")
+        self.status.setText(f"{head} · {percent}%")
+        self.status.setToolTip(f"{head} · {hint} · двойной щелчок — 100%")
 
     def _failed(self, message: str):
         self.view.clear_item()
         self.status.setText(f"Не удалось открыть изображение: {message}")
         self._busy = False
 
+    def _toggle_movie(self):
+        self._paused = not self._paused
+        self._sync_movie()
+
+    def _sync_movie(self):
+        if self._movie is not None:
+            self._movie.setPaused(self._paused or not self.isVisible())
+            set_line_icon(self.movie_button, "play" if self._paused else "pause")
+            self.movie_button.setToolTip("Продолжить" if self._paused else "Пауза")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_movie()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_movie()
+
     def _stop_movie(self):
+        self.movie_button.hide()
         if self._movie is not None:
             self._movie.stop()
+            self._movie.deleteLater()
         self._movie = None
         self._movie_device = None
 
@@ -170,5 +210,8 @@ class ImageViewerWidget(QtWidgets.QWidget):
         pixmap = item.pixmap() if isinstance(item, QtWidgets.QGraphicsPixmapItem) else QtGui.QPixmap()
         if pixmap.isNull():
             return
+        if item.rotation():
+            pixmap = pixmap.transformed(QtGui.QTransform().rotate(item.rotation()))
         QtWidgets.QApplication.clipboard().setPixmap(pixmap)
+        self._show_zoom(self.view.zoom_percent())
         self.status.setText(self.status.text() + " · Скопировано")

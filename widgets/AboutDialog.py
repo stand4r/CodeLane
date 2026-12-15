@@ -1,5 +1,6 @@
 """Kvelyra widgets/AboutDialog.py: modern About dialog."""
 from ui.designer import designer_form
+from design.icons import IconLabel
 from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 
@@ -32,16 +33,13 @@ class AboutDialog(QtWidgets.QDialog):
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(16)
 
-        icon_label = QtWidgets.QLabel()
+        icon_label = IconLabel(56)
         base_src = Path(__file__).resolve().parent.parent / "src"
-        icon_path = base_src / "icon_app_128.png"
+        icon_path = base_src / "icon_app_256.png"
         if not icon_path.exists():
             icon_path = base_src / "icon_app.png"
         if icon_path.exists():
-            pixmap = QtGui.QPixmap(str(icon_path)).scaled(
-                56, 56, QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation
-            )
-            icon_label.setPixmap(pixmap)
+            icon_label.setIcon(QtGui.QIcon(str(icon_path)))
         icon_label.setFixedSize(56, 56)
         header.addWidget(icon_label)
 

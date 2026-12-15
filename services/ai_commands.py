@@ -48,6 +48,8 @@ COMMANDS: Tuple[ChatCommand, ...] = (
     ChatCommand("tests", "/tests", "Сгенерировать тесты для файла"),
     ChatCommand("fix", "/fix", "Найти и исправить проблемы в файле"),
     ChatCommand("review", "/review", "Код-ревью текущего файла"),
+    ChatCommand("status", "/status", "План, правки и результаты проверок последней задачи"),
+    ChatCommand("resume", "/resume", "Продолжить прерванную задачу этого диалога"),
     ChatCommand("stop", "/stop", "Остановить текущий ответ"),
 )
 

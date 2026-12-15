@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 
 from design.icons import set_line_icon
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets, sip
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QToolButton,
@@ -474,44 +474,7 @@ class CompactOutlinePopup(QDialog):
         self.symbols = sorted(symbols, key=lambda s: s.line)
         self.on_jump = on_jump
         self.setFixedSize(460, 360)
-        self.setStyleSheet("""
-            QDialog {
-                background: #161B22;
-                border: 1px solid #30363D;
-                border-radius: 8px;
-            }
-            QLineEdit {
-                background: #0D1117;
-                border: 1px solid #30363D;
-                border-radius: 6px;
-                color: #FFFFFF;
-
-                font-size: 13px;
-                padding: 6px 10px;
-            }
-            QLineEdit:focus {
-                border-color: #58A6FF;
-            }
-            QListWidget {
-                background: transparent;
-                border: none;
-                color: #E6EDF3;
-
-                font-size: 12px;
-                outline: none;
-            }
-            QListWidget::item {
-                padding: 6px 10px;
-                border-radius: 4px;
-            }
-            QListWidget::item:hover {
-                background: #21262D;
-            }
-            QListWidget::item:selected {
-                background: #1F6FEB;
-                color: #FFFFFF;
-            }
-        """)
+        self.setObjectName("focusOutlinePopup")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -519,11 +482,11 @@ class CompactOutlinePopup(QDialog):
 
         top_row = QHBoxLayout()
         title = QLabel(f"{title_text} ({len(self.symbols)})")
-        title.setStyleSheet("font-weight: bold; color: #58A6FF; font-size: 12px;")
+        title.setObjectName("focusHeading")
         top_row.addWidget(title)
         top_row.addStretch()
         hint = QLabel("Esc — закрыть · Enter — перейти")
-        hint.setStyleSheet("color: #8B949E; font-size: 11px;")
+        hint.setObjectName("focusCaption")
         top_row.addWidget(hint)
         layout.addLayout(top_row)
 
@@ -859,7 +822,15 @@ class CodeLensBar(QFrame):
 
         return symbols, syntax_error
 
+    def _can_refresh(self):
+        return not (sip.isdeleted(self) or sip.isdeleted(self.editor) or sip.isdeleted(self.div_class))
+
+    @QtCore.pyqtSlot()
     def _refresh_lens(self):
+        # Both the debounce timer and the asynchronous parser may finish as
+        # the containing editor and its children are being destroyed.
+        if not self._can_refresh():
+            return
         cursor = self.editor.textCursor()
         line = cursor.blockNumber() + 1
 
@@ -941,6 +912,8 @@ class CodeLensBar(QFrame):
         self._symbol_analysis_busy = True
 
         def ready(result):
+            if not self._can_refresh():
+                return
             self._symbol_analysis_busy = False
             if key == (self._detect_language(), self.editor.document().revision()):
                 self._parse_pending = False

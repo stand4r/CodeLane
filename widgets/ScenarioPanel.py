@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from design.colors import workbench_accent
+from widgets.FocusWorkbench import tool
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core.project_tasks import TaskAnchor, TaskStore
@@ -127,7 +128,7 @@ class ScenarioEditor(QtWidgets.QTextEdit):
         self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         self.setAcceptRichText(True)
         self.setUndoRedoEnabled(True)
-        self.document().setDocumentMargin(18)
+        self.document().setDocumentMargin(12)
         self._press_pos = QtCore.QPoint()
 
     def mousePressEvent(self, event):
@@ -183,36 +184,38 @@ class ScenarioPanel(QtWidgets.QWidget):
 
     def _build(self):
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 10)
+        layout.setContentsMargins(12, 12, 12, 10)
         layout.setSpacing(8)
 
-        self.title = QtWidgets.QLabel("Сценарий")
+        header = QtWidgets.QHBoxLayout()
+        self.title = QtWidgets.QLabel("Сценарии")
         self.title.setObjectName("scenarioTitle")
-        layout.addWidget(self.title)
+        header.addWidget(self.title, 1)
+        self.add_button = tool(self, "add", "Новый сценарий", self._create_scenario)
+        header.addWidget(self.add_button)
+        if hasattr(self.main_window, "toggle_sidebar"):
+            header.addWidget(tool(self, "close", "Скрыть панель", self.main_window.toggle_sidebar))
+        layout.addLayout(header)
 
-        picker_row = QtWidgets.QHBoxLayout()
-        picker_row.setSpacing(4)
         self.picker = QtWidgets.QComboBox(self)
         self.picker.setObjectName("scenarioPicker")
         self.picker.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
         )
         self.picker.currentIndexChanged.connect(self._on_pick)
-        picker_row.addWidget(self.picker, 1)
-        self.add_button = QtWidgets.QToolButton(self)
-        self.add_button.setText("+")
-        self.add_button.setToolTip("Новый сценарий")
-        self.add_button.setObjectName("scenarioTool")
-        self.add_button.setFixedSize(28, 28)
-        self.add_button.clicked.connect(self._create_scenario)
-        picker_row.addWidget(self.add_button)
-        layout.addLayout(picker_row)
+        self.picker.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.picker.setMinimumContentsLength(5)
+        layout.addWidget(self.picker)
 
-        self.path_label = QtWidgets.QLabel(".kvelyra/scenarios")
-        self.path_label.setObjectName("scenarioPath")
-        layout.addWidget(self.path_label)
-
-        tools = QtWidgets.QHBoxLayout()
+        sheet = QtWidgets.QFrame()
+        sheet.setObjectName("scenarioSheet")
+        sheet_layout = QtWidgets.QVBoxLayout(sheet)
+        sheet_layout.setContentsMargins(1, 1, 1, 1)
+        sheet_layout.setSpacing(0)
+        toolbar = QtWidgets.QFrame()
+        toolbar.setObjectName("scenarioFormat")
+        tools = QtWidgets.QHBoxLayout(toolbar)
+        tools.setContentsMargins(6, 4, 6, 4)
         tools.setSpacing(4)
         self.bold_button = self._tool("B", "Жирный", self.apply_bold, bold=True)
         self.italic_button = self._tool("I", "Курсив", self.apply_italic, italic=True)
@@ -221,7 +224,7 @@ class ScenarioPanel(QtWidgets.QWidget):
         for button in (self.bold_button, self.italic_button, self.heading_button, self.quote_button):
             tools.addWidget(button)
         tools.addStretch(1)
-        layout.addLayout(tools)
+        sheet_layout.addWidget(toolbar)
 
         self.editor = ScenarioEditor(self)
         self.editor.setPlaceholderText(
@@ -230,7 +233,19 @@ class ScenarioPanel(QtWidgets.QWidget):
         self.editor.textChanged.connect(self._on_text_changed)
         self.editor.selectionChanged.connect(self._on_selection)
         self.editor.link_activated.connect(self.open_target)
-        layout.addWidget(self.editor, 1)
+        self.editor.cursorPositionChanged.connect(self._sync_format)
+        sheet_layout.addWidget(self.editor, 1)
+        layout.addWidget(sheet, 1)
+        footer = QtWidgets.QHBoxLayout()
+        self.path_label = QtWidgets.QLabel()
+        self.path_label.setObjectName("scenarioPath")
+        self.path_label.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
+        footer.addWidget(self.path_label, 1)
+        self.save_state = QtWidgets.QLabel()
+        self.save_state.setObjectName("scenarioSaveState")
+        footer.addWidget(self.save_state)
+        layout.addLayout(footer)
+        self._show_path()
 
         self.popup = _FormatPopup(self)
         self.popup.hide()
@@ -240,7 +255,10 @@ class ScenarioPanel(QtWidgets.QWidget):
         button.setText(text)
         button.setToolTip(tip)
         button.setObjectName("scenarioTool")
+        button.setCheckable(True)
+        button.setAccessibleName(tip)
         button.clicked.connect(slot)
+        button.clicked.connect(self._sync_format)
         font = button.font()
         font.setBold(bold)
         font.setItalic(italic)
@@ -248,6 +266,15 @@ class ScenarioPanel(QtWidgets.QWidget):
         button.setFont(font)
         button.setFixedSize(32, 28)
         return button
+
+    def _sync_format(self):
+        cursor = self.editor.textCursor()
+        block = cursor.blockFormat()
+        char = cursor.charFormat()
+        self.bold_button.setChecked(char.fontWeight() >= _DEMI)
+        self.italic_button.setChecked(char.fontItalic())
+        self.heading_button.setChecked(block.headingLevel() == 2)
+        self.quote_button.setChecked(bool(block.intProperty(_QUOTE)))
 
     def _notify_scenario_changed(self):
         self.scenario_changed.emit()
@@ -263,6 +290,7 @@ class ScenarioPanel(QtWidgets.QWidget):
         if self.root is None:
             self._current_id = ""
             self._show_markdown("")
+            self._show_path()
             return
         chosen = active_scenario(self.root)
         if chosen and chosen != self._current_id:
@@ -289,10 +317,21 @@ class ScenarioPanel(QtWidgets.QWidget):
         self.picker.blockSignals(False)
 
     def _show_path(self):
-        if self.root is None or not self._current_id:
-            self.path_label.setText(".kvelyra/scenarios")
-            return
-        self.path_label.setText(".kvelyra/scenarios/" + scenario_path(self.root, self._current_id).name)
+        ready = bool(self.root and self._current_id)
+        self.editor.setReadOnly(not ready)
+        self.picker.setEnabled(ready)
+        for button in (self.bold_button, self.italic_button, self.heading_button, self.quote_button):
+            button.setEnabled(ready)
+        if ready:
+            path = scenario_path(self.root, self._current_id)
+            self.path_label.setText(path.name)
+            self.path_label.setToolTip(str(path))
+        else:
+            self.path_label.setText("Создайте сценарий" if self.root else "Откройте проект")
+            self.path_label.setToolTip("")
+        self.save_state.clear()
+        self.save_state.setToolTip("")
+        self._sync_format()
 
     def _on_pick(self, index: int):
         if self._loading or self.root is None or index < 0:
@@ -300,7 +339,9 @@ class ScenarioPanel(QtWidgets.QWidget):
         ident = str(self.picker.itemData(index) or "")
         if not ident or ident == self._current_id:
             return
-        self._flush()
+        if not self._flush():
+            self._fill_picker()
+            return
         set_active_scenario(self.root, ident)
         self._current_id = ident
         self._show_markdown(load_scenario(self.root, ident))
@@ -317,7 +358,8 @@ class ScenarioPanel(QtWidgets.QWidget):
         )
         if not accepted or not title.strip():
             return
-        self._flush()
+        if not self._flush():
+            return
         entry = create_scenario(self.root, title.strip())
         self._current_id = entry.id
         self._fill_picker()
@@ -328,7 +370,7 @@ class ScenarioPanel(QtWidgets.QWidget):
 
     def _flush(self):
         self._save_timer.stop()
-        self._save()
+        return self._save()
 
     def focus_phrase(self, title: str):
         if not title:
@@ -343,11 +385,13 @@ class ScenarioPanel(QtWidgets.QWidget):
         self._loading = True
         self._save_timer.stop()
         html = markdown_to_html(text)
+        accent = workbench_accent()
+        muted = self.editor.palette().placeholderText().color().name()
         stylesheet = (
-            "h1 { color: #FFFFFF; font-size: 22px; font-weight: 700; }"
-            "h2, h3 { color: #5EA6FF; font-size: 15px; font-weight: 600; }"
-            "a { color: #5EA6FF; text-decoration: none; }"
-            "blockquote { color: #9A9A9A; }"
+            "h1 { font-size: 20px; font-weight: 600; }"
+            f"h2, h3 {{ color: {accent}; font-size: 15px; font-weight: 600; }}"
+            f"a {{ color: {accent}; text-decoration: none; }}"
+            f"blockquote {{ color: {muted}; }}"
         )
         self.editor.document().setDefaultStyleSheet(stylesheet)
         self.editor.setHtml(html or "")
@@ -369,6 +413,7 @@ class ScenarioPanel(QtWidgets.QWidget):
     def _on_text_changed(self):
         if self._loading or self.root is None:
             return
+        self.save_state.setText("Изменено")
         self._save_timer.start()
 
     def _on_selection(self):
@@ -389,7 +434,7 @@ class ScenarioPanel(QtWidgets.QWidget):
 
     def _save(self):
         if self.root is None or self._loading or not self._current_id:
-            return
+            return True
         self._saving = True
         try:
             text = document_to_markdown(self.editor.document())
@@ -398,7 +443,14 @@ class ScenarioPanel(QtWidgets.QWidget):
             index = self.picker.findData(self._current_id)
             if index >= 0 and self.picker.itemText(index) != title:
                 self.picker.setItemText(index, title)
-            self._show_path()
+            self.save_state.setText("Сохранено")
+            self.save_state.setToolTip("")
+            return True
+        except OSError as exc:
+            self.save_state.setText("Ошибка записи")
+            self.save_state.setToolTip(str(exc))
+            self._status(str(exc))
+            return False
         finally:
             self._saving = False
             self._ignore_watch_until = time.monotonic() + 0.5
@@ -430,6 +482,7 @@ class ScenarioPanel(QtWidgets.QWidget):
         elif self._current_id:
             self._show_markdown(load_scenario(self.root, self._current_id))
             self._fill_picker()
+            self._show_path()
         self._rewatch()
         self._notify_scenario_changed()
 
@@ -464,7 +517,7 @@ class ScenarioPanel(QtWidgets.QWidget):
             char.setForeground(QtGui.QColor(workbench_accent()))
             char.setFontWeight(QtGui.QFont.Weight.DemiBold)
         else:
-            char.setForeground(QtGui.QColor("#D4D4D4"))
+            char.setForeground(self.editor.palette().text().color())
             char.setFontWeight(QtGui.QFont.Weight.Normal)
         cursor.select(QtGui.QTextCursor.SelectionType.BlockUnderCursor)
         cursor.mergeCharFormat(char)
@@ -477,12 +530,12 @@ class ScenarioPanel(QtWidgets.QWidget):
         fmt.setProperty(_QUOTE, level)
         fmt.setLeftMargin(16 if level else 0)
         cursor.setBlockFormat(fmt)
-        if level:
-            char = QtGui.QTextCharFormat()
-            char.setFontItalic(True)
-            char.setForeground(QtGui.QColor("#9A9A9A"))
-            cursor.select(QtGui.QTextCursor.SelectionType.BlockUnderCursor)
-            cursor.mergeCharFormat(char)
+        char = QtGui.QTextCharFormat()
+        char.setFontItalic(bool(level))
+        palette = self.editor.palette()
+        char.setForeground(palette.placeholderText().color() if level else palette.text().color())
+        cursor.select(QtGui.QTextCursor.SelectionType.BlockUnderCursor)
+        cursor.mergeCharFormat(char)
         self.editor.viewport().update()
 
     def bind_selection_to_editor(self):
@@ -497,8 +550,8 @@ class ScenarioPanel(QtWidgets.QWidget):
         fmt = QtGui.QTextCharFormat()
         fmt.setAnchor(True)
         fmt.setAnchorHref(href)
-        fmt.setForeground(QtGui.QColor("#FFFFFF"))
-        fmt.setBackground(QtGui.QColor("#264F78"))
+        fmt.setForeground(self.editor.palette().highlightedText().color())
+        fmt.setBackground(self.editor.palette().highlight().color())
         fmt.setFontWeight(QtGui.QFont.Weight.DemiBold)
         cursor.mergeCharFormat(fmt)
         end = cursor.selectionEnd()

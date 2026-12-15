@@ -115,6 +115,34 @@ def test_user_server_keeps_the_web_name(tmp_path):
     clients["memory"].close()
 
 
+def test_mcp_connects_in_parallel_and_reuses_only_matching_project(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from threading import Barrier
+    from services.mcp_client import MCPClient, MCPServerConfig, MCPTool
+    from widgets.AIAgentPanel import AIWorker
+
+    configs = [MCPServerConfig(name=name, command="mock") for name in ("docs", "notes")]
+    ready = Barrier(2, timeout=3)
+    connected = []
+
+    def connect(client):
+        connected.append(client.config.name)
+        if len(connected) <= 2:
+            ready.wait()
+        client.tools = [MCPTool(client.config.name, "get")]
+
+    monkeypatch.setattr(MCPClient, "connect", connect)
+    worker = AIWorker(None, "", mcp_servers=configs, local_tools=SimpleNamespace(root=tmp_path))
+    for _ in range(2):
+        definitions = worker._connect_mcp()
+        assert not worker.mcp_errors
+        assert [item["function"]["name"] for item in definitions] == ["docs__get", "notes__get"]
+    assert len(connected) == 2
+    worker.local_tools.root = tmp_path / "other"
+    worker._connect_mcp()
+    assert len(connected) == 4
+
+
 def test_worker_exposes_builtin_servers(tmp_path):
     from services.agent_tools import LocalToolbox
     from widgets.AIAgentPanel import AIWorker

@@ -33,7 +33,6 @@ ui/forms/widgets/AIAgentPanel/_TranscriptView.ui
 ui/forms/widgets/AIAgentPanel/_UserBubble.ui
 ui/forms/widgets/AboutDialog/AboutDialog.ui
 ui/forms/widgets/ActivityBar/ActivityBar.ui
-ui/forms/widgets/ActivityBar/_ActivityIndicator.ui
 ui/forms/widgets/AgentJournalWidget/AgentJournalWidget.ui
 ui/forms/widgets/AgentMark/AgentMark.ui
 ui/forms/widgets/AgentPlanner/AgentPlanner.ui
@@ -74,6 +73,7 @@ ui/forms/widgets/Explorer/YouTubeStyleToolBar.ui
 ui/forms/widgets/ExtensionsWidget/ExtensionsWidget.ui
 ui/forms/widgets/FileTemplateDialog/FileTemplateDialog.ui
 ui/forms/widgets/FindReplaceBar/FindReplaceBar.ui
+ui/forms/widgets/FocusWorkbench/AgentPrompt.ui
 ui/forms/widgets/GitPanel/CloneGitHubDialog.ui
 ui/forms/widgets/GitPanel/CreateGitHubRepoDialog.ui
 ui/forms/widgets/GitPanel/GitHubLoginDialog.ui
@@ -116,7 +116,6 @@ ui/forms/widgets/QCodeEditor/EnhancedTextEdit.ui
 ui/forms/widgets/QCodeEditor/LineNumberArea.ui
 ui/forms/widgets/QCodeEditor/ModernCodeEditor.ui
 ui/forms/widgets/QuickOpenDialog/QuickOpenDialog.ui
-ui/forms/widgets/RunProfileSelector/RunProfileSelector.ui
 ui/forms/widgets/RunProfilesEditor/RunProfilesEditor.ui
 ui/forms/widgets/ScenarioPanel/ScenarioEditor.ui
 ui/forms/widgets/ScenarioPanel/ScenarioPanel.ui
@@ -125,8 +124,6 @@ ui/forms/widgets/SearchPanel/SearchPanel.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget/_ai_page.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget/_appearance_page.ui
-ui/forms/widgets/SettingsWidget/SettingsWidget/_edit_ai_profile.ui
-ui/forms/widgets/SettingsWidget/SettingsWidget/_edit_custom_provider.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget/_editor_page.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget/_extensions_page.ui
 ui/forms/widgets/SettingsWidget/SettingsWidget/_projects_page.ui
@@ -180,6 +177,7 @@ widgets/Explorer.py
 widgets/ExtensionsWidget.py
 widgets/FileTemplateDialog.py
 widgets/FindReplaceBar.py
+widgets/FocusWorkbench.py
 widgets/GitPanel.py
 widgets/HexViewer.py
 widgets/ImageViewerWidget.py
@@ -201,13 +199,11 @@ widgets/PythonDebugger.py
 widgets/QArgsEditor.py
 widgets/QCodeEditor.py
 widgets/QuickOpenDialog.py
-widgets/RunProfileSelector.py
 widgets/RunProfilesEditor.py
 widgets/ScenarioPanel.py
 widgets/SearchPanel.py
 widgets/SettingsWidget.py
 widgets/ShellIntegrationDialog.py
-widgets/StudentExplainerDialog.py
 widgets/SymbolNavigationDialog.py
 widgets/TabWidget.py
 widgets/TableViewerWidget.py

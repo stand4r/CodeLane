@@ -32,9 +32,11 @@ from typing import List, Optional, Tuple
 from core.activity_log import record_action
 from core.subprocess_utils import refreshed_user_path
 from PyQt6 import QtCore, QtGui, QtWidgets
+from design.icons import set_line_icon
 
 from utils.settings_manager import get_settings_manager
 from widgets.terminal_process import TerminalProcess
+from widgets.terminal_stream import TerminalStream, line_role, split_ansi, strip_ansi
 
 IS_WINDOWS = platform.system() == "Windows"
 _INPUT_CONTROL_CHARS = dict.fromkeys((*range(32), *range(127, 160)))
@@ -48,16 +50,6 @@ _TERMINAL_SHORTCUTS = {
     },
     _CTRL | _SHIFT: {_KEY.Key_C, _KEY.Key_V, _KEY.Key_Plus, _KEY.Key_Equal},
 }
-
-# ANSI SGR colours -> hex used by _append_colored.
-ANSI_COLORS = {
-    30: "#5C6370", 31: "#F14C4C", 32: "#89D185", 33: "#CCA700", 34: "#75BEFF",
-    35: "#C586C0", 36: "#29B8DB", 37: "#D4D4D4", 90: "#6E7681", 91: "#FF7B72",
-    92: "#56D364", 93: "#E3B341", 94: "#79C0FF", 95: "#D2A8FF", 96: "#56D4DD",
-    97: "#FFFFFF",
-}
-
-_ANSI_RE = re.compile(r"\x1b\[([0-9;]*)([A-Za-z])")
 
 _LEGACY_SESSION_LINE = re.compile(
     r"(?:"
@@ -84,10 +76,6 @@ def _clean_saved_terminal_output(output: str) -> str:
             lines.append(line)
             skip_blank = False
     return "".join(lines)
-
-
-def strip_ansi(text: str) -> str:
-    return _ANSI_RE.sub("", text)
 
 
 @designer_form
@@ -220,15 +208,15 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
 
     @staticmethod
     def _terminal_font_from_settings() -> tuple[str, int]:
-        from app.styling import resolve_ui_font
+        from app.styling import resolve_mono_font
 
         try:
             sm = get_settings_manager()
             size = int(sm.get_setting("terminal_font_size", sm.get_setting("ui_font_size", 12)) or 12)
             explicit = str(sm.get_setting("ui_font", "") or "").strip()
-            family = explicit if explicit else resolve_ui_font()
+            family = explicit if explicit else resolve_mono_font()
         except Exception:
-            family, size = resolve_ui_font(), 12
+            family, size = resolve_mono_font(), 12
         return family, size
 
     # Rendering / font
@@ -457,7 +445,7 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
                 line = self.get_current_command()
                 self._set_input_text("")
                 if getattr(self.tab, "send_run_input", lambda _t: False)(line):
-                    self._insert_at_end(line)
+                    self._insert_at_end(line + "\n")
                     self.tab.print_prompt()
                     return
             self._submit_line()
@@ -722,21 +710,6 @@ class InteractiveTerminalEdit(QtWidgets.QTextEdit):
         menu.exec(self.mapToGlobal(pos))
 
 
-_ANSI_STRIP_RE = re.compile(
-    r"\x1b\][^\x07]*(?:\x07|$)"      # OSC (window title)
-    r"|\x1b\[[0-9;?]*[A-Za-z]"         # CSI (colors, cursor)
-    r"|\x1b[()][A-Za-z0-9]"             # charset selection
-    r"|\x07"                            # bell
-)
-
-
-def _strip_ansi(text: str) -> str:
-    """Remove terminal control sequences so bash/Git Bash output stays readable."""
-    if not text or ("\x1b" not in text and "\x07" not in text):
-        return text
-    return _ANSI_STRIP_RE.sub("", text)
-
-
 try:  # PyQt6 ships sip separately from the Qt bindings module itself.
     from PyQt6 import sip as _sip
 except ImportError:  # pragma: no cover - binding without sip
@@ -794,11 +767,14 @@ class TerminalTab(QtWidgets.QWidget):
         self._last_command = ""
         self._command_running = False
         self._init_echo_pending = 0
+        self._command_marker = self._command_fragment = ""
         self._init_echo_deadline = 0.0
         self._init_echo_timer = None
         self._internal_sync_lines = 0
         self._internal_sync_timer = None
         self._reprompt_retries = 0
+        self._output_generation = 0
+        self._default_stream = TerminalStream()
         self.shared_history = shared_history if shared_history is not None else []
         self._build()
         self._start_timer = QtCore.QTimer(self)
@@ -885,10 +861,10 @@ class TerminalTab(QtWidgets.QWidget):
 
     def _insert_prompt_segments(self, cursor, user, host, path):
         theme = self._theme_palette()
-        cursor.insertText(f"{user}@{host}", self._fmt(color=theme["accent"]))
+        cursor.insertText(f"{user}@{host}", self._fmt(color=theme["muted"]))
         cursor.insertText(self._prompt_path_sep(), self._fmt(color=theme["muted"]))
-        cursor.insertText(path, self._fmt(color=theme["path"]))
-        cursor.insertText("$ ", self._fmt(color=theme["output"]))
+        cursor.insertText(path, self._fmt(color=theme["path"], bold=True))
+        cursor.insertText("$ ", self._fmt(color=theme["accent"], bold=True))
 
     def print_prompt(self, initial_text: str = ""):
         if getattr(self, "_run_process", None) is not None or getattr(self, "_command_marker", ""):
@@ -1042,13 +1018,17 @@ class TerminalTab(QtWidgets.QWidget):
     def _get_encoding(self):
         return "utf-8"
 
-    def _decode(self, data) -> str:
-        raw = bytes(data)
-        try:
-            text = raw.decode(self._get_encoding(), errors="replace")
-        except Exception:
-            text = raw.decode("latin-1", errors="replace")
-        return _strip_ansi(text)
+    @staticmethod
+    def _pipe(proc, channel):
+        if not hasattr(proc, "_terminal_streams"):
+            proc._terminal_streams = {}
+        streams = proc._terminal_streams
+        if channel not in streams:
+            streams[channel] = TerminalStream()
+        return streams[channel]
+
+    def _decode(self, data, stream=None, final=False):
+        return (stream or self._default_stream).decode(data, final)
 
     def _set_busy(self, busy: bool):
         if self._busy == busy:
@@ -1253,9 +1233,12 @@ class TerminalTab(QtWidgets.QWidget):
         self._init_echo_timer = timer
 
     def _clear_init_echo(self):
+        fragment = getattr(self, "_init_echo_fragment", "")
         self._init_echo_pending = 0
         self._init_echo_fragment = ""
         self._init_echo_timer = None
+        if fragment and self.process and not self._closing:
+            self._consume_shell_output(fragment, "output", self._pipe(self.process, "stdout"))
 
     def note_buffer_growth(self, text: str):
         """No-op hook kept for backwards compatibility."""
@@ -1275,7 +1258,11 @@ class TerminalTab(QtWidgets.QWidget):
         # Ignore late signals from a shell that was already replaced.
         if self.sender() is not None and self.sender() is not self.process:
             return
+        self._read_stdout(final=True)
+        self._read_stderr(final=True)
         pending = bool(getattr(self, "_command_marker", ""))
+        if self._command_fragment:
+            self._append_colored(self._command_fragment, stream=self._pipe(self.process, "stdout"))
         self._command_marker = self._command_fragment = ""
         if not self.is_run_process_active():
             if pending:
@@ -1292,38 +1279,50 @@ class TerminalTab(QtWidgets.QWidget):
             self.start_shell()
 
     # Shell I/O
-    def _read_stdout(self):
+    def _read_stdout(self, *, final=False):
         if self._closing or not self.process:
             return
-        text = self._decode(self.process.readAllStandardOutput())
-        if not text:
-            return
-        # Drop only the shell's echo of our own init line.
+        stream = self._pipe(self.process, "stdout")
+        text = self._decode(self.process.readAllStandardOutput(), stream, final)
         text = self._drop_init_echo(text)
-        if not text:
-            return
-        self._consume_shell_output(text, "output")
+        if final and getattr(self, "_init_echo_fragment", ""):
+            text += self._init_echo_fragment
+            self._init_echo_fragment = ""
+            self._clear_init_echo()
+        if text:
+            self._consume_shell_output(text, "output", stream)
 
-    def _consume_shell_output(self, text, role):
-        text = self._strip_shell_prompt(text)
+    def _consume_shell_output(self, text, role, stream=None):
+        if role == "output" and not self._stdin_is_interpret():
+            text = self._strip_shell_prompt(text)
         marker = getattr(self, "_command_marker", "")
         exit_code = None
         if marker and role == "output":
             text = getattr(self, "_command_fragment", "") + text
             self._command_fragment = ""
             echo = self._command_echo
+            terminator = re.compile(re.escape(marker) + r"\[(-?\d+)\]")
+            # PowerShell can echo Cyrillic command text using the legacy console
+            # encoding. The wrapper and the unique completion token stay ASCII.
+            wrapped = echo.startswith("$global:LASTEXITCODE=")
+            prefix = "$global:LASTEXITCODE=0; $__cl_status=0;"
             clean = []
             for line in text.splitlines(keepends=True):
-                probe = line.strip()
-                if probe == echo:
+                probe = strip_ansi(line).strip()
+                if probe == echo or (wrapped and probe.startswith(prefix) and marker in probe
+                                      and probe.endswith(echo[echo.index(marker):])):
                     continue
-                match = re.search(re.escape(marker) + r"\[(-?\d+)\]", line)
+                match = terminator.search(line)
                 if match:
                     clean.append(line[:match.start()])
+                    tail = line[match.end():]
+                    if tail.strip("\r\n"):
+                        clean.append(tail)
                     exit_code = int(match.group(1))
                     continue
                 if not line.endswith(("\n", "\r")) and probe and (
                     echo.startswith(probe)
+                    or (wrapped and probe.startswith(prefix))
                     or marker in line
                     or any(line.endswith(marker[:i]) for i in range(1, len(marker)))
                 ):
@@ -1332,10 +1331,14 @@ class TerminalTab(QtWidgets.QWidget):
                 clean.append(line)
             text = "".join(clean)
         if text:
-            self._append_colored(text, role)
+            self._append_colored(text, role, stream)
         if exit_code is not None:
             self._command_marker = self._command_fragment = ""
-            self._read_stderr()
+            self._read_stderr(final=True)
+            if self.process is not None:
+                self.process._terminal_streams = {}
+            if exit_code:
+                self.append_system_line(f"Код выхода {exit_code}", "error")
             self.mark_command_finished(exit_code)
             self.print_prompt()
 
@@ -1356,10 +1359,7 @@ class TerminalTab(QtWidgets.QWidget):
         tail = lines.pop() if lines else ""  # incomplete last line
         out_lines = []
         for line in lines:
-            if pending > 0 and not line.strip():
-                # Blank line produced by the echo itself: harmless, drop it.
-                continue
-            if pending > 0 and self._strip_shell_prompt(line).strip() == self._init_echo_text:
+            if pending > 0 and self._strip_shell_prompt(strip_ansi(line)).strip() == self._init_echo_text:
                 pending = 0
                 self._clear_init_echo()
                 continue
@@ -1372,7 +1372,7 @@ class TerminalTab(QtWidgets.QWidget):
             out_lines.append(line + "\n")
 
         if pending > 0 and tail:
-            candidate = self._strip_shell_prompt(tail).strip()
+            candidate = self._strip_shell_prompt(strip_ansi(tail)).strip()
             if candidate and self._init_echo_text.startswith(candidate):
                 if candidate == self._init_echo_text:
                     self._clear_init_echo()
@@ -1381,26 +1381,25 @@ class TerminalTab(QtWidgets.QWidget):
                 tail = ""
         return "".join(out_lines) + tail
 
-    def _read_stderr(self):
+    def _read_stderr(self, *, final=False):
         if self._closing or not self.process:
             return
-        text = self._decode(self.process.readAllStandardError())
-        if not text:
-            return
-        self._consume_shell_output(text, "error")
+        stream = self._pipe(self.process, "stderr")
+        text = self._decode(self.process.readAllStandardError(), stream, final)
+        if text:
+            self._append_colored(text, stream=stream)
 
     def _prompt_regex(self) -> re.Pattern:
         """Regex matching the prompt line we render (use with re.escape'd prefix)."""
         user, host = self.get_linux_user_host()
         prefix = re.escape(f"{user}@{host}")
-        return re.compile(r"(?m)^" + prefix + r"(?:\s*:\s*|:)\S*\$[ \t]*")
+        return re.compile(r"(?m)^" + prefix + r"[ \t]*:[ \t]*[^\r\n$]*\$[ \t]*")
 
     def _strip_shell_prompt(self, text: str) -> str:
         """Remove shell prompts that leak into the captured output."""
         # Windows PowerShell prints a bare "PS>" when its stdin is a pipe.
         # Drop the marker *and* the blank line it would otherwise leave behind.
         text = re.sub(r"(?m)^[ \t]*PS>[ \t]*\r?\n?", "", text)
-        text = text.replace("PS>", "")
         # Our own prompt echoed by the shell at a line start: "user@host:path$ ".
         text = self._prompt_regex().sub("", text)
         # Our prompt echoed *after* output on the same line (no preceding \n).
@@ -1412,16 +1411,6 @@ class TerminalTab(QtWidgets.QWidget):
         # cmd.exe prompt ("C:\path>") at the end of a read chunk.
         text = re.sub(r"(?m)^[A-Za-z]:(\\|/)[^\r\n>]*>[ \t]*\r?\n?", "", text)
         return text
-
-    # Markers that a command has finished (used for the busy indicator only).
-    _RESULT_MARKERS = re.compile(
-        r"\b(error|failed|failure|exception|traceback|success|successfully|done|completed|"
-        r"ошибка|готово|не найдено|not found|command not found|is not recognized)\b",
-        re.IGNORECASE,
-    )
-
-    def _looks_like_result(self, text: str) -> bool:
-        return bool(self._RESULT_MARKERS.search(strip_ansi(text)))
 
     def write(self, text):
         if not self._alive():
@@ -1435,137 +1424,128 @@ class TerminalTab(QtWidgets.QWidget):
         return False
 
     # Output rendering
-    _OUTPUT_ROLES = (
-        (re.compile(r"\b(error|failed|failure|exception|traceback|fatal|cannot|ошибка)\b", re.I), "error"),
-        (re.compile(r"\b(warning|deprecated|warn|предупреждение)\b", re.I), "warning"),
-        (re.compile(r"\b(success|successfully|done|completed|ok)\b", re.I), "success"),
-    )
-
     def _role_for_line(self, line: str) -> str:
-        for pattern, role in self._OUTPUT_ROLES:
-            if pattern.search(line):
-                return role
-        if re.match(r"^\s*[A-Za-z]:[\\/]|^\s*/[\w./-]+$", line):
-            return "path"
-        return "output"
+        return line_role(strip_ansi(line))
 
-    def _append_colored(self, text, role="output"):
-        start = self.screen.document().lastBlock().position()
-        error = sum(role == "error" or self._role_for_line(line) == "error"
-                    for line in strip_ansi(text).splitlines())
-        with self.output_controls.append(text, error):
-            self._render_colored(text, role)
-            self.output_controls.fold_output(start)
-
-    def _render_colored(self, text, role="output"):
-        """Append shell output with per-line semantic colouring (ANSI aware)."""
+    def _append_colored(self, text, role="output", stream=None):
         if not text:
             return
-        text = text.replace("\r\n", "\n").replace("\r", "")
-        cursor = self.screen.textCursor()
-        cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
+        with self.output_controls.append(text):
+            start, errors = self._render_colored(text, role, stream)
+            self.output_controls.fold_output(start)
+        if self.output_controls.unread:
+            self.output_controls.errors += errors
+
+    def _render_colored(self, text, role="output", stream=None):
+        """Show unfinished lines immediately and reclassify them when more bytes arrive."""
+        stream = stream or self._default_stream
+        document = self.screen.document()
+        end = document.characterCount() - 1
+        boundary = min(self.screen.prompt_pos, end)
+        cursor = QtGui.QTextCursor(document)
+        cursor.setPosition(boundary)
+        # Background jobs may keep writing after the next prompt has appeared.
+        # Keep both that prompt and any text already typed after it editable.
+        prompt_length = cursor.positionInBlock()
+        before_prompt = (not self._command_running and prompt_length
+                         and self._prompt_regex().match(cursor.block().text()))
+        if before_prompt:
+            cursor.movePosition(QtGui.QTextCursor.MoveOperation.StartOfBlock)
         cursor.beginEditBlock()
+        start = cursor.block().position()
+        resume = None
+        # Each pipe owns its unfinished line. A write to stderr can land
+        # between two pieces of stdout, even in the middle of a log level.
+        tail, stream.tail = stream.tail, None
+        if tail and tail[0] == self._output_generation:
+            _, anchor, length, partial, color = tail
+            pos = anchor.position()
+            last = pos + length
+            if last == cursor.position() or (last < cursor.position()
+                    and last == anchor.block().position() + anchor.block().length() - 1):
+                if last < cursor.position():
+                    resume = QtGui.QTextCursor(cursor)
+                cursor.setPosition(pos)
+                cursor.setPosition(last, QtGui.QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
+                stream.color = color
+                text = partial + text
+        if cursor.positionInBlock() and not text.startswith("\n"):
+            cursor.insertBlock()
 
-        theme = self._theme_palette()
-        palette = {
-            "system": theme["accent"],
-            "command": theme["output"],
-            "error": theme["error"],
-            "warning": theme["warning"],
-            "success": theme["accent"],
-            "path": theme["path"],
-            "output": theme["output"],
-        }
-
+        palette = self._theme_palette()
         formats = {}
+        errors = 0
+
         def formatting(color):
             if color not in formats:
                 formats[color] = self._fmt(color=color)
             return formats[color]
 
-        for chunk in self._split_ansi(text):
-            if isinstance(chunk, tuple):
-                color, piece = chunk
-                cursor.insertText(piece, formatting(color))
-                continue
-            # Plain text: colour per line for readability.
-            for i, line in enumerate(chunk.split("\n")):
-                if i:
-                    cursor.insertText("\n", formatting(palette["output"]))
-                if not line:
-                    continue
-                line_role = role if role != "output" else self._role_for_line(line)
-                cursor.insertText(line, formatting(palette.get(line_role, palette["output"])))
+        text = text.replace("\r\n", "\n")
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            complete = index < len(lines) - 1
+            pos = cursor.position()
+            color = stream.color
+            raw = line
+            # A lone carriage return updates a progress line. A CR at the
+            # end of a read may still be the first byte of Windows CRLF.
+            if "\r" in line:
+                line = line.rstrip("\r")
+                if "\r" in line:
+                    replaced, line = line.rsplit("\r", 1)
+                    if "\x1b" in replaced:
+                        _, stream.color = split_ansi(replaced, stream.color)
+            if line:
+                plain = strip_ansi(line)
+                semantic = line_role(plain) if role in ("output", "system") else role
+                if complete and semantic == "error":
+                    errors += 1
+                base = palette.get(semantic, palette["output"])
+                if "\x1b" in line:
+                    spans, stream.color = split_ansi(line, stream.color)
+                    for span in spans:
+                        ink, value = span if isinstance(span, tuple) else (base, span)
+                        cursor.insertText(value, formatting(ink))
+                else:
+                    cursor.insertText(line, formatting(stream.color or base))
+            if not complete and raw:
+                anchor = QtGui.QTextCursor(cursor)
+                anchor.setPosition(pos)
+                anchor.setKeepPositionOnInsert(True)
+                stream.tail = (self._output_generation, anchor, cursor.position() - pos, raw, color)
+            if resume is not None:
+                # An intervening line already supplied this line break.
+                cursor, resume = resume, None
+                if complete and cursor.positionInBlock() and index + 1 < len(lines) and lines[index + 1]:
+                    cursor.insertBlock()
+            elif complete:
+                cursor.insertText("\n", formatting(palette["output"]))
 
+        if before_prompt:
+            if cursor.positionInBlock():
+                cursor.insertBlock()
+            cursor.setPosition(cursor.position() + prompt_length)
         cursor.endEditBlock()
-        self.screen.setTextCursor(cursor)
-        self.screen.prompt_pos = self.screen.textCursor().position()
-        self.screen.setCurrentCharFormat(self.screen.get_input_format())
-        self.screen.ensureCursorVisible()
+        self.screen.prompt_pos = cursor.position()
+        # Output arriving while a program waits for input belongs before the draft.
+        if boundary == end:
+            self.screen.setTextCursor(cursor)
+            self.screen.setCurrentCharFormat(self.screen.get_input_format())
+            self.screen.ensureCursorVisible()
+        return start, errors
 
     @staticmethod
     def _split_ansi(text: str):
-        """Split text into [(color, piece) | plain_piece] honouring SGR sequences."""
-        out = []
-        pos = 0
-        color = None
-        for match in _ANSI_RE.finditer(text):
-            if match.start() > pos:
-                out.append((color, text[pos:match.start()]) if color else text[pos:match.start()])
-            params = match.group(1)
-            if match.group(2) == "m":
-                codes = [int(p) for p in params.split(";") if p.strip().isdigit()] or [0]
-                for code in codes:
-                    if code == 0:
-                        color = None
-                    elif code in ANSI_COLORS:
-                        color = ANSI_COLORS[code]
-            pos = match.end()
-        if pos < len(text):
-            out.append((color, text[pos:]) if color else text[pos:])
-        return [c for c in out if not (isinstance(c, str) and not c)]
+        return split_ansi(text)[0]
 
-    def append_system_line(self, text):
-        with self.output_controls.append(text):
-            self._render_system_line(text)
-
-    def _render_system_line(self, text):
-        """Show an IDE-owned terminal line without sending it to the shell."""
-        if not text:
+    def append_system_line(self, text, role="system"):
+        """Insert IDE-owned messages above the live prompt without erasing the draft."""
+        if not text or not object_alive(self.screen):
             return
-        try:
-            cursor = self.screen.textCursor()
-        except RuntimeError:
-            return  # widget already destroyed during shutdown
-        cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
-        had_prompt = False
-        user_draft = ""
-        if self.screen.prompt_pos > 0:
-            boundary = self.screen.prompt_pos
-            block = self.screen.document().findBlock(boundary)
-            cursor.setPosition(block.position())
-            cursor.setPosition(boundary, QtGui.QTextCursor.MoveMode.KeepAnchor)
-            if self._prompt_regex().fullmatch(cursor.selectedText()):
-                had_prompt = True
-                user_draft = self.screen.get_current_command()
-                cursor.setPosition(block.position())
-                cursor.movePosition(QtGui.QTextCursor.MoveOperation.End, QtGui.QTextCursor.MoveMode.KeepAnchor)
-                cursor.removeSelectedText()
-                self.screen.setTextCursor(cursor)
-                self.screen.prompt_pos = cursor.position()
-            else:
-                cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
-
-        lowered = str(text).lower()
-        role = "system"
-        if "error" in lowered or "failed" in lowered or "ошибка" in lowered:
-            role = "error"
-        elif "warning" in lowered or "предупреждение" in lowered:
-            role = "warning"
-        self._append_colored(str(text) + "\n", role)
-
-        if had_prompt:
-            self.print_prompt(initial_text=user_draft)
+        message = str(text)
+        self._append_colored(message if message.endswith("\n") else message + "\n", role, TerminalStream())
 
     # Command execution
     def _is_cd(self, command: str) -> bool:
@@ -1596,6 +1576,7 @@ class TerminalTab(QtWidgets.QWidget):
         ``typed_in_buffer`` means the command was already echoed by the user's
         typing, so we must not echo it again.
         """
+        self._output_generation += 1
         if getattr(self, "_command_marker", ""):
             self.write(command + self._eol())
             return
@@ -1800,7 +1781,7 @@ class TerminalTab(QtWidgets.QWidget):
             path = self.format_linux_path(self.working_dir)
             last_line = cursor.block().text()
             if (cursor.position() == self.screen.prompt_pos
-                    and last_line.startswith(f"{user}@{host}:") and last_line.endswith("$ ")):
+                    and last_line.startswith(f"{user}@{host}{self._prompt_path_sep()}") and last_line.endswith("$ ")):
                 cursor.movePosition(QtGui.QTextCursor.MoveOperation.StartOfBlock, QtGui.QTextCursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
             elif last_line:
@@ -1940,30 +1921,37 @@ class TerminalTab(QtWidgets.QWidget):
             return None, []
         return tokens[0], tokens[1:]
 
-    def _read_run_stdout(self, proc):
-        if proc is not self._run_process:
+    def _read_run_stdout(self, proc, *, final=False):
+        if proc is not getattr(self, "_run_process", None):
             return
+        stream = self._pipe(proc, "stdout")
         try:
-            text = self._decode(proc.readAllStandardOutput())
+            text = self._decode(proc.readAllStandardOutput(), stream, final)
         except RuntimeError:
             return
         if text:
             if getattr(proc, "_assembly_compiling", False):
                 proc._assembly_stdout.append(text)
                 return
-            self._append_colored(text.replace("\r\n", "\n").replace("\r", ""), "output")
+            self._append_colored(text, stream=stream)
 
-    def _read_run_stderr(self, proc):
-        if proc is not self._run_process:
+    def _read_run_stderr(self, proc, *, final=False):
+        if proc is not getattr(self, "_run_process", None):
             return
+        stream = self._pipe(proc, "stderr")
         try:
-            text = self._decode(proc.readAllStandardError())
+            text = self._decode(proc.readAllStandardError(), stream, final)
         except RuntimeError:
             return
         if text:
             if getattr(proc, "_assembly_compiling", False):
                 text = text.replace("source.asm", proc._assembly_source)
-            self._append_colored(text.replace("\r\n", "\n").replace("\r", ""), "error")
+            self._append_colored(text, stream=stream)
+
+    def _drain_run(self, proc):
+        self._read_run_stdout(proc, final=True)
+        self._read_run_stderr(proc, final=True)
+        proc._terminal_streams = {}
 
     def _on_run_error(self, proc, err):
         if proc is not self._run_process:
@@ -1979,8 +1967,7 @@ class TerminalTab(QtWidgets.QWidget):
             return
         # Flush whatever is still buffered in the pipe (the process object may
         # already be gone when this slot runs, so never let it raise).
-        self._read_run_stdout(proc)
-        self._read_run_stderr(proc)
+        self._drain_run(proc)
         compiling = getattr(proc, "_assembly_compiling", False)
         if compiling:
             output = "".join(proc._assembly_stdout)
@@ -2009,7 +1996,8 @@ class TerminalTab(QtWidgets.QWidget):
             label = f"Завершено за {elapsed:.1f} с"
         else:
             label = f"Код выхода {code} · {elapsed:.1f} с"
-        self.append_system_line(label)
+        success = not crashed and (code == 0 or getattr(proc, "_assembly_returns_eax", False) and not compiling)
+        self.append_system_line(label, "success" if success else "error")
         self._run_process = None
         try:
             proc.deleteLater()
@@ -2022,6 +2010,7 @@ class TerminalTab(QtWidgets.QWidget):
         proc = getattr(self, "_run_process", None)
         if proc is None:
             return
+        self._drain_run(proc)
         self._run_process = None
         try:
             for signal in (proc.readyReadStandardOutput, proc.readyReadStandardError, proc.errorOccurred):
@@ -2058,6 +2047,7 @@ class TerminalTab(QtWidgets.QWidget):
         try:
             proc.write((text + ("\r\n" if IS_WINDOWS else "\n")).encode("utf-8"))
             proc.waitForBytesWritten(50)
+            self._output_generation += 1
             return True
         except Exception:
             return False
@@ -2071,6 +2061,8 @@ class TerminalTab(QtWidgets.QWidget):
             pass
 
     def clear(self):
+        self._output_generation += 1
+        self._default_stream = TerminalStream()
         self.output_controls.reset()
         self.screen.clear()
         self.screen.prompt_pos = 0
@@ -2079,14 +2071,14 @@ class TerminalTab(QtWidgets.QWidget):
         """Ctrl+C: stop a running IDE process, otherwise signal the shell."""
         if self.is_run_process_active():
             self._stop_run_process(kill=True)
-            self.append_system_line("^C Процесс прерван пользователем.")
+            self.append_system_line("^C Процесс прерван пользователем.", "warning")
             self.mark_command_finished(130)
             self.print_prompt()
             return
         # QProcess uses a pipe. ETX sent to it becomes part of the next command.
         if self._command_running and self.process and self.process.state() == QtCore.QProcess.ProcessState.Running:
             self._command_running = False
-            self._command_marker = self._command_fragment = ""
+            # Leave pending bytes and marker fragments for _on_process_finished.
             terminate = getattr(self.process, "terminate_tree", None) or self.process.kill
             terminate()
 
@@ -2288,7 +2280,8 @@ class TerminalWidget(QtWidgets.QWidget):
             self.available_shells.append(("bash", os.environ.get("SHELL", "/bin/bash"), ["-i"]))
 
         default_name = self.available_shells[0][0] if self.available_shells else "shell"
-        self.shell_button.setText(f"{default_name} ▾")
+        self._set_shell_label(default_name)
+        set_line_icon(self.shell_button, "terminal", 15)
 
         for shell_name, shell_prog, shell_args in self.available_shells:
             action = menu.addAction(shell_name)
@@ -2330,8 +2323,14 @@ class TerminalWidget(QtWidgets.QWidget):
             shortcut.activated.connect(handler)
             self._terminal_shortcuts.append(shortcut)
 
+    def _set_shell_label(self, name):
+        label = {"powershell": "PowerShell", "pwsh": "PowerShell", "cmd": "CMD",
+                 "git bash": "Git Bash"}.get(name.lower(), name)
+        self.shell_button.setText(label)
+        self.shell_button.setAccessibleName(f"Оболочка терминала · {label}")
+
     def change_shell(self, shell_name, shell_prog, shell_args):
-        self.shell_button.setText(f"{shell_name} ▾")
+        self._set_shell_label(shell_name)
         tab = self._current()
         if tab:
             tab.start_shell(shell_prog, shell_args)
@@ -2400,6 +2399,12 @@ class TerminalWidget(QtWidgets.QWidget):
 
     def _current(self) -> Optional[TerminalTab]:
         return self.tabs.get(self.current_tab)
+
+    def append_system_line(self, text, role="system"):
+        """Route messages from build and launch actions to the active terminal."""
+        tab = self._current()
+        if tab is not None:
+            tab.append_system_line(text, role)
 
     def focus_current(self):
         tab = self._current()

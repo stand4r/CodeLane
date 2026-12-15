@@ -8,20 +8,24 @@ MAX_EVIDENCE_PAGE = 48_000
 
 READ_EVIDENCE_TOOL = {"type": "function", "function": {
     "name": "read_local_evidence",
-    "description": "Текст по id. query/queries ищут строки, offset+length читают диапазон.",
+    "description": "Текст по id. query/queries ищут строки (ИЛИ), context_lines ±2. offset+length читают диапазон.",
     "parameters": {"type": "object", "properties": {
         "id": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
-        "query": {"type": "string", "description": "Точный текст для локального поиска. Возвращает строки совпадений и смещения без чтения всего результата."},
-        "queries": {"type": "array", "items": {"type": "string"}, "description": "Несколько точных строк для поиска за один вызов (ИЛИ)."},
-        "context_lines": {"type": "integer", "minimum": 0, "description": "Число соседних строк вокруг совпадения, по умолчанию 2."},
+        "query": {"type": "string"}, "queries": {"type": "array", "items": {"type": "string"}},
+        "context_lines": {"type": "integer", "minimum": 0, "maximum": 10},
         "length": {"type": "integer", "minimum": 1}}, "required": ["id"]}}}
 
 class LocalEvidence:
     def __init__(self):
         self.values = {}
+        self._preview_sources = {}
+
+    @staticmethod
+    def _key(text):
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def put(self, text):
-        key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        key = self._key(text)
         self.values.setdefault(key, text)
         return key
 
@@ -91,7 +95,13 @@ class LocalEvidence:
         return json.dumps({"matches": matches, "next_offset": next_offset}, ensure_ascii=False)
 
     def preview(self, text, characters):
-        key = self.put(text)
+        # A later round can shrink the same preview again. Link directly to
+        # the original, trusting only previews we generated in this session.
+        digest = self._key(text)
+        key = self._preview_sources.get(digest, digest)
+        text = self.values.setdefault(key, text)
         marker = f"\n[Полный результат сохранён на ПК: read_local_evidence id={key}; символов={len(text)}]\n"
         half = max(0, (characters - len(marker)) // 2)
-        return text[:half] + marker + (text[-half:] if half else "")
+        result = text[:half] + marker + (text[-half:] if half else "")
+        self._preview_sources[self._key(result)] = key
+        return result

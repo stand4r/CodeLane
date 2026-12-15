@@ -161,6 +161,7 @@ class LspClient:
                             "willSave": False,
                             "didSave": True,
                         },
+                        "completion": {"completionItem": {"snippetSupport": False}},
                         "definition": {"dynamicRegistration": False},
                         "references": {"dynamicRegistration": False},
                         "publishDiagnostics": {"relatedInformation": True},
@@ -253,6 +254,20 @@ class LspClient:
         uri = path_to_uri(file_path)
         self._open_documents.pop(uri, None)
         self._send_notification("textDocument/didClose", {"textDocument": {"uri": uri}})
+
+    def completions(self, file_path: str, line: int, column: int):
+        """Request plain-text suggestions. Both coordinates use LSP's zero-based convention."""
+        if not self.is_alive or not self._is_initialized:
+            return []
+        response = self._send_request("textDocument/completion", {
+            "textDocument": {"uri": path_to_uri(file_path)},
+            "position": {"line": line, "character": column},
+            "context": {"triggerKind": 1},
+        }, timeout=1.2)
+        result = (response or {}).get("result")
+        if isinstance(result, dict):
+            return result.get("items") or []
+        return result or []
 
     def goto_definition(self, file_path: str, line: int, col: int, timeout: float = 4.0) -> List[LspLocation]:
         """Request textDocument/definition and return normalized locations."""

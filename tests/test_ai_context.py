@@ -177,7 +177,10 @@ def test_agent_keys_are_stored_beside_the_program(tmp_path, monkeypatch):
     manager.settings["theme"] = "midnight"
     assert manager.save_settings()
     stored = json.loads(ai_store.agent_file().read_text(encoding="utf-8"))
-    assert stored["ai_api_key"] == "sk-local"
+    assert ai_store.read_agent_file()["ai_api_key"] == "sk-local"
+    assert "sk-local" not in profile.read_text(encoding="utf-8")
+    if ai_store.sys.platform == "win32":
+        assert "sk-local" not in json.dumps(stored)
     assert "theme" not in stored
     profile.write_text(json.dumps({"ai_api_key": "from-profile", "theme": "light"}), encoding="utf-8")
     reloaded = SettingsManager(str(profile), agent_path=str(ai_store.agent_file()))

@@ -9,11 +9,12 @@ from design import icons as codicons
 from design.brand_mark import KvelyraMark
 
 CHROME_HEIGHT = 49
+COMPACT_HEIGHT = 39
 MENU_STRIP_HEIGHT = 30
 TITLE_BAR_HEIGHT = CHROME_HEIGHT + MENU_STRIP_HEIGHT + 1
 MENU_BUTTON_HEIGHT = 26
 WINDOW_CONTROL_SIZE = QSize(40, 36)
-SEARCH_SIZE = QSize(204, 28)
+SEARCH_SIZE = QSize(254, 30)
 
 
 @designer_form
@@ -53,12 +54,12 @@ class OmniSearchPill(QtWidgets.QFrame):
         pill_layout.setContentsMargins(12, 0, 8, 0)
         pill_layout.setSpacing(6)
 
-        self._lens_icon = QtWidgets.QLabel()
+        self._lens_icon = codicons.IconLabel(16)
         self._lens_icon.setFixedSize(16, 16)
         self._lens_icon.setStyleSheet("background: transparent; border: none;")
         pill_layout.addWidget(self._lens_icon, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        prompt = QtWidgets.QLabel("Файл или команда")
+        prompt = QtWidgets.QLabel("Найти")
         prompt.setObjectName("omniSearchPrompt")
         prompt.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         pill_layout.addWidget(prompt, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -76,31 +77,20 @@ class OmniSearchPill(QtWidgets.QFrame):
         except RuntimeError:
             settings = DEFAULT_SETTINGS
         bar = QtGui.QColor(settings.get("app_background", "#0F141A"))
-        fill = QtGui.QColor(settings.get("input_background", "#1A2430"))
-        if abs(fill.lightness() - bar.lightness()) < 12:
-            fill = bar.lighter(114)
-        muted = QtGui.QColor(settings.get("text_secondary", "#9DAEC1"))
-        border = self._mix(QtGui.QColor(settings.get("border_color", "#2A3542")), muted, 0.15)
-        if settings.get("theme") == "graphite":
-            from design.themes import THEMES
-            preset = THEMES["graphite"]
-            if fill == QtGui.QColor(preset["input_background"]):
-                fill = QtGui.QColor("#26292F")
-            if settings.get("border_color") == preset["border_color"]:
-                border = QtGui.QColor("#41454D")
-        self._fill = fill
+        muted = QtGui.QColor(settings.get("text_secondary", "#BDB6AF"))
+        self._fill = self._mix(bar, muted, .085)
         self._hover_fill = QtGui.QColor(settings.get("hover_background", "#212C3A"))
-        self._border = border
+        self._border = self._mix(bar, muted, .23)
         self._accent = QtGui.QColor(settings.get("accent_color", "#5EA6FF"))
-        text = settings.get("text_primary", "#E3ECF7")
+        text = muted.name()
         size = self._lens_icon.width()
-        self._lens_icon.setPixmap(codicons.codicon_icon("search", size, muted.name()).pixmap(size, size))
+        self._lens_icon.setIcon(codicons.codicon_icon("search", size, muted.name()), size)
         self._prompt.setStyleSheet(f"color: {text}; background: transparent; border: none;")
         self._shortcut.setStyleSheet(
             f"QLabel#omniSearchShortcut {{"
             f"background: transparent; color: {muted.name()};"
-            f"border: none; border-radius: 5px;"
-            f"padding: 1px 6px; font-size: 11px;"
+            f"border: 1px solid {self._border.name()}; border-radius: 4px;"
+            f"padding: 0 5px; font-size: {max(10, round(size * .69))}px;"
             f"}}"
         )
         self.update()
@@ -110,7 +100,7 @@ class OmniSearchPill(QtWidgets.QFrame):
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         inset = 0.75
         rect = QtCore.QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
-        radius = min(9.0, max(4.0, rect.height() / 2.0 - 0.5))
+        radius = rect.height() * .25
         if self.hasFocus():
             fill = self._hover_fill
             border = self._accent
@@ -121,8 +111,7 @@ class OmniSearchPill(QtWidgets.QFrame):
             fill = self._fill
             border = self._border
         pen = QtGui.QPen(border)
-        pen.setWidthF(0.5)
-        pen.setCosmetic(True)
+        pen.setWidthF(1.0)
         painter.setPen(pen)
         painter.setBrush(fill)
         painter.drawRoundedRect(rect, radius, radius)
@@ -155,10 +144,18 @@ class OmniSearchPill(QtWidgets.QFrame):
         self._sync_prompt()
 
     def _sync_prompt(self):
-        show_text = self.width() >= self._prompt.sizeHint().width() + self._lens_icon.width() + 28
+        icon = self._lens_icon.width()
+        shortcut = self._shortcut.sizeHint().width()
+        full = "Файл или команда"
+        budget = self.width() - icon - 34
+        metrics = self._prompt.fontMetrics()
+        self._prompt.setText(full if budget >= metrics.horizontalAdvance(full) + shortcut else "Найти")
+        text_width = self._prompt.sizeHint().width()
+        show_text = budget >= text_width
         self._prompt.setVisible(show_text)
-        self._shortcut.hide()
-        self.layout().setContentsMargins(12 if show_text else 0, 0, 8 if show_text else 0, 0)
+        self._shortcut.setVisible(budget >= text_width + shortcut)
+        self._shortcut.setFixedHeight(round(icon * 1.2))
+        self.layout().setContentsMargins(10 if show_text else 0, 0, 6 if show_text else 0, 0)
         self.layout().setAlignment(self._lens_icon, Qt.AlignmentFlag.AlignCenter)
 
     def keyPressEvent(self, event):
@@ -293,8 +290,13 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         title.setObjectName("appTitle")
         menu_layout.addWidget(title, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        self._project_gap = QtWidgets.QSpacerItem(17, 0)
-        menu_layout.addItem(self._project_gap)
+        self.divider = QtWidgets.QFrame()
+        self.divider.setObjectName("focusBrandDivider")
+        self.divider.setFixedSize(1, 17)
+        self.divider.hide()
+        menu_layout.addSpacing(6)
+        menu_layout.addWidget(self.divider)
+        menu_layout.addSpacing(6)
         self.project_chip = QtWidgets.QToolButton(self.menu_group)
         self.project_chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.project_chip.setIconSize(QSize(14, 14))
@@ -308,13 +310,27 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self.project_chip.hide()
         menu_layout.addWidget(self.project_chip, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
+        self.branch = QtWidgets.QToolButton(self.menu_group)
+        self.branch.setObjectName("focusBranch")
+        self.branch.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.branch.clicked.connect(lambda: self.window.activity_bar.set_activity("git"))
+        self.branch.hide()
+        menu_layout.addWidget(self.branch)
+        if hasattr(window, "git_panel"):
+            window.git_panel.repository_state_changed.connect(self.refresh_branch)
+            window.git_panel.branch_hint.connect(self._set_branch)
         self.menus = {}
         self.menu_strip = QtWidgets.QWidget()
         self.menu_strip.setObjectName("workbenchMenuStrip")
         strip = QtWidgets.QHBoxLayout(self.menu_strip)
         strip.setContentsMargins(0, 0, 0, 0)
         strip.setSpacing(0)
-        self.compact_menu = self._menu_button("Меню")
+        self.compact_menu = self._menu_button("")
+        self.compact_menu.setToolTip("Главное меню (F10)")
+        self.compact_menu.setAccessibleName("Главное меню")
+        self._show_menus = False
+        self._toggle_menus = QtGui.QShortcut(QtGui.QKeySequence("F10"), self)
+        self._toggle_menus.activated.connect(self.toggle_menus)
         overflow = QtWidgets.QMenu(self.compact_menu)
         overflow.setObjectName("workbenchPopup")
         self.compact_menu.setMenu(overflow)
@@ -329,7 +345,9 @@ class WorkbenchTopBar(QtWidgets.QFrame):
             strip.addWidget(button)
             overflow.addMenu(menu)
         strip.addStretch(1)
-        menu_layout.addWidget(self.compact_menu)
+        # A compact menu and a keyboard toggle share the original QAction instances.
+        menu_layout.insertWidget(0, self.compact_menu)
+        self.compact_menu.setIcon(codicons.line_icon("more"))
         self.compact_menu.hide()
 
         from widgets.LoadingSpinner import MiniSpinner
@@ -358,9 +376,12 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self.search_pill.setMaximumWidth(SEARCH_SIZE.width())
         self.search_pill.setFixedHeight(SEARCH_SIZE.height())
         self.search_pill.clicked.connect(self.window.action_quick_open)
-        self.search_pill._shortcut.hide()
         layout.addWidget(self.search_pill, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
+        self.run_stack = QtWidgets.QStackedWidget(self)
+        self.run_stack.setSizePolicy(QtWidgets.QSizePolicy.Policy.Maximum, QtWidgets.QSizePolicy.Policy.Fixed)
+        self.run_stack.setObjectName("focusRunStack")
+        layout.addWidget(self.run_stack)
         self.window_controls = QtWidgets.QWidget(self)
         self.window_controls.setObjectName("windowControls")
         self.window_controls.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)
@@ -379,6 +400,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         for b in self._controls:
             controls.addWidget(b)
         layout.addWidget(self.window_controls, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self.split_button.setVisible(not hasattr(window, "tab_widget"))
         self.menu_strip.setFixedHeight(MENU_STRIP_HEIGHT)
         strip.setContentsMargins(47, 0, 8, 0)
         stacked.addWidget(self.menu_strip)
@@ -387,6 +409,7 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         separator.setFixedHeight(1)
         stacked.addWidget(separator)
         self._drag_pos = None
+        self._fit_menu_strip()
 
     def _window_button(self, icon_name, tooltip, handler, object_name):
         button = QtWidgets.QToolButton(self)
@@ -632,15 +655,38 @@ class WorkbenchTopBar(QtWidgets.QFrame):
                 menu.addAction(action)
         return menu
 
+    def refresh_branch(self):
+        git = self.window.git_panel
+        branch = git.current_branch if git.root_path and git.branch_btn.text() == git.current_branch else ""
+        self._set_branch(branch)
+
+    def _set_branch(self, branch):
+        self.branch.setProperty("branchName", branch)
+        self.branch.setToolTip(branch)
+        self._fit_project_name()
+
+    def toggle_menus(self):
+        self._show_menus = not self._show_menus
+        self._fit_menu_strip()
+        if self._show_menus and self.menu_strip.height() < 2:
+            self.compact_menu.showMenu()
+
     def _fit_menu_strip(self):
         if not hasattr(self, "window_controls"):
             return
-        compact = self.width() < self.menu_strip.sizeHint().width() + 24
-        self.menu_strip.setVisible(not compact)
-        self.compact_menu.setVisible(compact)
+        from app.ui_scale import scale_px
+        buttons = self.menu_strip.findChildren(QtWidgets.QToolButton,
+                options=QtCore.Qt.FindChildOption.FindDirectChildrenOnly)
+        margins = self.menu_strip.layout().contentsMargins()
+        needed = sum(b.sizeHint().width() for b in buttons) + margins.left() + margins.right()
+        expanded = self._show_menus and self.width() >= needed
+        for button in buttons:
+            button.setVisible(expanded)
+        self.chrome.setFixedHeight(scale_px(CHROME_HEIGHT if expanded else COMPACT_HEIGHT))
+        self.menu_strip.setFixedHeight(scale_px(MENU_STRIP_HEIGHT) if expanded else 1)
+        self.compact_menu.setVisible(not expanded and (self._show_menus or self.width() < scale_px(600)))
         self._fit_project_name()
-        rows = self.chrome.height() + (0 if compact else self.menu_strip.height())
-        self.setFixedHeight(rows + 1)
+        self.setFixedHeight(self.chrome.height() + self.menu_strip.height() + 1)
 
     def set_agent_enabled(self, enabled: bool):
         self._agent_enabled = enabled
@@ -673,11 +719,11 @@ class WorkbenchTopBar(QtWidgets.QFrame):
     def _fit_project_name(self):
         from app.ui_scale import scale_px
 
-        # Leave room for compact search and the window controls at high zoom.
-        width = min(scale_px(240), self.width() // 5)
-        compact = not self.compact_menu.isHidden()
-        if compact:
-            width = min(width, self.width() - scale_px(470))
+        available = self.width() - self.window_controls.sizeHint().width() - scale_px(325)
+        name = self.branch.property("branchName") or ""
+        self.branch.setVisible(bool(name) and available >= scale_px(300) and self.window.extension_enabled("git"))
+        self.branch.setText(self.branch.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, scale_px(148)))
+        width = min(scale_px(195), self.width() // 5, available)
         icon_only = width < scale_px(42)
         self.project_chip.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonIconOnly if icon_only else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
@@ -693,8 +739,9 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self._project_name = (name or "").strip()
         self._fit_project_name()
         self.project_chip.setVisible(bool(self._project_name))
+        self.divider.setVisible(bool(self._project_name))
         self.project_chip.setToolTip(self._project_name or "Проекты")
-        self.search_pill._prompt.setText("Файл или команда")
+        self.search_pill._sync_prompt()
         self.search_pill.setToolTip("Поиск файлов и команд (Ctrl+P)")
 
     def on_ui_scale_changed(self, percent: int):
@@ -706,14 +753,16 @@ class WorkbenchTopBar(QtWidgets.QFrame):
         self._chrome_layout.setContentsMargins(scale_px(16), 0, 0, 0)
         self._chrome_layout.setSpacing(scale_px(6))
         self.menu_group.layout().setSpacing(scale_px(6))
-        self._project_gap.changeSize(scale_px(17), 0)
+        self.divider.setFixedSize(1, scale_px(17))
         self.project_chip.setIconSize(QSize(scale_px(14), scale_px(14)))
         self.menu_strip.layout().setContentsMargins(scale_px(47), 0, scale_px(8), 0)
         self.menu_strip.setFixedHeight(height - self.chrome.height() - 1)
         for button in self.menu_strip.findChildren(
                 QtWidgets.QToolButton, options=QtCore.Qt.FindChildOption.FindDirectChildrenOnly):
             button.setFixedHeight(scale_px(MENU_BUTTON_HEIGHT))
-        self.brand.setFixedSize(scale_px(18), scale_px(26))
+        self.brand.setFixedSize(scale_px(13), scale_px(20))
+        self.project_chip.setIcon(codicons.line_icon("folder"))
+        self.branch.setIcon(codicons.git_icon("branch"))
         self.search_pill.setMinimumWidth(scale_px(32))
         self.search_pill.setMaximumWidth(scale_px(SEARCH_SIZE.width()))
         self.search_pill.setFixedHeight(scale_px(SEARCH_SIZE.height()))

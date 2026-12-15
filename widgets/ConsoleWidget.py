@@ -5,7 +5,6 @@ from pathlib import Path
 from design.icons import line_icon, set_line_icon
 from PyQt6 import QtWidgets, QtCore, QtGui
 from .TerminalWidget import TerminalWidget
-from design.icons import codicon_icon
 
 
 def _weak_slot(method):
@@ -63,12 +62,13 @@ class ConsoleWidget(QtWidgets.QWidget):
         self.tab_widget.setDocumentMode(True)
         self.tab_widget.setMovable(True)
         self.terminal_widget = TerminalWidget(self)
-        self.tab_widget.addTab(self.terminal_widget, "Терминал")
+        self.tab_widget.setIconSize(QtCore.QSize(15, 15))
+        self.tab_widget.addTab(self.terminal_widget, line_icon("terminal"), "Терминал")
         self.problems_widget = self._create_problems()
-        self.tab_widget.addTab(self.problems_widget, "Проблемы")
+        self.tab_widget.addTab(self.problems_widget, line_icon("warning"), "Проблемы")
         from .ProjectTaskManager import ProjectTaskManager
         self.task_manager = ProjectTaskManager(self.terminal_widget, self)
-        self.tab_widget.addTab(self.task_manager, "Диспетчер задач")
+        self.tab_widget.addTab(self.task_manager, line_icon("nav-intelligence"), "Диспетчер задач")
 
         # Right side of the panel strip: terminal actions + problem counter,
         # mirroring VS Code's panel title bar tool set.
@@ -79,6 +79,10 @@ class ConsoleWidget(QtWidgets.QWidget):
         corner_layout.setContentsMargins(4, 2, 8, 2)
         corner_layout.setSpacing(5)
 
+        # Keep the shell picker reachable even when only one terminal exists.
+        corner_layout.addWidget(self.terminal_widget.shell_button)
+        self.tab_widget.currentChanged.connect(lambda _: self.terminal_widget.shell_button.setVisible(
+            self.tab_widget.currentWidget() is self.terminal_widget))
         self._toolbar_buttons = {}
         for key, icon_name, tip, slot in (
             ("new_terminal", "add", "Новый терминал (Ctrl+Shift+`)", self._new_terminal),
@@ -88,7 +92,8 @@ class ConsoleWidget(QtWidgets.QWidget):
         ):
             button = QtWidgets.QToolButton()
             button.setObjectName("consoleAction")
-            button.setIcon(codicon_icon(icon_name, 16, "#CCCCCC"))
+            button.setIcon(line_icon({"collapse": "close", "clear": "clear-terminal"}.get(key, icon_name)))
+            button.setAccessibleName(tip)
             button.setIconSize(QtCore.QSize(16, 16))
             button.setToolTip(tip)
             button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)

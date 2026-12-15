@@ -35,6 +35,7 @@ class TerminalOutputControls(QtWidgets.QWidget):
         self.expand.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.expand.setAccessibleName("Показать или скрыть повторяющиеся строки")
         self.expand.setCheckable(True)
+        self.expand.setChecked(True)
         self.expand.toggled.connect(self.set_expanded)
         self.resume.hide()
         self.expand.hide()
@@ -135,4 +136,4 @@ class TerminalOutputControls(QtWidgets.QWidget):
         self.unread = self.errors = 0
         self.resume.hide()
         self.expand.hide()
-        self.expand.setChecked(False)
+        self.expand.setChecked(True)

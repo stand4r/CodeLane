@@ -488,10 +488,8 @@ class GenericLanguageProvider(LanguageProvider):
                 if isinstance(match, str): analyzer.add_defined_name(match)
 
     def get_completion_items(self, code):
-        """Return language keywords plus common built-ins for lightweight completion."""
-        return self.KEYWORDS.get(self.language, "").split() + [
-            "print", "main", "init", "run", "build", "test", "log", "error", "result"
-        ]
+        from core.completion_catalog import globals_for
+        return [entry.label for entry in globals_for(self.language)]
 
 
 class LanguageProviderFactory:
@@ -499,6 +497,9 @@ class LanguageProviderFactory:
     
     _providers: Dict[str, LanguageProvider] = {}
     _extension_map: Dict[str, str] = {}
+    _aliases = {language.name.lower(): language.value for language in Language}
+    _aliases.update({"c++": "cpp", "c#": "cs", "csharp": "cs", "f#": "fs", "shell": "sh",
+                     "objective-c": "m", "objective-c++": "mm", "objective-cpp": "mm"})
     _filename_map = {"dockerfile": "dockerfile", "containerfile": "dockerfile",
                      "gemfile": "rb", "rakefile": "rb", ".bashrc": "sh",
                      ".bash_profile": "sh", ".zshrc": "sh"}
@@ -523,7 +524,8 @@ class LanguageProviderFactory:
         """Получение провайдера по идентификатору, имени или расширению."""
         if not language:
             return None
-        key = str(language).lower().lstrip(".")
+        key = language.value if isinstance(language, Language) else str(language).lower().lstrip(".")
+        key = cls._aliases.get(key, key)
         provider = cls._providers.get(key)
         if provider:
             return provider
@@ -541,7 +543,7 @@ class LanguageProviderFactory:
     @classmethod
     def get_provider_by_extension(cls, extension: str) -> Optional[LanguageProvider]:
         """Получение провайдера по расширению файла"""
-        language = cls._extension_map.get(extension.lower())
+        language = cls._extension_map.get(extension.lower().lstrip("."))
         return cls.get_provider(language) if language else None
     
     @classmethod

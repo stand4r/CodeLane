@@ -26,12 +26,16 @@ class EditorRunControls(QtWidgets.QWidget):
         self.group = group
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        self.setObjectName("projectRunControls")
+        layout.setSpacing(0)
 
         self.play = QtWidgets.QToolButton(self)
-        self.play.setObjectName("editorTabAction")
         self.play.setAccessibleName("Запустить файл")
-        self.play.clicked.connect(self._run_file)
+        from PyQt6.QtCore import Qt
+        self.play.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.play.setText("Запуск")
+        self.play.setObjectName("focusRun")
+        self.play.clicked.connect(self._run_primary)
         layout.addWidget(self.play)
 
         self.dropdown = QtWidgets.QToolButton(self)
@@ -49,6 +53,7 @@ class EditorRunControls(QtWidgets.QWidget):
         menu.aboutToShow.connect(self.refresh)
         self.dropdown.setMenu(menu)
         self.refresh()
+        group.destroyed.connect(self.deleteLater)
 
     def on_ui_scale_changed(self, scale=None):
         refresh_editor_group_chrome(self.group, scale)
@@ -63,15 +68,31 @@ class EditorRunControls(QtWidgets.QWidget):
     def refresh(self):
         path = self._file_path()
         has_project = bool(self.window.current_project)
-        self.setVisible(bool(path) or has_project)
-        self.play.setVisible(bool(path))
-        if path:
-            self.play.setToolTip(f"Запустить {Path(path).name} (F5)")
+        parent = self.parentWidget()
+        active = not isinstance(parent, QtWidgets.QStackedWidget) or parent.currentWidget() is self
+        available = bool(path) or has_project
+        if active and isinstance(parent, QtWidgets.QStackedWidget):
+            parent.setVisible(available)
+        self.setVisible(active and available)
+        if has_project:
+            target = "Запустить проект (Ctrl+F5)"
+        elif path:
+            target = f"Запустить файл {Path(path).name}"
+        else:
+            target = "Запуск"
+        self.play.setToolTip(target)
+        self.play.setAccessibleName(target)
         self.file_action.setEnabled(bool(path))
         self.project_action.setEnabled(has_project)
         can_analyze = bool(path) and has_project
         self.analyze_separator.setVisible(can_analyze)
         self.analyze_action.setVisible(can_analyze)
+
+    def _run_primary(self):
+        if self.window.current_project:
+            self._run_project()
+        else:
+            self._run_file()
 
     def _run_file(self):
         if self._file_path():

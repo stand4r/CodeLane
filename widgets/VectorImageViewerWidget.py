@@ -40,6 +40,7 @@ class VectorImageViewerWidget(QtWidgets.QWidget):
             ("minus", "Уменьшить", lambda: self.view.change_zoom(1 / 1.15)),
             ("add", "Увеличить", lambda: self.view.change_zoom(1.15)),
             ("fit-page", "Вписать в окно", self.view.fit_view),
+            ("rotate", "Повернуть на 90°", self.view.rotate_right),
         ):
             button = QtWidgets.QToolButton()
             set_line_icon(button, icon)

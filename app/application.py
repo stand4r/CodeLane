@@ -285,6 +285,8 @@ def main():
             except Exception:  # noqa: BLE001 - never break the launch
                 logger.exception("Не удалось открыть %s", argument)
 
+    from services.llama_runtime import runtime as llama_runtime
+    app.aboutToQuit.connect(llama_runtime.close)
     app.aboutToQuit.connect(window.finalize_application)
     window.showMaximized()
     handle = window.windowHandle()

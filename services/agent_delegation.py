@@ -120,8 +120,8 @@ def delegate(service, toolbox, definitions, args, should_stop, on_usage=None, *,
            if assign_children else "\nРаботай только на чтение.")
         + dependency_context,
         tools=tools, tool_runner=traced_tool, should_stop=should_stop,
-        unlimited_rounds=True,
-        max_rounds=1,
+        unlimited_rounds=assign_children is not None,
+        max_rounds=12,
         **live_options,
     )
     if on_usage is not None:

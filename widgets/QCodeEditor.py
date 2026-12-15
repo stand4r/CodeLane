@@ -5,21 +5,50 @@ import re
 from bisect import bisect_left
 from pathlib import Path
 from typing import List, Tuple, Optional, Any
-import re
+from PyQt6 import sip
+from core import code_completion as completion
+from core.completion_symbols import Symbols, index_source
+from extensions.api import CompletionItem
 from enum import Enum
 
 from design.colors import workbench_accent
 from design.icons import line_icon, set_line_icon
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, pyqtSignal, QPoint, QTimer, QRect, QSize
-from PyQt6.QtGui import QColor, QSyntaxHighlighter, QFont, QTextCursor, QKeySequence, QTextCharFormat, QPainter, QPen, QMouseEvent, QWheelEvent, QTextDocument, QPaintEvent
-from PyQt6.QtWidgets import QCompleter, QPlainTextEdit, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QApplication, QTextEdit, QFrame
+from PyQt6.QtGui import (
+    QColor,
+    QSyntaxHighlighter,
+    QFont,
+    QTextCursor,
+    QKeySequence,
+    QTextCharFormat,
+    QPainter,
+    QPen,
+    QMouseEvent,
+    QWheelEvent,
+    QTextDocument,
+    QPaintEvent,
+)
+from PyQt6.QtWidgets import (
+    QCompleter,
+    QPlainTextEdit,
+    QWidget,
+    QHBoxLayout,
+    QVBoxLayout,
+    QLabel,
+    QApplication,
+    QTextEdit,
+    QFrame,
+)
 from PyQt6.QtGui import QShortcut
 from core.language_services import *
+
+
 def _ui_font(point_size: int = 9, **kwargs):
     """Interface font for painters (normal width, not the condensed default)."""
     try:
         from app.styling import ui_qfont
+
         return ui_qfont(point_size, **kwargs)
     except Exception:
         return QFont("Inter", point_size)
@@ -29,9 +58,12 @@ def _ui_font_family() -> str:
     """Interface font for painter-built QFont objects (falls back gracefully)."""
     try:
         from app.styling import ui_font_family
+
         return ui_font_family()
     except Exception:
         return "Inter"
+
+
 try:
     from pygments import lex
     from pygments.lexers import get_lexer_for_filename, get_lexer_by_name
@@ -50,11 +82,14 @@ try:
 except ImportError:
     # pyrefly: ignore[missing-import]
     from FindReplaceBar import FindReplaceBar
+
     # pyrefly: ignore[missing-import]
     from CodeLensBar import CodeLensBar
 
+
 class SelectionMode(Enum):
     """Режимы выделения текста"""
+
     NORMAL = "normal"
     RECTANGLE = "rectangle"
 
@@ -62,28 +97,32 @@ class SelectionMode(Enum):
 @designer_form
 class EnhancedTextEdit(QPlainTextEdit):
     """Улучшенный текстовый редактор с поддержкой прямоугольного выделения"""
-    
+
     rectangleSelectionChanged = pyqtSignal(bool)
-    
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.selection_mode = SelectionMode.NORMAL
         self.rectangle_start_pos = QPoint()
         self.rectangle_end_pos = QPoint()
         self.is_selecting_rectangle = False
-        
+
         # Дополнительные выделения для прямоугольного выделения
         self.rectangle_selections = []
-        
+
         # Настройка для прямоугольного выделения
         self.setMouseTracking(True)
-        
+
     def mousePressEvent(self, event: QMouseEvent):
         """Обработка нажатия мыши"""
         completer = getattr(self, "completer", None)
-        if completer is not None and completer.popup().isVisible():
-            completer.popup().hide()
-        if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.AltModifier:
+        if completer is not None:
+            self._dismiss_completion()
+            self._hide_signature()
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and event.modifiers() & Qt.KeyboardModifier.AltModifier
+        ):
             # Начало прямоугольного выделения (Alt+ЛКМ, как в VS Code)
             self.selection_mode = SelectionMode.RECTANGLE
             self.is_selecting_rectangle = True
@@ -101,7 +140,7 @@ class EnhancedTextEdit(QPlainTextEdit):
             self.setExtraSelections([])
         self.rectangleSelectionChanged.emit(False)
         super().mousePressEvent(event)
-    
+
     def mouseMoveEvent(self, event: QMouseEvent):
         """Обработка движения мыши"""
         if self.is_selecting_rectangle:
@@ -110,7 +149,7 @@ class EnhancedTextEdit(QPlainTextEdit):
             self.viewport().update()
         else:
             super().mouseMoveEvent(event)
-    
+
     def mouseReleaseEvent(self, event: QMouseEvent):
         """Обработка отпускания мыши"""
         if self.is_selecting_rectangle:
@@ -120,7 +159,7 @@ class EnhancedTextEdit(QPlainTextEdit):
             self.viewport().update()
         else:
             super().mouseReleaseEvent(event)
-    
+
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
         menu.addSeparator()
@@ -135,20 +174,20 @@ class EnhancedTextEdit(QPlainTextEdit):
     def update_rectangle_selection(self):
         """Обновление прямоугольного выделения"""
         self.rectangle_selections.clear()
-        
+
         # Получаем начальную и конечную позиции в координатах текста
         start_cursor = self.cursorForPosition(self.rectangle_start_pos)
         end_cursor = self.cursorForPosition(self.rectangle_end_pos)
-        
+
         if not start_cursor.block().isValid() or not end_cursor.block().isValid():
             return
-        
+
         # Определяем границы прямоугольника
         start_line = min(start_cursor.blockNumber(), end_cursor.blockNumber())
         end_line = max(start_cursor.blockNumber(), end_cursor.blockNumber())
         start_col = min(start_cursor.positionInBlock(), end_cursor.positionInBlock())
         end_col = max(start_cursor.positionInBlock(), end_cursor.positionInBlock())
-        
+
         # Создаем выделения для каждой строки в прямоугольнике
         for line in range(start_line, end_line + 1):
             block = self.document().findBlockByNumber(line)
@@ -163,7 +202,9 @@ class EnhancedTextEdit(QPlainTextEdit):
             if start_col < line_length:
                 actual_end_col = min(end_col, line_length)
                 cursor.setPosition(block.position() + start_col)
-                cursor.setPosition(block.position() + actual_end_col, QTextCursor.MoveMode.KeepAnchor)
+                cursor.setPosition(
+                    block.position() + actual_end_col, QTextCursor.MoveMode.KeepAnchor
+                )
 
                 # Создаем дополнительное выделение
                 selection = QTextEdit.ExtraSelection()
@@ -176,7 +217,7 @@ class EnhancedTextEdit(QPlainTextEdit):
                 self.rectangle_selections.append(selection)
 
         self.setExtraSelections(list(self.rectangle_selections))
-    
+
     def finalize_rectangle_selection(self):
         """Финализация прямоугольного выделения"""
         if self.rectangle_selections:
@@ -233,7 +274,11 @@ class EnhancedTextEdit(QPlainTextEdit):
 
             pairs = []
             for i, (start, selection) in enumerate(zip(starts, self.rectangle_selections)):
-                insert_text = lines_to_insert[i] if i < len(lines_to_insert) else (lines_to_insert[-1] if lines_to_insert else "")
+                insert_text = (
+                    lines_to_insert[i]
+                    if i < len(lines_to_insert)
+                    else (lines_to_insert[-1] if lines_to_insert else "")
+                )
                 pairs.append((start, selection.cursor.selectionEnd(), insert_text))
 
             for start, end, insert_text in sorted(pairs, key=lambda item: item[0], reverse=True):
@@ -276,13 +321,13 @@ class EnhancedTextEdit(QPlainTextEdit):
         self.selection_mode = SelectionMode.NORMAL
         self.rectangleSelectionChanged.emit(False)
         self.viewport().update()
-    
+
     def copy_rectangle_selection(self):
         """Копирование прямоугольного выделения в буфер обмена"""
         text = self.get_rectangle_selection_text()
         if text:
             QApplication.clipboard().setText(text)
-    
+
     def cut_rectangle_selection(self):
         """Вырезание прямоугольного выделения"""
         self.copy_rectangle_selection()
@@ -292,17 +337,16 @@ class EnhancedTextEdit(QPlainTextEdit):
 @designer_form
 class LineNumberArea(QWidget):
     """Область для отображения номеров строк"""
-    
+
     def __init__(self, editor):
         super().__init__(editor)
         self.editor = editor
-    
+
     def sizeHint(self):
         return QSize(self.editor.line_number_area_width(), 0)
-    
+
     def paintEvent(self, event):
         self.editor.line_number_area_paint_event(event)
-
 
 
 class ModernSyntaxHighlighter(QSyntaxHighlighter):
@@ -314,13 +358,22 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
     - Раздельная эстетичная подсветка: control flow, keywords, functions, classes, decorators, constants, numbers, strings
     - Надежная защита от ложного распознавания кода внутри комментариев и строк
     """
+
     STATE_NORMAL = 0
     _format_cache = {}
 
-    def __init__(self, document, language_config: LanguageConfig, *, light_background: bool = False):
+    def __init__(
+        self,
+        document,
+        language_config: LanguageConfig,
+        *,
+        light_background: bool = False,
+        focus=False,
+    ):
         super().__init__(document)
         self.language_config = language_config
         self._light_background = light_background
+        self._focus = focus
         self.lang_name = language_config.name.lower()
         opening, closing = language_config.block_comment_start, language_config.block_comment_end
         line_marks = [language_config.line_comment] if language_config.line_comment else []
@@ -333,8 +386,10 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
         self._block_tokens = [(opening, closing)] if opening and closing else []
         if self.lang_name in {"python", "py"}:
             self._block_tokens = [(chr(34) * 3, chr(34) * 3), (chr(39) * 3, chr(39) * 3)]
-        alternatives = [f"(?P<block{index}>{re.escape(begin)})"
-                        for index, (begin, _end) in enumerate(self._block_tokens, 1)]
+        alternatives = [
+            f"(?P<block{index}>{re.escape(begin)})"
+            for index, (begin, _end) in enumerate(self._block_tokens, 1)
+        ]
         if line_marks:
             alternatives.append("(?P<comment>" + "|".join(map(re.escape, line_marks)) + ")")
         quotes = list(language_config.string_delimiters)
@@ -343,21 +398,44 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
         if self.lang_name in {"clj", "ml", "json"}:
             quotes = [chr(34)]
         if quotes:
-            alternatives.append("(?P<string>" + "|".join(
-                re.escape(q) + r"(?:\\.|[^" + re.escape(q) + r"\\])*" + re.escape(q) for q in quotes
-            ) + ")")
+            alternatives.append(
+                "(?P<string>"
+                + "|".join(
+                    re.escape(q) + r"(?:\\.|[^" + re.escape(q) + r"\\])*" + re.escape(q)
+                    for q in quotes
+                )
+                + ")"
+            )
         self._tokens = re.compile("|".join(alternatives)) if alternatives else None
 
-        # Formats
+        if quotes:
+            alternatives.append("(?P<unfinished>" + "|".join(map(re.escape, quotes)) + ")")
+        self._cursor_tokens = re.compile("|".join(alternatives)) if alternatives else None
+
         self._comment_format = self._get_cached_format("#6A9955", QFont.Weight.Normal, True)
         self._docstring_format = self._get_cached_format("#6A9955", QFont.Weight.Normal, True)
         self._string_format = self._get_cached_format("#CE9178", QFont.Weight.Normal, False)
 
         self._rules = self._compile_rules()
 
-    def _get_cached_format(self, color: str, weight: int = QFont.Weight.Normal, italic: bool = False) -> QTextCharFormat:
+    _dark_ink = {
+        "#569CD6": "#F59D73",
+        "#C586C0": "#F59D73",
+        "#CE9178": "#AED58C",
+        "#4EC9B0": "#CFA8ED",
+        "#DCDCAA": "#89C4E8",
+        "#B5CEA8": "#F0BB8A",
+        "#6A9955": "#A19C92",
+        "#9CDCFE": "#B4D5F1",
+    }
+
+    def _get_cached_format(
+        self, color: str, weight: int = QFont.Weight.Normal, italic: bool = False
+    ) -> QTextCharFormat:
         if self._light_background:
             color = QColor(color).darker(190).name()
+        elif self._focus:
+            color = self._dark_ink.get(color, color)
         cache_key = f"{color}_{weight}_{italic}"
         if cache_key not in self._format_cache:
             fmt = QTextCharFormat()
@@ -373,63 +451,181 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
         if self.lang_name == "asm":
             patterns = [
                 (r"^\s*[A-Za-z_.$?@][\w.$?@]*:", "#DCDCAA"),
-                (r"(?i)\b(?:bits|use32|use64|section|segment|format|entry|include|"
-                 r"global|extern|org|equ|align|db|dw|dd|dq|resb|resw|resd|resq|"
-                 + "|".join(sorted(kw_list)) + r")\b", "#569CD6"),
-                (r"(?i)\b(?:[re]?(?:ax|bx|cx|dx|si|di|sp|bp)|[abcd][lh]|"
-                 r"r(?:[89]|1[0-5])[dwb]?|(?:xmm|ymm|zmm)\d+|[re]?ip)\b", "#4EC9B0"),
+                (
+                    r"(?i)\b(?:bits|use32|use64|section|segment|format|entry|include|"
+                    r"global|extern|org|equ|align|db|dw|dd|dq|resb|resw|resd|resq|"
+                    + "|".join(sorted(kw_list))
+                    + r")\b",
+                    "#569CD6",
+                ),
+                (
+                    r"(?i)\b(?:[re]?(?:ax|bx|cx|dx|si|di|sp|bp)|[abcd][lh]|"
+                    r"r(?:[89]|1[0-5])[dwb]?|(?:xmm|ymm|zmm)\d+|[re]?ip)\b",
+                    "#4EC9B0",
+                ),
                 (r"(?i)\b(?:0x[\da-f]+|[\da-f]+h|0b[01]+|\d+)\b", "#B5CEA8"),
             ]
-            return [(re.compile(pattern), self._get_cached_format(color, QFont.Weight.Normal, False))
-                    for pattern, color in patterns]
+            return [
+                (re.compile(pattern), self._get_cached_format(color, QFont.Weight.Normal, False))
+                for pattern, color in patterns
+            ]
 
         # 1. Distinct control-flow keywords (VS Code purple #C586C0)
         flow_keywords = {
-            "return", "yield", "if", "else", "elif", "for", "while", "do",
-            "try", "except", "finally", "catch", "throw", "raise", "break",
-            "continue", "switch", "case", "default", "goto", "with", "async", "await", "assert"
+            "return",
+            "yield",
+            "if",
+            "else",
+            "elif",
+            "for",
+            "while",
+            "do",
+            "try",
+            "except",
+            "finally",
+            "catch",
+            "throw",
+            "raise",
+            "break",
+            "continue",
+            "switch",
+            "case",
+            "default",
+            "goto",
+            "with",
+            "async",
+            "await",
+            "assert",
         }
         cf_matches = sorted(kw_list.intersection(flow_keywords), key=len, reverse=True)
         keyword_flags = re.IGNORECASE if self.lang_name in {"sql", "dockerfile"} else 0
         if cf_matches:
             p = r"\b(?:" + "|".join(re.escape(k) for k in cf_matches) + r")\b"
-            rules.append((re.compile(p, keyword_flags), self._get_cached_format("#C586C0", QFont.Weight.Normal, False)))
+            rules.append(
+                (
+                    re.compile(p, keyword_flags),
+                    self._get_cached_format("#C586C0", QFont.Weight.Normal, False),
+                )
+            )
 
         # 2. Other keywords (VS Code blue #569CD6)
         other_keywords = sorted(kw_list - flow_keywords, key=len, reverse=True)
         if other_keywords:
             p = r"\b(?:" + "|".join(re.escape(k) for k in other_keywords) + r")\b"
-            rules.append((re.compile(p, keyword_flags), self._get_cached_format("#569CD6", QFont.Weight.Normal, False)))
+            rules.append(
+                (
+                    re.compile(p, keyword_flags),
+                    self._get_cached_format("#569CD6", QFont.Weight.Normal, False),
+                )
+            )
         keyword_count = len(rules)
 
         # 3. Built-in types & constants (teal #4EC9B0)
         builtins = [
-            "int", "str", "float", "bool", "list", "dict", "tuple", "set", "bytes", "object",
-            "None", "True", "False", "null", "undefined", "true", "false", "void", "char",
-            "double", "long", "short", "byte", "string", "boolean", "number", "any"
+            "int",
+            "str",
+            "float",
+            "bool",
+            "list",
+            "dict",
+            "tuple",
+            "set",
+            "bytes",
+            "object",
+            "None",
+            "True",
+            "False",
+            "null",
+            "undefined",
+            "true",
+            "false",
+            "void",
+            "char",
+            "double",
+            "long",
+            "short",
+            "byte",
+            "string",
+            "boolean",
+            "number",
+            "any",
         ]
         b_matches = [b for b in builtins if b not in kw_list]
         if b_matches:
             p = r"\b(?:" + "|".join(re.escape(b) for b in b_matches) + r")\b"
-            rules.append((re.compile(p), self._get_cached_format("#4EC9B0", QFont.Weight.Normal, False)))
+            rules.append(
+                (re.compile(p), self._get_cached_format("#4EC9B0", QFont.Weight.Normal, False))
+            )
 
         # 4. Function definitions & calls (yellow #DCDCAA)
-        rules.append((re.compile(r"\b([A-Za-z_]\w*)\s*(?=\()"), self._get_cached_format("#DCDCAA", QFont.Weight.Normal, False)))
+        rules.append(
+            (
+                re.compile(r"\b([A-Za-z_]\w*)\s*(?=\()"),
+                self._get_cached_format("#DCDCAA", QFont.Weight.Normal, False),
+            )
+        )
 
         # 5. Class names / Types in PascalCase (teal #4EC9B0)
-        rules.append((re.compile(r"\b[A-Z][a-zA-Z0-9_]*\b"), self._get_cached_format("#4EC9B0", QFont.Weight.Normal, False)))
+        rules.append(
+            (
+                re.compile(r"\b[A-Z][a-zA-Z0-9_]*\b"),
+                self._get_cached_format("#4EC9B0", QFont.Weight.Normal, False),
+            )
+        )
 
         # 6. Decorators (@decorator) (gold #D7BA7D)
-        rules.append((re.compile(r"@\w+\b"), self._get_cached_format("#D7BA7D", QFont.Weight.Normal, False)))
+        rules.append(
+            (re.compile(r"@\w+\b"), self._get_cached_format("#D7BA7D", QFont.Weight.Normal, False))
+        )
 
         # 7. Numbers (light green #B5CEA8)
-        rules.append((re.compile(r"\b(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b"), self._get_cached_format("#B5CEA8", QFont.Weight.Normal, False)))
+        rules.append(
+            (
+                re.compile(r"\b(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b"),
+                self._get_cached_format("#B5CEA8", QFont.Weight.Normal, False),
+            )
+        )
 
         if self.lang_name in {"html", "xml", "css", "md", "yaml"}:
-            rules.extend((re.compile(rule.pattern), self._get_cached_format(rule.color, rule.weight, rule.italic))
-                         for rule in self.language_config.syntax_rules)
+            rules.extend(
+                (
+                    re.compile(rule.pattern),
+                    self._get_cached_format(rule.color, rule.weight, rule.italic),
+                )
+                for rule in self.language_config.syntax_rules
+            )
         # Keyword rules take precedence over generic type and function patterns.
         return rules[keyword_count:] + rules[:keyword_count]
+
+    def cursor_in_literal(self, before, previous_state):
+        """Use the highlighter's comment and string grammar, including incomplete quotes."""
+        if self._cursor_tokens is None:
+            return False
+        position = 0
+        state = previous_state if 0 < previous_state <= len(self._block_tokens) else 0
+        while True:
+            if state:
+                closing = self._block_tokens[state - 1][1]
+                end = before.find(closing, position)
+                if end < 0:
+                    return True
+                position = end + len(closing)
+                state = 0
+            token = self._cursor_tokens.search(before, position)
+            if token is None:
+                return False
+            kind = token.lastgroup
+            if kind == "comment":
+                return True
+            if kind == "unfinished":
+                rest = before[token.end():]
+                if (self.lang_name == "python" and before[:token.start()].lower().endswith(("f", "fr"))
+                        or token[0] == chr(96)):
+                    return rest.rfind("{") <= rest.rfind("}")
+                return True
+            if kind.startswith("block"):
+                state = int(kind[5:])
+            position = token.end()
 
     def highlightBlock(self, text: str):
         previous = self.previousBlockState()
@@ -469,7 +665,7 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
                 break
             if kind == "string":
                 fmt = self._string_format
-                if self.lang_name == "json" and text[match.end():].lstrip().startswith(":"):
+                if self.lang_name == "json" and text[match.end() :].lstrip().startswith(":"):
                     fmt = self._get_cached_format("#9CDCFE")
                 paint(*match.span(), fmt)
                 position = match.end()
@@ -477,78 +673,134 @@ class ModernSyntaxHighlighter(QSyntaxHighlighter):
                 position = close_block(int(kind[5:]), match.start(), match.end())
 
 
-
 class CompletionDelegate(QtWidgets.QStyledItemDelegate):
+    KINDS = {
+        "tag": ("code", "Тег"), "attribute": ("sliders", "Атрибут"),
+        "table": ("context", "Таблица"), "column": ("bookmark", "Столбец"),
+        "value": ("bookmark", "Значение"), "variable": ("bookmark", "Переменная"),
+        "snippet": ("document", "Шаблон"),
+        "keyword": ("code", "Ключевое слово"), "class": ("model", "Класс"),
+        "function": ("code", "Функция"), "method": ("code", "Метод"),
+        "module": ("context", "Модуль"), "builtin": ("context", "Встроенное"),
+        "member": ("bookmark", "Свойство"), "workspace": ("folder", "Проект"),
+        "param": ("sliders", "Параметр"), "instance": ("model", "Объект"),
+        "property": ("bookmark", "Свойство"), "statement": ("bookmark", "Переменная"),
+        "local": ("bookmark", "В файле"), "symbol": ("code", "Символ"),
+    }
+
+    def __init__(self, popup):
+        super().__init__(popup)
+        self.icons = {glyph: line_icon(glyph) for glyph, _ in self.KINDS.values()}
+        self.prefix = ""
+
     def sizeHint(self, option, index):
-        return QtCore.QSize(224, max(22, option.fontMetrics.height() + 4))
+        return QSize(240, max(27, option.fontMetrics.height() + 10))
 
     def paint(self, painter, option, index):
+        item = index.data(Qt.ItemDataRole.UserRole + 2)
+        if item is None:
+            return
         painter.save()
-        if option.state & QtWidgets.QStyle.StateFlag.State_Selected:
-            painter.fillRect(option.rect, QColor("#264F78"))
-        kind = index.data(Qt.ItemDataRole.UserRole + 1) or "symbol"
-        colors = {
-            "keyword": "#569CD6",
-            "class": "#4EC9B0",
-            "function": "#DCDCAA",
-            "member": "#DCDCAA",
-            "module": "#C586C0",
-            "builtin": "#C586C0",
-            "local": "#9CDCFE",
-            "workspace": "#4EC9B0"
-        }
-        glyph = {"keyword": "#", "class": "◇", "function": "ƒ", "member": "ƒ",
-                 "module": "▣", "builtin": "·", "local": "𝑥", "workspace": "◇"}.get(kind, "·")
-        painter.setPen(QColor(colors.get(kind, "#A8A8A8")))
-        painter.setFont(option.font)
-        icon_rect = QtCore.QRect(option.rect.left() + 4, option.rect.top(), 18, option.rect.height())
-        painter.drawText(icon_rect, Qt.AlignmentFlag.AlignCenter, glyph)
-        painter.setPen(QColor("#D4D4D4"))
-        label_rect = option.rect.adjusted(26, 0, -6, 0)
-        label = option.fontMetrics.elidedText(str(index.data(Qt.ItemDataRole.DisplayRole)),
-                                             Qt.TextElideMode.ElideRight, label_rect.width())
-        painter.drawText(label_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, label)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = option.rect.adjusted(2, 1, -2, -1)
+        selected = option.state & QtWidgets.QStyle.StateFlag.State_Selected
+        if selected or option.state & QtWidgets.QStyle.StateFlag.State_MouseOver:
+            color = option.palette.highlight().color()
+            if not selected:
+                color.setAlpha(75)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(rect, 5, 5)
+        glyph, kind = self.KINDS.get(item.kind, self.KINDS["symbol"])
+        self.icons[glyph].paint(painter, rect.left() + 8, rect.center().y() - 7, 15, 15)
+        text_rect = rect.adjusted(31, 0, -9, 0)
+        font = QFont(option.font)
+        small = QFont(font)
+        small.setPixelSize(max(10, option.fontMetrics.height() * 2 // 3))
+        detail = " ".join(item.detail.split()) or kind
+        fm = QtGui.QFontMetrics(small)
+        detail = fm.elidedText(detail, Qt.TextElideMode.ElideRight, text_rect.width() * 2 // 5)
+        painter.setFont(small)
+        muted = option.palette.text().color()
+        muted.setAlpha(170)
+        painter.setPen(muted)
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, detail)
+        text_rect.adjust(0, 0, -fm.horizontalAdvance(detail) - 14, 0)
+        painter.setFont(font)
+        label = option.fontMetrics.elidedText(item.label, Qt.TextElideMode.ElideRight, text_rect.width())
+        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        painter.setPen(option.palette.text().color())
+        painter.drawText(text_rect, align, label)
+        start = label.lower().find(self.prefix.lower())
+        if self.prefix and start >= 0:
+            left = option.fontMetrics.horizontalAdvance(label[:start])
+            end = option.fontMetrics.horizontalAdvance(label[:start + len(self.prefix)])
+            painter.setClipRect(text_rect.adjusted(left, 0, end - text_rect.width(), 0))
+            painter.setPen(QColor(workbench_accent()))
+            painter.drawText(text_rect, align, label)
         painter.restore()
+
 
 class CompletionModel(QtCore.QAbstractListModel):
     def __init__(self, items=None, parent=None):
         super().__init__(parent)
         self.items = items or []
+
     def rowCount(self, parent=QtCore.QModelIndex()):
         return len(self.items)
+
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid() or index.row() >= len(self.items): return None
+        if not index.isValid() or index.row() >= len(self.items):
+            return None
         item = self.items[index.row()]
-        if role == Qt.ItemDataRole.DisplayRole: return item[0]
-        if role == Qt.ItemDataRole.UserRole: return item[0]
-        if role == Qt.ItemDataRole.UserRole + 1: return item[1]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return item.label
+        if role == Qt.ItemDataRole.UserRole:
+            return item.label
+        if role == Qt.ItemDataRole.UserRole + 1:
+            return item.kind
+        if role == Qt.ItemDataRole.UserRole + 2:
+            return item
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return item.label + ("\n" + item.detail if item.detail else "")
         return None
+
 
 class SmartCompleter(QCompleter):
     insertText = pyqtSignal(str)
+
     def __init__(self, word_list=None, background_color="#1E1E1E", font_size=13, parent=None):
         super().__init__(parent)
         self.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.setFilterMode(Qt.MatchFlag.MatchStartsWith)
         self.setCompletionRole(Qt.ItemDataRole.DisplayRole)
         self.setModelSorting(QCompleter.ModelSorting.UnsortedModel)
-        self.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
         self.setMaxVisibleItems(8)
         self._suggestions = CompletionModel(parent=self)
         self.setModel(self._suggestions)
         self.activated[str].connect(self.insertText.emit)
         popup = self.popup()
-        popup.setItemDelegate(CompletionDelegate(popup))
+        self.delegate = CompletionDelegate(popup)
+        popup.setItemDelegate(self.delegate)
+        popup.setMouseTracking(True)
+        popup.setTextElideMode(Qt.TextElideMode.ElideRight)
+        popup.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         popup.setUniformItemSizes(True)
         popup.setFont(_ui_font(9))
         popup.setObjectName("completionPopup")
         popup.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         popup.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
-        popup.setStyleSheet(f"""
-            QListView#completionPopup {{ background: {background_color}; color: #D4D4D4; border: 1px solid #2B2B2B; border-radius: 3px; padding: 1px; outline: none; }}
-            QListView#completionPopup::item:selected {{ background: #264F78; color: #FFFFFF; }}
-        """)
-        popup.setFixedWidth(260)
+        popup.setFixedWidth(340)
+        popup.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        # QCompleter normally handles Escape before the editor can cancel pending work.
+        if event.type() == QtCore.QEvent.Type.KeyPress and watched is self.popup():
+            editor = self.widget()
+            if editor and editor._completion_keypress(event):
+                return True
+        return super().eventFilter(watched, event)
 
     def update_completions(self, items):
         model = self._suggestions
@@ -561,36 +813,43 @@ class SmartCompleter(QCompleter):
 @designer_form
 class CodeEditor(EnhancedTextEdit):
     """Основной редактор кода с поддержкой различных языков и прямоугольного выделения"""
-    
+
     textChangedAnimated = pyqtSignal()
     focusChanged = pyqtSignal(bool)
 
-    def __init__(self, parent=None, language: str = "", settings: dict = None, workspace_index=None, extension_manager=None):
+    def __init__(
+        self,
+        parent=None,
+        language: str = "",
+        settings: dict = None,
+        workspace_index=None,
+        extension_manager=None,
+    ):
         super().__init__(parent)
         self.settings = settings or {}
         self.language = language
         self.workspace_index = workspace_index
         self.extension_manager = extension_manager
-        
+
         # Получаем конфигурацию языка
         self.language_config = self._get_language_config(language)
-        
+
         self._setup_editor()
         self._setup_autocomplete()
         self._setup_line_numbers()
-        
+
         # Таймеры для отложенных операций
         self.analysis_timer = QTimer(self)
         self.analysis_timer.setSingleShot(True)
         self.analysis_timer.timeout.connect(self._delayed_analysis)
-        
+
         self.completion_timer = QTimer(self)
         self.completion_timer.setSingleShot(True)
         self.completion_timer.timeout.connect(self._trigger_completion)
-        
+
         # Подключаем сигнал прямоугольного выделения
         self.rectangleSelectionChanged.connect(self._on_rectangle_selection_changed)
-    
+
     def _get_language_config(self, language: str) -> LanguageConfig:
         """Получение конфигурации языка"""
         config = LanguageProviderFactory.get_language_config(language)
@@ -602,18 +861,21 @@ class CodeEditor(EnhancedTextEdit):
                 keywords=[],
                 syntax_rules=[],
                 auto_indent=False,
-                brace_auto_close=False
+                brace_auto_close=False,
             )
         return config
-    
+
     def _setup_editor(self):
         """Настройка базовых параметров редактора"""
         font_size = int(self.settings.get("editor_font_size", self.settings.get("fontsize", 13)))
         from app.styling import DEFAULT_EDITOR_FONT
+
         font_family = str(self.settings.get("editor_font", DEFAULT_EDITOR_FONT))
-        bg_color = self.settings.get("editor_background", self.settings.get("second_color", "#1E1E1E"))
+        bg_color = self.settings.get(
+            "editor_background", self.settings.get("second_color", "#1E1E1E")
+        )
         text_color = self.settings.get("text_primary", self.settings.get("text_color", "#D4D4D4"))
-        
+
         self._base_font_size = font_size
         self.current_font_size = font_size
         self._apply_font_size(font_size)
@@ -621,21 +883,25 @@ class CodeEditor(EnhancedTextEdit):
         # Document margin prevents text from clipping or clinging to line numbers
         if self.document():
             self.document().setDocumentMargin(4)
-        
+
         # Word wrap setting
         wrap_enabled = bool(self.settings.get("word_wrap", False))
-        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth if wrap_enabled else QPlainTextEdit.LineWrapMode.NoWrap)
-        
+        self.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.WidgetWidth
+            if wrap_enabled
+            else QPlainTextEdit.LineWrapMode.NoWrap
+        )
+
         # Настройка табуляции
         self.tab_width = 4
         self.setTabStopDistance(self.tab_width * self.fontMetrics().horizontalAdvance(' '))
-        
+
         # Подсветка синтаксиса
-        self.highlighter = ModernSyntaxHighlighter(self.document(), self.language_config)
+        self.set_syntax_palette(self.settings.get("editor_background", "#1B1A19"))
         syntax_enabled = bool(self.settings.get("syntax_highlighting", True))
         if not syntax_enabled:
             self.highlighter.setDocument(None)
-    
+
     def _setup_line_numbers(self):
         """Настройка области номеров строк"""
         self.line_number_area = LineNumberArea(self)
@@ -645,7 +911,7 @@ class CodeEditor(EnhancedTextEdit):
         self.cursorPositionChanged.connect(self._reposition_completion)
         self.textChanged.connect(lambda: self.analysis_timer.start(450))
         self.cursorPositionChanged.connect(self._on_cursor_position_changed)
-        
+
         show_lines = bool(self.settings.get("show_line_numbers", True))
         self.line_number_area.setVisible(show_lines)
         self.update_line_number_area_width()
@@ -661,22 +927,62 @@ class CodeEditor(EnhancedTextEdit):
             self.line_number_area.setVisible(bool(visible))
             self.update_line_number_area_width()
 
+    def set_syntax_palette(self, background):
+        previous = getattr(self, "highlighter", None)
+        light = QColor(background).lightness() >= 128
+        if (
+            previous
+            and previous._light_background == light
+            and previous.language_config is self.language_config
+        ):
+            return
+        enabled = not previous or previous.document() is not None
+        if previous:
+            previous.setDocument(None)
+            previous.deleteLater()
+        self.highlighter = ModernSyntaxHighlighter(
+            self.document(), self.language_config, light_background=light, focus=True
+        )
+        if not enabled:
+            self.highlighter.setDocument(None)
+
     def set_syntax_highlighting_enabled(self, enabled: bool):
         if hasattr(self, 'highlighter'):
             self.highlighter.setDocument(self.document() if enabled else None)
-    
+
     def _setup_autocomplete(self):
         """Настройка системы автодополнения"""
         self._local_completions = (None, (), {})
         self._completion_context = None
-        self.completer = SmartCompleter(
-            [], 
-            self.settings.get("editor_background", self.settings.get("second_color", "#1E1E1E")),
-            int(self.settings.get("editor_font_size", self.settings.get("fontsize", 13)))
-        )
+        # A deferred rehighlight changes QTextDocument.revision() without
+        # changing the text. Keep requests valid across those format passes.
+        self._text_revision = 0
+        self.document().contentsChange.connect(self._completion_text_changed)
+        self._members = {}
+        self._symbols = Symbols()
+        self._recent_completions = []
+        self._jedi_busy = False
+        self._cached_receiver = False
+        self._server_busy = False
+        self._server_cache = (None, {})
+        self._jedi_cache = (None, {})
+        self._signature_key = None
+        self._signature = QLabel(self.viewport())
+        self._signature.setObjectName("editorSignature")
+        self._signature.setFont(_ui_font(9))
+        self._signature.setTextFormat(Qt.TextFormat.RichText)
+        self._signature.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._signature.setWordWrap(True)
+        self._signature.hide()
+        self._signature_timer = QTimer(self)
+        self._signature_timer.setSingleShot(True)
+        self._signature_timer.timeout.connect(self._request_signature)
+        self.verticalScrollBar().valueChanged.connect(self._hide_signature)
+        self.horizontalScrollBar().valueChanged.connect(self._hide_signature)
+        self.completer = SmartCompleter(parent=self)
         self.completer.setWidget(self)
         self.completer.insertText.connect(self._insert_completion)
-    
+
     def _on_rectangle_selection_changed(self, active: bool):
         """Обработка изменения режима прямоугольного выделения"""
         if active:
@@ -685,13 +991,32 @@ class CodeEditor(EnhancedTextEdit):
         else:
             # Возвращаем стандартный курсор
             self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
-    
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        if event.reason() != Qt.FocusReason.PopupFocusReason and hasattr(self, "completion_timer"):
+            self._dismiss_completion()
+            self._hide_signature()
+
     def _reposition_completion(self):
+        if self._signature_key and self._signature_key != self._completion_key():
+            before, _ = self._line_parts()
+            if (self.textCursor().blockNumber() != self._signature_block or
+                    self.textCursor().position() < self._signature_key[2] or
+                    before.endswith(")") or self.textCursor().hasSelection()):
+                self._hide_signature()
+            elif self._signature.isHidden():
+                self._signature_key = self._completion_key()
+                self._signature_timer.start(150)
         if self._completion_context and self._completion_context[:3] != self._completion_key():
             self._dismiss_completion()
 
+    def _completion_text_changed(self, position, removed, added):
+        if removed or added:
+            self._text_revision += 1
+
     def _completion_key(self):
-        return self.language, self.document().revision(), self.textCursor().position()
+        return self.language, self._text_revision, self.textCursor().position()
 
     def _dismiss_completion(self):
         self._completion_context = None
@@ -725,7 +1050,7 @@ class CodeEditor(EnhancedTextEdit):
     def _scroll_back_to_line_start(self):
         try:
             self.horizontalScrollBar().setValue(0)
-        except (RuntimeError, AttributeError):
+        except RuntimeError, AttributeError:
             pass
 
     def apply_editor_font(self, family: str, point_size: int) -> None:
@@ -767,7 +1092,9 @@ class CodeEditor(EnhancedTextEdit):
             document.setModified(was_modified)
         restored = self.textCursor()
         restored.setPosition(min(anchor, document.characterCount() - 1))
-        restored.setPosition(min(position, document.characterCount() - 1), QTextCursor.MoveMode.KeepAnchor)
+        restored.setPosition(
+            min(position, document.characterCount() - 1), QTextCursor.MoveMode.KeepAnchor
+        )
         self.setTextCursor(restored)
 
     def _characters_use_font(self, family: str, point_size: int) -> bool:
@@ -784,7 +1111,10 @@ class CodeEditor(EnhancedTextEdit):
         """Гарантированное масштабирование шрифта редактора, синхронизирующее исходный и вводимый текст."""
         size = max(7, min(48, int(size)))
         from app.styling import DEFAULT_EDITOR_FONT
-        font_family = str(self.settings.get("editor_font", DEFAULT_EDITOR_FONT)) or self.font().family()
+
+        font_family = (
+            str(self.settings.get("editor_font", DEFAULT_EDITOR_FONT)) or self.font().family()
+        )
         self.apply_editor_font(font_family, size)
         self.settings["editor_font_size"] = self.current_font_size
         parent = self.parent()
@@ -834,7 +1164,9 @@ class CodeEditor(EnhancedTextEdit):
             return
 
         if self.language not in ("py", "python"):
-            QtWidgets.QMessageBox.warning(self, "Запуск фрагмента", "Запуск выделенного кода поддерживается для Python.")
+            QtWidgets.QMessageBox.warning(
+                self, "Запуск фрагмента", "Запуск выделенного кода поддерживается для Python."
+            )
             return
 
         from core.snippet_runner import python_selection_command
@@ -854,7 +1186,9 @@ class CodeEditor(EnhancedTextEdit):
         if console_widget:
             if hasattr(main_win, 'set_console_visibility'):
                 main_win.set_console_visibility(True)
-            elif hasattr(main_win, 'toggle_terminal') and not getattr(main_win, 'terminal_visible', True):
+            elif hasattr(main_win, 'toggle_terminal') and not getattr(
+                main_win, 'terminal_visible', True
+            ):
                 main_win.toggle_terminal()
             if hasattr(console_widget, 'set_current_tab'):
                 console_widget.set_current_tab("Terminal")
@@ -913,15 +1247,18 @@ class CodeEditor(EnhancedTextEdit):
         elif status.get("server_found"):
             detail = f"Сервер найден ({status['server_name']}), но сейчас не запущен. Откройте проект или проверьте журнал ошибок LSP."
         elif status.get("treesitter"):
-            detail = "Доступен синтаксический поиск. Семантические переходы и диагностика требуют LSP."
+            detail = (
+                "Доступен синтаксический поиск. Семантические переходы и диагностика требуют LSP."
+            )
         else:
             detail = "Доступен поиск по тексту. Семантические переходы и диагностика требуют LSP."
         hint = status.get("install_hint", "")
         setting = f"lsp_{status['lang_id']}_path"
         QtWidgets.QMessageBox.information(
-            self, "Возможности языка",
+            self,
+            "Возможности языка",
             f"{status['display_name']}\n\n{detail}\n\n{hint}\n"
-            f"Настройте путь на странице «Инструменты» → «Языковые серверы (LSP)» ({setting})."
+            f"Настройте путь на странице «Инструменты» → «Языковые серверы (LSP)» ({setting}).",
         )
 
     def get_file_path(self) -> Optional[str]:
@@ -956,7 +1293,9 @@ class CodeEditor(EnhancedTextEdit):
             for _ in range(max(0, line - 1)):
                 cursor.movePosition(QTextCursor.MoveOperation.Down)
             if col > 0:
-                cursor.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.MoveAnchor, col)
+                cursor.movePosition(
+                    QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.MoveAnchor, col
+                )
             self.setTextCursor(cursor)
             self.centerCursor()
             self.setFocus()
@@ -973,7 +1312,9 @@ class CodeEditor(EnhancedTextEdit):
                 for _ in range(max(0, line - 1)):
                     c.movePosition(QTextCursor.MoveOperation.Down)
                 if col > 0:
-                    c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.MoveAnchor, col)
+                    c.movePosition(
+                        QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.MoveAnchor, col
+                    )
                 ed.editor.setTextCursor(c)
                 ed.editor.centerCursor()
                 ed.editor.setFocus()
@@ -982,16 +1323,23 @@ class CodeEditor(EnhancedTextEdit):
         word, line, col = self._get_symbol_under_cursor()
         file_path = self.get_file_path()
         if not file_path:
-            file_path = "untitled.py" if self.language in ("py", "python") else f"untitled.{self.language or 'txt'}"
+            file_path = (
+                "untitled.py"
+                if self.language in ("py", "python")
+                else f"untitled.{self.language or 'txt'}"
+            )
 
         from core.code_analysis.service import UnifiedCodeAnalysisService
+
         service = UnifiedCodeAnalysisService.get_instance()
         service.on_document_changed(file_path, self.toPlainText())
 
         locations = service.goto_definition(
-            file_path, line, col,
+            file_path,
+            line,
+            col,
             current_line_text=self.textCursor().block().text(),
-            symbol_name=word
+            symbol_name=word,
         )
         if not locations:
             win = self.window()
@@ -1003,27 +1351,31 @@ class CodeEditor(EnhancedTextEdit):
             self._jump_to_location(locations[0])
         else:
             from widgets.SymbolNavigationDialog import show_symbol_dialog
+
             show_symbol_dialog(
                 self,
                 f"Определения для '{word}' ({len(locations)})",
                 locations,
-                on_select=self._jump_to_location
+                on_select=self._jump_to_location,
             )
 
     def action_find_references(self):
         word, line, col = self._get_symbol_under_cursor()
         file_path = self.get_file_path()
         if not file_path:
-            file_path = "untitled.py" if self.language in ("py", "python") else f"untitled.{self.language or 'txt'}"
+            file_path = (
+                "untitled.py"
+                if self.language in ("py", "python")
+                else f"untitled.{self.language or 'txt'}"
+            )
 
         from core.code_analysis.service import UnifiedCodeAnalysisService
+
         service = UnifiedCodeAnalysisService.get_instance()
         service.on_document_changed(file_path, self.toPlainText())
 
         locations = service.find_references(
-            file_path, line, col,
-            symbol_name=word,
-            include_declaration=True
+            file_path, line, col, symbol_name=word, include_declaration=True
         )
         if not locations:
             win = self.window()
@@ -1032,11 +1384,12 @@ class CodeEditor(EnhancedTextEdit):
             return
 
         from widgets.SymbolNavigationDialog import show_symbol_dialog
+
         show_symbol_dialog(
             self,
             f"Ссылки на '{word}' ({len(locations)})",
             locations,
-            on_select=self._jump_to_location
+            on_select=self._jump_to_location,
         )
 
     def action_goto_openapi(self):
@@ -1045,10 +1398,13 @@ class CodeEditor(EnhancedTextEdit):
         if not file_path:
             return
         from core.code_analysis.service import UnifiedCodeAnalysisService
+
         service = UnifiedCodeAnalysisService.get_instance()
         service.on_document_changed(file_path, self.toPlainText())
 
-        locations = service.resolve_openapi(file_path, line, col, current_line_text=self.textCursor().block().text())
+        locations = service.resolve_openapi(
+            file_path, line, col, current_line_text=self.textCursor().block().text()
+        )
         if not locations:
             win = self.window()
             if hasattr(win, "status_bar"):
@@ -1059,11 +1415,12 @@ class CodeEditor(EnhancedTextEdit):
             self._jump_to_location(locations[0])
         else:
             from widgets.SymbolNavigationDialog import show_symbol_dialog
+
             show_symbol_dialog(
                 self,
                 f"Связи OpenAPI для '{word or 'маршрута'}' ({len(locations)})",
                 locations,
-                on_select=self._jump_to_location
+                on_select=self._jump_to_location,
             )
 
     def action_show_call_hierarchy(self):
@@ -1073,47 +1430,54 @@ class CodeEditor(EnhancedTextEdit):
             return
         from core.code_analysis.service import UnifiedCodeAnalysisService
         from core.code_analysis.lsp_client import LspLocation
+
         service = UnifiedCodeAnalysisService.get_instance()
         service.on_document_changed(file_path, self.toPlainText())
 
         incoming, outgoing = service.get_call_hierarchy(file_path, line, col)
         locs: List[LspLocation] = []
         for it in incoming:
-            locs.append(LspLocation(
-                file_path=it.file_path,
-                line=it.line,
-                col=it.col,
-                preview=f"Входящий вызов из {it.name}",
-                kind="semantic",
-                badge=f"[Вызов: {it.name}]",
-            ))
+            locs.append(
+                LspLocation(
+                    file_path=it.file_path,
+                    line=it.line,
+                    col=it.col,
+                    preview=f"Входящий вызов из {it.name}",
+                    kind="semantic",
+                    badge=f"[Вызов: {it.name}]",
+                )
+            )
         for it in outgoing:
-            locs.append(LspLocation(
-                file_path=it.file_path,
-                line=it.line,
-                col=it.col,
-                preview=f"Исходящий вызов к {it.name}",
-                kind="semantic",
-                badge=f"[Вызов: {it.name}]",
-            ))
+            locs.append(
+                LspLocation(
+                    file_path=it.file_path,
+                    line=it.line,
+                    col=it.col,
+                    preview=f"Исходящий вызов к {it.name}",
+                    kind="semantic",
+                    badge=f"[Вызов: {it.name}]",
+                )
+            )
 
         if not locs:
             win = self.window()
             if hasattr(win, "status_bar"):
-                win.status_bar.showMessage(f"Иерархия вызовов для '{word}' не найдена (требуется LSP)", 3000)
+                win.status_bar.showMessage(
+                    f"Иерархия вызовов для '{word}' не найдена (требуется LSP)", 3000
+                )
             return
 
         from widgets.SymbolNavigationDialog import show_symbol_dialog
+
         show_symbol_dialog(
-            self,
-            f"Иерархия вызовов '{word}' ({len(locs)})",
-            locs,
-            on_select=self._jump_to_location
+            self, f"Иерархия вызовов '{word}' ({len(locs)})", locs, on_select=self._jump_to_location
         )
 
     def mouseReleaseEvent(self, event: QMouseEvent):
         """Обработка отпускания мыши (включая Ctrl+Click для перехода к определению)."""
-        if event.button() == Qt.MouseButton.LeftButton and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+        if event.button() == Qt.MouseButton.LeftButton and (
+            event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
             cursor = self.cursorForPosition(event.pos())
             self.setTextCursor(cursor)
             self.action_goto_definition()
@@ -1128,6 +1492,7 @@ class CodeEditor(EnhancedTextEdit):
         else:
             try:
                 from widgets.CodeLensBar import CleanCodeRefactorer
+
                 cursor = self.textCursor()
                 sel = cursor.selectedText().replace('\u2029', '\n')
                 if sel:
@@ -1142,6 +1507,7 @@ class CodeEditor(EnhancedTextEdit):
         else:
             try:
                 from widgets.CodeLensBar import CleanCodeRefactorer
+
                 self.setPlainText(CleanCodeRefactorer.refactor_code(self.toPlainText()))
             except Exception:
                 pass
@@ -1162,17 +1528,24 @@ class CodeEditor(EnhancedTextEdit):
         if not selected_text:
             selected_text = cursor.block().text().strip()
         if not selected_text:
-            QtWidgets.QToolTip.showText(QtGui.QCursor.pos(), "Выделите фрагмент кода или строку для анализа")
+            QtWidgets.QToolTip.showText(
+                QtGui.QCursor.pos(), "Выделите фрагмент кода или строку для анализа"
+            )
             return
 
         try:
             from services.code_intelligence_service import CodeIntelligenceService
             from widgets.CodeExplainerDialog import CodeExplainerDialog
-            data = CodeIntelligenceService.explain_code_snippet(selected_text, getattr(self, 'language', 'python'))
+
+            data = CodeIntelligenceService.explain_code_snippet(
+                selected_text, getattr(self, 'language', 'python')
+            )
             dlg = CodeExplainerDialog(data, selected_text, self)
             dlg.exec()
         except Exception as exc:
-            QtWidgets.QMessageBox.warning(self, "Ошибка разбора", f"Не удалось разобрать фрагмент: {exc}")
+            QtWidgets.QMessageBox.warning(
+                self, "Ошибка разбора", f"Не удалось разобрать фрагмент: {exc}"
+            )
 
     # Backward compatibility alias
     _student_explain_code = _explain_code_intelligence
@@ -1183,9 +1556,9 @@ class CodeEditor(EnhancedTextEdit):
         fm = self.fontMetrics()
         digit_w = fm.horizontalAdvance('9') if hasattr(fm, 'horizontalAdvance') else fm.width('9')
         # left padding (8) + digits width + right margin before separator (6)
-        space = max(34, 8 + digit_w * max(2, digits) + 6)
+        space = max(56, 24 + digit_w * max(2, digits) + 14)
         return space
-    
+
     def update_line_number_area_width(self, _=None):
         """Обновление ширины области номеров строк и геометрии полосы."""
         if hasattr(self, 'line_number_area') and not self.line_number_area.isVisible():
@@ -1197,46 +1570,45 @@ class CodeEditor(EnhancedTextEdit):
             cr = self.contentsRect()
             self.line_number_area.setGeometry(QRect(cr.left(), cr.top(), w, cr.height()))
             self.line_number_area.update()
-    
+
     def update_line_number_area(self, rect, dy):
         """Обновление области номеров строк"""
         if dy:
             self.line_number_area.scroll(0, dy)
         else:
             self.line_number_area.update(0, rect.y(), self.line_number_area.width(), rect.height())
-        
+
         if rect.contains(self.viewport().rect()):
             self.update_line_number_area_width()
-    
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self, "completer") and self.completer.popup().isVisible():
+        if hasattr(self, "completion_timer"):
             self._dismiss_completion()
+            self._hide_signature()
         self.update_line_number_area_width()
-    
+
     def line_number_area_paint_event(self, event):
         """Отрисовка номеров строк с четким разделителем"""
         painter = QPainter(self.line_number_area)
         painter.fillRect(event.rect(), self.palette().base())
-        
+
         # Разделительная линия
         area_w = self.line_number_area.width()
-        painter.setPen(QPen(QColor("#2B2B2B"), 1))
-        painter.drawLine(area_w - 1, 0, area_w - 1, self.line_number_area.height())
-        
+
         block = self.firstVisibleBlock()
         block_number = block.blockNumber()
         top = self.blockBoundingGeometry(block).translated(self.contentOffset()).top()
         bottom = top + self.blockBoundingRect(block).height()
-        
+
         current_line = self.textCursor().blockNumber() + 1
         font_metrics = self.fontMetrics()
         line_height = font_metrics.height()
-        
+
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
                 number = str(block_number + 1)
-                
+
                 pt = self.font().pointSize()
                 if pt <= 0:
                     pt = self.font().pixelSize()
@@ -1246,18 +1618,30 @@ class CodeEditor(EnhancedTextEdit):
                     painter.setPen(QColor(workbench_accent()))
                     painter.setFont(QFont(self.font().family(), pt, QFont.Weight.Bold))
                 else:
-                    painter.setPen(QColor("#6E7681"))
+                    painter.setPen(
+                        QColor(
+                            "#A39C94"
+                            if self.palette().base().color().lightness() < 128
+                            else "#6E7681"
+                        )
+                    )
                     painter.setFont(self.font())
-                
-                painter.drawText(0, int(top), area_w - 6, 
-                                int(line_height), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, number)
-            
+
+                painter.drawText(
+                    0,
+                    int(top),
+                    area_w - 16,
+                    int(line_height),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    number,
+                )
+
             block = block.next()
             top = bottom
             bottom = top + self.blockBoundingRect(block).height()
             block_number += 1
 
-    def _find_matching_bracket(self, text: str, bracket: str, pos: int) -> int:
+    def _find_matching_bracket(self, bracket: str, pos: int) -> int:
         pairs = {'(': ')', '[': ']', '{': '}', ')': '(', ']': '[', '}': '{'}
         opening = '([{'
         is_forward = bracket in opening
@@ -1266,38 +1650,29 @@ class CodeEditor(EnhancedTextEdit):
             return -1
         step = 1 if is_forward else -1
         depth = 0
-        cur = pos + step
-        limit = min(len(text), cur + 3000) if is_forward else max(0, cur - 3000)
-        while 0 <= cur < len(text) and (cur <= limit if is_forward else cur >= limit):
-            ch = text[cur]
+        document = self.document()
+        boundary = min(document.characterCount(), pos + 3002) if is_forward else max(-1, pos - 3002)
+        for cur in range(pos + step, boundary, step):
+            ch = document.characterAt(cur)
             if ch == bracket:
                 depth += 1
             elif ch == target:
                 if depth == 0:
                     return cur
                 depth -= 1
-            cur += step
         return -1
 
     def _get_bracket_selections(self) -> List[QTextEdit.ExtraSelection]:
         selections = []
-        tc = self.textCursor()
-        text = self.toPlainText()
-        pos = tc.position()
-        if not text:
-            return selections
-
-        bracket_pos = -1
-        bracket_char = ''
-        if pos < len(text) and text[pos] in "()[]{}":
-            bracket_pos = pos
-            bracket_char = text[pos]
-        elif pos > 0 and text[pos - 1] in "()[]{}":
-            bracket_pos = pos - 1
-            bracket_char = text[pos - 1]
-
-        if bracket_pos != -1:
-            match_pos = self._find_matching_bracket(text, bracket_char, bracket_pos)
+        document = self.document()
+        pos = self.textCursor().position()
+        for bracket_pos in (pos, pos - 1):
+            if bracket_pos < 0:
+                break
+            bracket_char = document.characterAt(bracket_pos)
+            if bracket_char not in "()[]{}":
+                continue
+            match_pos = self._find_matching_bracket(bracket_char, bracket_pos)
             bracket_format = QTextCharFormat()
             bracket_format.setBackground(QColor("#3B5166"))
             bracket_format.setForeground(QColor("#FFFFFF"))
@@ -1324,6 +1699,7 @@ class CodeEditor(EnhancedTextEdit):
                 warn_format.setBackground(QColor("#5A1D1D"))
                 warn_format.setForeground(QColor("#FF8080"))
                 sel1.format = warn_format
+            break
 
         return selections
 
@@ -1343,7 +1719,9 @@ class CodeEditor(EnhancedTextEdit):
         doc = self.document()
         find_cur = QTextCursor(doc)
         occurrence_format = QTextCharFormat()
-        occurrence_format.setBackground(QColor("#243B53"))
+        shade = QColor(workbench_accent())
+        shade.setAlpha(42)
+        occurrence_format.setBackground(shade)
 
         count = 0
         while count < 80:
@@ -1361,11 +1739,11 @@ class CodeEditor(EnhancedTextEdit):
     def highlight_current_line(self):
         """Подсветка текущей строки, парных скобок и контекстных вхождений идентификатора"""
         extra_selections = []
-        
+
         if not self.isReadOnly():
             selection = QTextEdit.ExtraSelection()
-            line_color = QColor("#2D3139")
-            line_color.setAlpha(80)
+            line_color = self.palette().text().color()
+            line_color.setAlpha(16)
             selection.format.setBackground(line_color)
             selection.format.setProperty(QTextCharFormat.Property.FullWidthSelection, True)
             selection.cursor = self.textCursor()
@@ -1377,11 +1755,11 @@ class CodeEditor(EnhancedTextEdit):
 
         # Подсветка парных скобок
         extra_selections.extend(self._get_bracket_selections())
-        
+
         # Добавляем прямоугольные выделения, если они есть
         if hasattr(self, 'rectangle_selections'):
             extra_selections.extend(self.rectangle_selections)
-        
+
         self.setExtraSelections(extra_selections)
 
     # Line operations (VS Code semantics)
@@ -1405,8 +1783,13 @@ class CodeEditor(EnhancedTextEdit):
     def _document_lines(self) -> List[str]:
         return self.toPlainText().split('\n')
 
-    def _replace_document_lines(self, lines: List[str], anchor_block: int, anchor_col: int,
-                                select_blocks: Optional[Tuple[int, int]] = None):
+    def _replace_document_lines(
+        self,
+        lines: List[str],
+        anchor_block: int,
+        anchor_col: int,
+        select_blocks: Optional[Tuple[int, int]] = None,
+    ):
         """Re-write the document in one undo step and restore the cursor/selection."""
         cursor = self.textCursor()
         cursor.beginEditBlock()
@@ -1446,12 +1829,14 @@ class CodeEditor(EnhancedTextEdit):
         col = cursor.positionInBlock()
         had_selection = cursor.hasSelection()
         lines = self._document_lines()
-        block_lines = lines[first:last + 1]
-        del lines[first:last + 1]
+        block_lines = lines[first : last + 1]
+        del lines[first : last + 1]
         new_first = first - 1
         lines[new_first:new_first] = block_lines
         self._replace_document_lines(
-            lines, new_first, col,
+            lines,
+            new_first,
+            col,
             select_blocks=(new_first, last - 1) if had_selection else None,
         )
 
@@ -1467,7 +1852,9 @@ class CodeEditor(EnhancedTextEdit):
         for i in range(last, first - 1, -1):
             lines[i], lines[i + 1] = lines[i + 1], lines[i]
         self._replace_document_lines(
-            lines, first + 1, col,
+            lines,
+            first + 1,
+            col,
             select_blocks=(first + 1, last + 1) if had_selection else None,
         )
 
@@ -1475,11 +1862,13 @@ class CodeEditor(EnhancedTextEdit):
         """Дублировать текущую строку/блок вверх (Shift+Alt+Up)"""
         first, last = self._selected_block_range()
         lines = self._document_lines()
-        block_lines = lines[first:last + 1]
+        block_lines = lines[first : last + 1]
         lines[first:first] = block_lines
         cursor = self.textCursor()
         self._replace_document_lines(
-            lines, first, cursor.positionInBlock(),
+            lines,
+            first,
+            cursor.positionInBlock(),
             select_blocks=(first, first + (last - first)),
         )
 
@@ -1487,11 +1876,13 @@ class CodeEditor(EnhancedTextEdit):
         """Дублировать текущую строку/блок вниз (Shift+Alt+Down)"""
         first, last = self._selected_block_range()
         lines = self._document_lines()
-        block_lines = lines[first:last + 1]
-        lines[last + 1:last + 1] = block_lines
+        block_lines = lines[first : last + 1]
+        lines[last + 1 : last + 1] = block_lines
         cursor = self.textCursor()
         self._replace_document_lines(
-            lines, first + (last - first) + 1, cursor.positionInBlock(),
+            lines,
+            first + (last - first) + 1,
+            cursor.positionInBlock(),
             select_blocks=(first + (last - first) + 1, last + (last - first) + 1),
         )
 
@@ -1507,7 +1898,7 @@ class CodeEditor(EnhancedTextEdit):
         """Удалить текущую строку/блок (Ctrl+Shift+K), корректно обрабатывая последнюю строку."""
         first, last = self._selected_block_range()
         lines = self._document_lines()
-        del lines[first:last + 1]
+        del lines[first : last + 1]
         if not lines:
             lines = ['']
         anchor = min(first, len(lines) - 1)
@@ -1530,165 +1921,359 @@ class CodeEditor(EnhancedTextEdit):
             find_cur = doc.find(selected, 0, QTextDocument.FindFlag.FindCaseSensitively)
         if not find_cur.isNull():
             self.setTextCursor(find_cur)
-    
-    def _insert_completion(self, completion: str):
-        """Вставить выбранный вариант и закрыть список подсказок."""
-        completion = str(completion).split("\t", 1)[0]
-        prefix = str(self.completer.completionPrefix())
+
+    def _line_parts(self):
+        cursor = self.textCursor()
+        text, column = cursor.block().text(), cursor.positionInBlock()
+        if not text.isascii():
+            # Qt offsets are UTF-16 units, Jedi expects Unicode characters.
+            column = len(text.encode("utf-16-le")[:column * 2].decode("utf-16-le"))
+        return text[:column], text[column:]
+
+    def _completion_keypress(self, event):
+        key = event.key()
+        if key == Qt.Key.Key_Escape:
+            active = self._completion_context or self.completion_timer.isActive() or self._signature_key
+            self._dismiss_completion()
+            self._hide_signature()
+            return bool(active)
+        popup = self.completer.popup()
+        if not popup.isVisible() or event.modifiers() & (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
+        ):
+            return False
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Enter, Qt.Key.Key_Return):
+            self._accept_completion()
+            return True
+        steps = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1,
+                 Qt.Key.Key_PageUp: -self.completer.maxVisibleItems(),
+                 Qt.Key.Key_PageDown: self.completer.maxVisibleItems()}
+        if key in steps and self.completer.completionCount():
+            row = popup.currentIndex().row() + steps[key]
+            count = self.completer.completionCount()
+            row = row % count if abs(steps[key]) == 1 else max(0, min(count - 1, row))
+            popup.setCurrentIndex(self.completer.completionModel().index(row, 0))
+            popup.scrollTo(popup.currentIndex())
+            return True
+        return False
+
+    def _insert_completion(self, label):
+        if self.isReadOnly() or not self._completion_context or self._completion_context[:3] != self._completion_key():
+            self._dismiss_completion()
+            return
+        item = next((i for i in self.completer._suggestions.items if i.label == label), None)
+        if item is None:
+            return
+        before, after = self._line_parts()
+        language = self.language_config.name.lower()
+        ctx = completion.context_at(before, after, language)
+        value = item.insert_text or item.label
+        rest = after[len(ctx.suffix):]
+        pair = (self.settings.get("completion_parentheses", True)
+                and item.kind in {"function", "method"} and not item.insert_text
+                and not ctx.importing and not ctx.before.lstrip().startswith("@")
+                and not re.match(r"\s*(?:import|from|using|use|package|export)\b", ctx.before)
+                and not rest.lstrip().startswith("(")
+                and not re.search(r"\b(?:def|function|class|import|from|using)\s+$", ctx.before))
+        if value.endswith("=") and rest.startswith("="):
+            value = value[:-1]
         tc = self.textCursor()
-        if prefix:
-            tc.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, len(prefix))
-            tc.removeSelectedText()
-        tc.insertText(completion)
-        self.setTextCursor(tc)
+        pos = tc.position()
         self._dismiss_completion()
+        tc.beginEditBlock()
+        tc.setPosition(pos - len(ctx.prefix.encode("utf-16-le")) // 2)
+        tc.setPosition(pos + len(ctx.suffix.encode("utf-16-le")) // 2, QTextCursor.MoveMode.KeepAnchor)
+        tc.insertText(value + ("()" if pair else ""))
+        if pair or (item.kind == "attribute" and value.endswith('=""')):
+            tc.movePosition(QTextCursor.MoveOperation.PreviousCharacter)
+        tc.endEditBlock()
+        self.setTextCursor(tc)
         self.setFocus(Qt.FocusReason.OtherFocusReason)
+        self._recent_completions = [label] + [w for w in self._recent_completions if w != label][:11]
+        if pair:
+            self._schedule_signature()
+        elif ctx.mode == "css-key" and value.endswith(": ") and self.settings.get("auto_completion", True):
+            self.completion_timer.start(60)
 
     def _accept_completion(self):
-        popup = self.completer.popup()
-        index = popup.currentIndex()
+        index = self.completer.popup().currentIndex()
         if not index.isValid() and self.completer.completionCount():
             index = self.completer.completionModel().index(0, 0)
         if index.isValid():
-            self._insert_completion(index.data(Qt.ItemDataRole.DisplayRole))
+            self._insert_completion(index.data())
         else:
-            popup.hide()
-    
+            self._dismiss_completion()
+
+    def _hide_signature(self):
+        self._signature_key = None
+        self._signature_timer.stop()
+        self._signature.hide()
+
+    def _schedule_signature(self, explicit=False):
+        self._hide_signature()
+        if self.language_config.name.lower() != "python" or (
+            not explicit and not self.settings.get("completion_signatures", True)
+        ):
+            return
+        before, _ = self._line_parts()
+        if not explicit and self.highlighter.cursor_in_literal(before, self.textCursor().block().previous().userState()):
+            return
+        self._signature_key = self._completion_key()
+        self._signature_block = self.textCursor().blockNumber()
+        self._signature_timer.start(0 if explicit else 110)
+
+    def _request_signature(self):
+        if self._signature_key == self._completion_key():
+            self._python_query(self._signature_key, names=False)
+
+    def _show_signature(self, hint):
+        if not hint:
+            self._hide_signature()
+            return
+        label = self._signature
+        label.setText(hint)
+        label.setMaximumWidth(max(60, min(640, self.viewport().width() - 12)))
+        label.adjustSize()
+        rect = self.cursorRect()
+        x = max(2, min(rect.x(), self.viewport().width() - label.width() - 5))
+        y = rect.top() - label.height() - 5
+        if y < 0:
+            if self.completer.popup().isVisible():
+                label.hide()
+                return
+            y = rect.bottom() + 5
+        label.move(x, y)
+        label.raise_()
+        label.show()
+
+    def _python_query(self, key, *, names, fuzzy=False, member=False, explicit=False):
+        """Coalesce edits while Jedi is busy. No Qt objects enter the worker."""
+        if self._jedi_busy or (not explicit and self.document().characterCount() > 1_000_000):
+            return
+        from services.background import run_async
+
+        self._jedi_busy = True
+        source = self.toPlainText()
+        path = self.get_file_path() or "temp.py"
+        line = self.textCursor().blockNumber() + 1
+        column = len(self._line_parts()[0])
+        signature = self._signature_key == key
+        if signature:
+            self._signature_timer.stop()
+
+        def ready(result):
+            if sip.isdeleted(self):
+                return
+            self._jedi_busy = False
+            items, hint = result
+            current = self._completion_key()
+            if key == current:
+                if names:
+                    self._jedi_cache = (key, items)
+                    self._cached_receiver = member and not self.completer.completionPrefix()
+                if signature and self._signature_key == key:
+                    self._show_signature(hint)
+            if self._completion_context:
+                self._refresh_completion()
+            if self._signature_key == current and (not signature or key != current):
+                self._request_signature()
+
+        run_async(lambda: completion.python_hints(source, path, line, column, names, signature, fuzzy, member),
+                  on_done=ready, on_error=lambda _: ready(({}, "")))
+
+    def _server_items(self, key, ctx):
+        path = self.get_file_path()
+        if not path or self.document().characterCount() > 1_000_000:
+            return {}
+        token = (path, key)
+        if self._server_cache[0] == token:
+            return self._server_cache[1]
+        if self._server_busy:
+            return {}
+        from core.code_analysis.service import get_code_analysis_service
+        from services.background import run_async
+
+        client = get_code_analysis_service().completion_client(path, self.toPlainText)
+        if client is None:
+            return {}
+        cursor = self.textCursor()
+        line, column = cursor.blockNumber(), cursor.positionInBlock()
+        self._server_busy = True
+
+        def query():
+            values = client.completions(path, line, column)
+            return completion.server_items(values, line, column, ctx.prefix, ctx.suffix)
+
+        def ready(items):
+            if sip.isdeleted(self):
+                return
+            self._server_busy = False
+            self._server_cache = (token, items)
+            self._refresh_completion()
+
+        run_async(query, on_done=ready, on_error=lambda _: ready({}))
+        return {}
+
     def _trigger_completion(self, *, explicit=False):
-        """Интеллектуальное автодополнение (Jedi IntelliSense + Workspace Index + AST + Extensions)."""
+        self.completion_timer.stop()
         tc = self.textCursor()
-        line_before = tc.block().text()
-        # QTextCursor columns are UTF-16 offsets, while Jedi takes code points.
-        line_before = line_before.encode("utf-16-le")[:tc.positionInBlock() * 2].decode("utf-16-le")
-        match = re.search(r"[^\W\d]\w*$", line_before)
-        prefix = match.group(0) if match else ""
-        member = re.search(r"([^\W\d]\w*)\.\w*$", line_before)
-        member_access = line_before.endswith(".") or bool(member)
-        if not prefix and not explicit and not member_access:
+        if (self.isReadOnly() or tc.hasSelection() or self.is_selecting_rectangle
+                or not explicit and tc.block().length() > 12000):
             self._dismiss_completion()
             return
-
+        before, after = self._line_parts()
+        language = self.language_config.name.lower()
+        ctx = completion.context_at(before, after, language)
+        prefix = ctx.prefix
+        literal = self.highlighter.cursor_in_literal(before, tc.block().previous().userState())
+        empty_ok = (ctx.member or ctx.importing or ctx.mode in {"tag", "close", "attribute", "css-value", "yaml-value", "fence"}
+                    or language == "sh" and before.endswith("$")
+                    or language == "sql" and before.endswith(" "))
+        if not explicit and (
+            not self.settings.get("auto_completion", True)
+            or not prefix and not empty_ok
+            or prefix[:1].isdigit()
+            or ctx.member and ctx.receiver.isdigit()
+            or literal and ctx.mode not in {"quoted-key", "fence"}
+            or ctx.mode == "markdown" and ctx.before.strip()
+        ):
+            self._dismiss_completion()
+            return
         key = self._completion_key()
         self._completion_context = (*key, explicit)
-        completion_items = {}
-        text = None
-        prefix_lower = prefix.lower()
+        items = {i.label: i for i in completion.quick_items(ctx, language, self._members, self._symbols)}
+        if language not in {"python", "plain text"} and self._local_completions[0] is None:
+            self._delayed_analysis()
+        lower = prefix.lower()
         _, local_names, local_types = self._local_completions
-
-        is_python = (self.language.lower() in ("python", "py", "")
-                     or self.language_config.name.lower() == "python")
-        if is_python:
-            cached_key, cached_items = getattr(self, "_jedi_cache", (None, {}))
-            if cached_key == key:
-                completion_items.update(cached_items)
-            elif not getattr(self, "_jedi_busy", False) and (explicit or member_access or len(prefix) >= 2):
-                self._jedi_busy = True
-                text = self.toPlainText()
-                parent_mod = self._get_modern_editor_parent()
-                file_path = str(getattr(parent_mod, "file_path", "") or "temp.py")
-                line, column = tc.blockNumber() + 1, len(line_before)
-
-                def compute(source=text):
-                    import jedi
-                    kinds = {"function": "function", "method": "function",
-                             "class": "class", "module": "module", "keyword": "keyword"}
-                    return {item.name: kinds.get(item.type, "local")
-                            for item in jedi.Script(code=source, path=file_path).complete(line=line, column=column)}
-
-                def ready(items):
-                    self._jedi_busy = False
-                    self._jedi_cache = (key, items)
-                    self._refresh_completion()
-
-                from services.background import run_async
-                run_async(compute, on_done=ready, on_error=lambda _: ready({}))
-
-        if not member_access:
+        if not ctx.member and not ctx.importing and not ctx.mode:
             for word in self.language_config.keywords:
-                if word.lower().startswith(prefix_lower):
-                    completion_items.setdefault(word, "keyword")
-            start = bisect_left(local_names, (prefix_lower, ""))
-            for folded, word in local_names[start:start + 81]:
-                if not folded.startswith(prefix_lower):
+                items[word] = CompletionItem(word, "keyword")
+            start = bisect_left(local_names, (lower, ""))
+            for folded, word in local_names[start:start + 100]:
+                if not folded.startswith(lower):
                     break
-                completion_items.setdefault(word, "local")
+                items.setdefault(word, CompletionItem(word, self._symbols.kinds.get(word, "local")))
+            if len(prefix) >= 2 and len(local_names) <= 2000:
+                for _, word in local_names:
+                    if word not in items and completion.match_score(word, prefix) is not None:
+                        items[word] = CompletionItem(word, self._symbols.kinds.get(word, "local"))
 
-        if self.workspace_index is not None:
-            if not member_access:
+        if language == "sql" and not ctx.member:
+            if re.search(r"\b(?:from|join|into|update)\s+$", ctx.before, re.I):
+                tables = {word: item for word, item in items.items() if item.kind == "table"}
+                if tables:
+                    items = tables
+            if prefix:
+                # SQL is case-insensitive. Show a single spelling for each keyword.
+                casing = str.lower if prefix.islower() else str.upper
+                adjusted = {}
+                for word, item in items.items():
+                    if item.kind in {"keyword", "builtin", "function"}:
+                        item = CompletionItem(casing(word), item.kind)
+                    adjusted[item.label] = item
+                items = adjusted
+
+        if self.workspace_index is not None and not ctx.mode:
+            if not ctx.member and not ctx.importing:
                 for word in self.workspace_index.complete(prefix, self.language, limit=80):
-                    completion_items.setdefault(word, "workspace")
-            elif member:
-                class_name = local_types.get(member.group(1))
-                if class_name:
-                    for word in self.workspace_index.complete_members(class_name, prefix):
-                        completion_items.setdefault(word, "member")
+                    items.setdefault(word, CompletionItem(word, "workspace"))
+            elif ctx.receiver:
+                class_name = local_types.get(ctx.receiver, ctx.receiver)
+                for word in self.workspace_index.complete_members(class_name, prefix):
+                    items.setdefault(word, CompletionItem(word, "member"))
 
-        # 5. Провайдеры автодополнения из установленных расширений
+        if language in ("python", "py") and (explicit or ctx.member or ctx.importing or len(prefix) >= 2):
+            cached_key, cached_items = self._jedi_cache
+            if cached_key == key:
+                items.update(cached_items)
+            else:
+                self._python_query(key, names=True, fuzzy=len(prefix) >= 2,
+                                   member=ctx.member, explicit=explicit)
+        elif language not in {"python", "py", "plain text"} and (explicit or ctx.member or len(prefix) >= 2):
+            items.update(self._server_items(key, ctx))
+
         if self.extension_manager is not None:
             for provider in self.extension_manager.get_completion_providers():
                 try:
-                    if hasattr(provider, "complete"):
-                        try:
-                            items = provider.complete(self, prefix)
-                        except TypeError:
-                            items = provider.complete(text if text is not None else self.toPlainText(), self.language, prefix)
-                        for item in items or []:
-                            label = getattr(item, "label", str(item))
-                            completion_items[str(label)] = "builtin"
+                    try:
+                        values = provider.complete(self, prefix)
+                    except TypeError:
+                        values = provider.complete(self.toPlainText(), self.language, prefix)
+                    for value in values or ():
+                        item = completion.from_provider(value)
+                        items[item.label] = item
                 except Exception:
                     logger.exception("Completion provider error")
 
-        ranks = {"workspace": 2, "keyword": 1}
-        filtered = sorted(
-            ((word, kind) for word, kind in completion_items.items()
-             if word and word != prefix and word.lower().startswith(prefix_lower)),
-            key=lambda item: (not item[0].startswith(prefix), ranks.get(item[1], 0), item[0].lower()),
-        )[:80]
+        filtered = completion.ranked(items, ctx, self._recent_completions)
         popup = self.completer.popup()
-        selected = popup.currentIndex().data() if popup.isVisible() else None
+        selected = popup.currentIndex().data() if popup.isVisible() and popup.currentIndex().row() > 0 else None
+        self.completer.delegate.prefix = prefix
         self.completer.update_completions(filtered)
         self.completer.setCompletionPrefix(prefix)
-        if filtered:
-            rect = self.cursorRect()
-            rect.translate(-self.fontMetrics().horizontalAdvance(prefix), 0)
-            self.completer.complete(rect)
-            row = next((i for i, (word, _) in enumerate(filtered) if word == selected), 0)
-            popup.setCurrentIndex(self.completer.completionModel().index(row, 0))
-        else:
+        if not filtered or (not explicit and not ctx.suffix and prefix in items
+                            and items[prefix].kind == "keyword"):
             popup.hide()
+            return
+        metrics = popup.fontMetrics()
+        width = max(metrics.horizontalAdvance(i.label) for i in filtered) + 175
+        popup.setFixedWidth(min(max(320, width), 540, self.screen().availableGeometry().width()))
+        rect = self.cursorRect()
+        rect.translate(-self.fontMetrics().horizontalAdvance(prefix) - 31, 3)
+        self.completer.complete(rect)
+        row = next((i for i, item in enumerate(filtered) if item.label == selected), 0)
+        popup.setCurrentIndex(self.completer.completionModel().index(row, 0))
+        if self._signature.isVisible() and self._signature.y() > rect.top():
+            self._signature.hide()
 
     def _refresh_completion(self):
         context = self._completion_context
-        if context and context[:3] == self._completion_key() and (self.hasFocus() or self.completer.popup().isVisible()):
+        if (context and context[:3] == self._completion_key()
+                and (self.hasFocus() or self.completer.popup().isVisible())):
             self._trigger_completion(explicit=context[3])
 
     def _delayed_analysis(self):
-        key = self.language, self.document().revision()
+        key = self.language, self._text_revision
         if self._local_completions[0] == key or getattr(self, "_local_analysis_busy", False):
             return
-        source = self.toPlainText()
+        size = self.document().characterCount()
+        if size > 1_000_000:
+            cursor = self.textCursor()
+            pos = cursor.position()
+            cursor.setPosition(max(0, pos - 48000))
+            cursor.setPosition(min(size - 1, pos + 48000), QTextCursor.MoveMode.KeepAnchor)
+            source = cursor.selectedText().replace("\u2029", "\n")
+        else:
+            source = self.toPlainText()
         self._local_analysis_busy = True
+
+        language = self.language_config.name.lower()
 
         def compute():
             analyzer = CodeAnalyzer(key[0])
             analyzer.analyze_code(source)
-            names = sorted({(name.lower(), name) for name in analyzer.get_completion_list()})
-            constructor_types = {}
-            for match in re.finditer(r"\b([^\W\d]\w*)\s*=\s*([A-Za-z_]\w*)\s*\(", source):
-                name, class_name = match.groups()
-                constructor_types.setdefault(name, class_name)
-            return names, constructor_types
+            symbols = Symbols() if language == "python" else index_source(source, language)
+            if language == "python":
+                for match in re.finditer(r"\b([^\W\d]\w*)\s*=\s*([A-Za-z_]\w*)\s*\(", source):
+                    symbols.types.setdefault(*match.groups())
+            names = set(analyzer.get_completion_list()).union(symbols.kinds)
+            return sorted((word.lower(), word) for word in names), symbols, completion.local_members(source)
 
         def ready(result):
+            if sip.isdeleted(self):
+                return
             self._local_analysis_busy = False
-            if key == (self.language, self.document().revision()):
-                self._local_completions = (key, *result)
+            if key == (self.language, self._text_revision):
+                names, self._symbols, self._members = result
+                self._local_completions = (key, names, self._symbols.types)
                 self._refresh_completion()
             elif not self.analysis_timer.isActive():
                 self.analysis_timer.start(450)
 
         from services.background import run_async
-        run_async(compute, on_done=ready, on_error=lambda _: ready(((), {})))
+
+        run_async(compute, on_done=ready, on_error=lambda _: ready(((), Symbols(), {})))
 
     def _get_modern_editor_parent(self):
         p = self.parent()
@@ -1742,7 +2327,11 @@ class CodeEditor(EnhancedTextEdit):
                     else:
                         break
                 if spaces_to_remove > 0:
-                    c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor, spaces_to_remove)
+                    c.movePosition(
+                        QTextCursor.MoveOperation.Right,
+                        QTextCursor.MoveMode.KeepAnchor,
+                        spaces_to_remove,
+                    )
                     c.removeSelectedText()
                 if block == end_block:
                     break
@@ -1798,9 +2387,16 @@ class CodeEditor(EnhancedTextEdit):
             event.accept()
             return
 
-        # 1. Ctrl+Space: автодополнение
+        if self._completion_keypress(event):
+            event.accept()
+            return
         if ctrl and event.key() == Qt.Key.Key_Space:
-            self._trigger_completion(explicit=True)
+            if shift:
+                self._dismiss_completion()
+                self._schedule_signature(explicit=True)
+            else:
+                self._trigger_completion(explicit=True)
+            event.accept()
             return
 
         # 2. Перемещение строк вверх/вниз (Alt+Up, Alt+Down)
@@ -1903,7 +2499,9 @@ class CodeEditor(EnhancedTextEdit):
             if p and hasattr(p, '_run_current_block_shortcut'):
                 p._run_current_block_shortcut()
                 return
-        if ctrl and (event.key() in (Qt.Key.Key_QuoteLeft, Qt.Key.Key_AsciiTilde) or event.text() == '`'):
+        if ctrl and (
+            event.key() in (Qt.Key.Key_QuoteLeft, Qt.Key.Key_AsciiTilde) or event.text() == '`'
+        ):
             win = self.window()
             if hasattr(win, 'toggle_terminal'):
                 win.toggle_terminal()
@@ -1938,11 +2536,9 @@ class CodeEditor(EnhancedTextEdit):
         # 8. Удаление парных скобок и кавычек при Backspace
         if event.key() == Qt.Key.Key_Backspace and not self.textCursor().hasSelection():
             cursor = self.textCursor()
-            block_text = cursor.block().text()
-            pos = cursor.positionInBlock()
-            if 0 < pos < len(block_text):
-                prev_ch = block_text[pos - 1]
-                next_ch = block_text[pos]
+            before, after = self._line_parts()
+            if before and after:
+                prev_ch, next_ch = before[-1], after[0]
                 pairs = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"}
                 if pairs.get(prev_ch) == next_ch:
                     cursor.deletePreviousChar()
@@ -1953,6 +2549,10 @@ class CodeEditor(EnhancedTextEdit):
         # 9. Автозакрытие скобок и пропуск закрывающих
         if getattr(self.language_config, 'brace_auto_close', True):
             if self._handle_auto_closure(event):
+                if event.text() == "(":
+                    self._schedule_signature()
+                elif event.text() == ")":
+                    self._hide_signature()
                 return
 
         # 10. Умные отступы при Enter с расщеплением фигурных скобок
@@ -1960,26 +2560,27 @@ class CodeEditor(EnhancedTextEdit):
             self._handle_smart_indent()
             return
 
-        # 11. Комплитер
-        if self.completer.popup().isVisible():
-            if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Enter, Qt.Key.Key_Return):
-                self._accept_completion()
-                return
-            if event.key() == Qt.Key.Key_Escape:
-                self._dismiss_completion()
-                return
-            if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
-                QtWidgets.QApplication.sendEvent(self.completer.popup(), event)
-                return
-
-        if event.key() == Qt.Key.Key_Escape:
-            self._dismiss_completion()
-
         typed = event.text()
+        # A longer member prefix can be filtered from the complete set returned
+        # after a dot. Do not reuse it for edits elsewhere or a changed receiver.
+        cache_key, cached = self._jedi_cache
+        narrow = (typed and not ctrl and not alt and len(typed) == 1
+                  and (typed.isalnum() or typed == "_") and not self.textCursor().hasSelection()
+                  and cached and cache_key == self._completion_key()
+                  and self._cached_receiver)
         super().keyPressEvent(event)
-        if (typed and (typed[-1].isalnum() or typed[-1] in "_.") and not ctrl
-                or event.key() == Qt.Key.Key_Backspace):
-            self.completion_timer.start(85)
+        if narrow and self.textCursor().position() == cache_key[2] + 1:
+            self._jedi_cache = (self._completion_key(), cached)
+        if not ctrl and typed in ("(", ","):
+            self._schedule_signature()
+        if ctrl or alt or not self.settings.get("auto_completion", True):
+            return
+        trigger = bool(typed and (typed[-1].isalnum() or typed[-1] in "_."))
+        if typed in (" ", ">", "<", ":", "-", "/", "$", "@", "~", chr(96)):
+            before, _ = self._line_parts()
+            trigger = completion.is_trigger(self.language_config.name.lower(), typed, before)
+        if trigger or event.key() == Qt.Key.Key_Backspace:
+            self.completion_timer.start(0 if narrow else 45 if typed == "." else 90)
         elif typed:
             self._dismiss_completion()
 
@@ -1992,9 +2593,8 @@ class CodeEditor(EnhancedTextEdit):
         if char in closing_chars:
             cursor = self.textCursor()
             if not cursor.hasSelection():
-                block_text = cursor.block().text()
-                pos = cursor.positionInBlock()
-                if pos < len(block_text) and block_text[pos] == char:
+                _, after = self._line_parts()
+                if after.startswith(char):
                     cursor.movePosition(QTextCursor.MoveOperation.Right)
                     self.setTextCursor(cursor)
                     return True
@@ -2015,20 +2615,19 @@ class CodeEditor(EnhancedTextEdit):
     def _handle_smart_indent(self):
         """Умное добавление отступов при нажатии Enter с расщеплением фигурных скобок"""
         cursor = self.textCursor()
-        current_block = cursor.block()
-        line_text = current_block.text() if current_block.isValid() else ""
-
-        col = cursor.positionInBlock()
-        prefix = line_text[:col]
+        prefix, suffix = self._line_parts()
         indent = len(prefix) - len(prefix.lstrip(' \t'))
         base_indent = prefix[:indent]
         tab_spaces = ' ' * getattr(self, 'tab_width', 4)
 
         # Расщепление при нажатии Enter между парными скобками: {} или () или []
-        if 0 < col < len(line_text):
-            prev_ch = line_text[col - 1]
-            next_ch = line_text[col]
-            if (prev_ch == '{' and next_ch == '}') or (prev_ch == '(' and next_ch == ')') or (prev_ch == '[' and next_ch == ']'):
+        if prefix and suffix:
+            prev_ch, next_ch = prefix[-1], suffix[0]
+            if (
+                (prev_ch == '{' and next_ch == '}')
+                or (prev_ch == '(' and next_ch == ')')
+                or (prev_ch == '[' and next_ch == ']')
+            ):
                 cursor.beginEditBlock()
                 cursor.insertText('\n' + base_indent + tab_spaces + '\n' + base_indent)
                 cursor.movePosition(QTextCursor.MoveOperation.Up)
@@ -2037,30 +2636,43 @@ class CodeEditor(EnhancedTextEdit):
                 self.setTextCursor(cursor)
                 return
 
-        if getattr(self, 'language_config', None) and getattr(self.language_config, 'auto_indent', False):
+        if getattr(self, 'language_config', None) and getattr(
+            self.language_config, 'auto_indent', False
+        ):
             if prefix.rstrip().endswith((':', '{', '[', '(', '=>')):
                 base_indent += tab_spaces
 
         cursor.insertText('\n' + base_indent)
-    
+
     def set_language(self, language: str):
         """Изменение языка программирования"""
         self.language = language
         self._local_completions = (None, (), {})
+        self._members = {}
+        self._symbols = Symbols()
+        self._recent_completions.clear()
+        self._hide_signature()
         self._dismiss_completion()
         self._jedi_cache = (None, {})
         self.language_config = self._get_language_config(language)
-        self.highlighter = ModernSyntaxHighlighter(self.document(), self.language_config)
+        self.set_syntax_palette(self.settings.get("editor_background", "#1B1A19"))
         self.analysis_timer.start(450)
 
 
 @designer_form
 class ModernCodeEditor(QWidget):
     """Современный редактор кода с поддержкой различных языков и прямоугольного выделения"""
-    
+
     rectangleSelectionActive = pyqtSignal(bool)
-    
-    def __init__(self, parent=None, language: str = "", settings: dict = None, workspace_index=None, extension_manager=None):
+
+    def __init__(
+        self,
+        parent=None,
+        language: str = "",
+        settings: dict = None,
+        workspace_index=None,
+        extension_manager=None,
+    ):
         super().__init__(parent)
         self.language = language
         self.settings = settings or {}
@@ -2069,7 +2681,7 @@ class ModernCodeEditor(QWidget):
         self.file_path = None
         self._markdown_preview = None
         self._markdown_splitter = None
-        
+
         self._setup_ui()
         self._setup_shortcuts()
         self._setup_status_bar()
@@ -2113,7 +2725,7 @@ class ModernCodeEditor(QWidget):
         manager = getattr(self.window(), "file_manager", None)
         if manager is not None:
             manager.open_markdown_file(path)
-    
+
     def set_completion_context(self, workspace_index=None, extension_manager=None):
         self.workspace_index = workspace_index
         self.extension_manager = extension_manager
@@ -2125,9 +2737,14 @@ class ModernCodeEditor(QWidget):
         self._root_layout = QVBoxLayout(self)
         self._root_layout.setContentsMargins(0, 0, 0, 0)
         self._root_layout.setSpacing(0)
-        
+
         # 1. Основной редактор кода
-        self.editor = CodeEditor(language=self.language, settings=self.settings, workspace_index=self.workspace_index, extension_manager=self.extension_manager)
+        self.editor = CodeEditor(
+            language=self.language,
+            settings=self.settings,
+            workspace_index=self.workspace_index,
+            extension_manager=self.extension_manager,
+        )
         self._root_layout.addWidget(self.editor, 1)
 
         # 2. Панель быстрого поиска и замены (Ctrl+F / Ctrl+H)
@@ -2143,10 +2760,11 @@ class ModernCodeEditor(QWidget):
             insert_idx = 1 if (hasattr(self, 'find_bar') and self.find_bar) else 0
             self._root_layout.insertWidget(insert_idx, self.code_lens)
             self.code_radar = self.code_lens  # backwards-compatibility alias
+            self.code_lens.hide()
         except Exception:
             self.code_lens = None
             self.code_radar = None
-    
+
     def _setup_status_bar(self):
         """Настройка компактного статус-бара редактора с переключателем CodeLens."""
         self.status_bar_frame = QFrame()
@@ -2159,8 +2777,6 @@ class ModernCodeEditor(QWidget):
 
         self.status_bar = QLabel()
         self.status_bar.setObjectName("editorStatusBar")
-        sb_layout.addWidget(self.status_bar)
-
         sb_layout.addStretch(1)
 
         # Центральная часть: индикатор занятости (stop_busy_indicator / start_busy_indicator)
@@ -2171,6 +2787,7 @@ class ModernCodeEditor(QWidget):
 
         try:
             from widgets.LoadingSpinner import MiniSpinner
+
             self.editor_spinner = MiniSpinner(self.center_status_widget)
             self.editor_spinner.hide()
             center_layout.addWidget(self.editor_spinner)
@@ -2184,8 +2801,6 @@ class ModernCodeEditor(QWidget):
         self.center_status_label.setObjectName("editorCenterStatus")
         center_layout.addWidget(self.center_status_label)
         sb_layout.addWidget(self.center_status_widget)
-
-        sb_layout.addStretch(1)
 
         # 1. Action: Clean Code Menu
         self.clean_code_btn = QtWidgets.QToolButton()
@@ -2204,11 +2819,14 @@ class ModernCodeEditor(QWidget):
 
         clean_menu.addSeparator()
         act_strip_comments = clean_menu.addAction("Удалить все комментарии из файла")
-        act_strip_comments.setToolTip("Убрать построчные и блочные комментарии, не затрагивая строковые литералы")
+        act_strip_comments.setToolTip(
+            "Убрать построчные и блочные комментарии, не затрагивая строковые литералы"
+        )
         act_strip_comments.triggered.connect(self.remove_all_comments)
 
         self.clean_code_btn.setMenu(clean_menu)
-        sb_layout.addWidget(self.clean_code_btn)
+        self.clean_code_btn.setParent(self)
+        self.clean_code_btn.hide()
 
         # 2. Action: Documentation Menu
         self.docstring_btn = QtWidgets.QToolButton()
@@ -2226,15 +2844,13 @@ class ModernCodeEditor(QWidget):
         act_doc_all.triggered.connect(self.generate_docstrings_entire_file)
 
         self.docstring_btn.setMenu(doc_menu)
-        sb_layout.addWidget(self.docstring_btn)
+        self.docstring_btn.setParent(self)
+        self.docstring_btn.hide()
 
-        # 3. Action: CodeLens Toggle
-        self.lens_toggle_btn = QtWidgets.QToolButton()
-        self.lens_toggle_btn.setObjectName("lensToggleBtn")
-        self.lens_toggle_btn.setText("CodeLens")
-        self.lens_toggle_btn.setToolTip("Включить / скрыть панель CodeLens и экспресс-действий (Ctrl+Shift+B)")
-        self.lens_toggle_btn.clicked.connect(self.toggle_code_lens)
-        sb_layout.addWidget(self.lens_toggle_btn)
+        sb_layout.addWidget(self.status_bar)
+        self.language_label = QLabel()
+        self.language_label.setObjectName("editorCenterStatus")
+        sb_layout.addWidget(self.language_label)
 
         self._root_layout.addWidget(self.status_bar_frame, 0)
 
@@ -2242,31 +2858,47 @@ class ModernCodeEditor(QWidget):
         self.editor.cursorPositionChanged.connect(self.update_status_bar)
         self.editor.textChanged.connect(self.update_status_bar)
         self.editor.rectangleSelectionChanged.connect(self._on_rectangle_selection_status)
-    
+
     def _on_rectangle_selection_status(self, active: bool):
         """Обновление статуса прямоугольного выделения"""
         self.rectangleSelectionActive.emit(active)
         self.update_status_bar()
-    
+
     def update_status_bar(self):
         """Обновление статус-бара"""
         cursor = self.editor.textCursor()
         line = cursor.blockNumber() + 1
         column = cursor.positionInBlock() + 1
         lines = self.editor.document().blockCount()
-        
+
         # Информация о выделении
-        if self.editor.selection_mode == SelectionMode.RECTANGLE and self.editor.rectangle_selections:
+        if (
+            self.editor.selection_mode == SelectionMode.RECTANGLE
+            and self.editor.rectangle_selections
+        ):
             rect_info = f" [RECT: {len(self.editor.rectangle_selections)} lines]"
         else:
             rect_info = ""
-        
+
         # Информация о режиме
         mode = "RECT" if self.editor.selection_mode == SelectionMode.RECTANGLE else "INS"
-        wrap_info = " | Wrap: ON" if self.editor.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth else ""
-        
-        self.status_bar.setText(f"Ln {line}, Col {column} | Lines: {lines} | Mode: {mode}{rect_info}{wrap_info}")
-    
+        wrap_info = (
+            " | Wrap: ON"
+            if self.editor.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth
+            else ""
+        )
+
+        encoding = getattr(getattr(self, "_text_file_format", None), "encoding", "utf-8")
+        self.status_bar.setText(
+            f"Стр {line}, стлб {column}   {encoding.upper()}{rect_info}{wrap_info}"
+        )
+        self.status_bar.setToolTip(f"Строк: {lines} · Режим: {mode}")
+        self.language_label.setText(
+            {"py": "Python", "python": "Python"}.get(
+                str(self.language).lower(), str(self.language or "")
+            )
+        )
+
     def _setup_shortcuts(self):
         """Настройка горячих клавиш с контекстом WidgetWithChildrenShortcut"""
         shortcuts = {
@@ -2300,7 +2932,7 @@ class ModernCodeEditor(QWidget):
             "Alt+V": self._paste_rectangle,
             "Alt+Delete": self._delete_rectangle,
         }
-        
+
         self._shortcuts = []
         for key_sequence, callback in shortcuts.items():
             sc = QShortcut(QKeySequence(key_sequence), self)
@@ -2339,7 +2971,11 @@ class ModernCodeEditor(QWidget):
 
     def toggle_word_wrap(self):
         current_mode = self.editor.lineWrapMode()
-        new_mode = QPlainTextEdit.LineWrapMode.NoWrap if current_mode == QPlainTextEdit.LineWrapMode.WidgetWidth else QPlainTextEdit.LineWrapMode.WidgetWidth
+        new_mode = (
+            QPlainTextEdit.LineWrapMode.NoWrap
+            if current_mode == QPlainTextEdit.LineWrapMode.WidgetWidth
+            else QPlainTextEdit.LineWrapMode.WidgetWidth
+        )
         self.editor.setLineWrapMode(new_mode)
         self.update_status_bar()
 
@@ -2381,7 +3017,7 @@ class ModernCodeEditor(QWidget):
 
     def setFocus(self, reason=Qt.FocusReason.OtherFocusReason):
         self.editor.setFocus(reason)
-    
+
     def format_entire_file(self):
         if hasattr(self, 'code_lens') and self.code_lens:
             self.code_lens.format_entire_file()
@@ -2472,14 +3108,15 @@ class ModernCodeEditor(QWidget):
         """Подсветка нижней строки статуса при сохранении/запуске."""
         try:
             from widgets.animations import flash
+
             frame = getattr(self, 'status_bar_frame', None)
             if frame is not None:
                 flash(frame, color=color)
         except Exception:
             pass
-    
+
     def _toggle_comment(self):
-        """Комментирование / раскомментирование строк (Bash/Vim-style, как в VS Code).
+        """Комментирование / раскомментирование строк (Bash/Vim-style).
 
         Выбранные строки обрабатываются целиком: если ВСЕ непустые строки уже
         закомментированы — комментарий снимается, иначе комментарий добавляется
@@ -2510,15 +3147,13 @@ class ModernCodeEditor(QWidget):
                 indent = _leading_ws(text)
                 body = text[indent:]
                 if body.startswith(comment_char):
-                    body = body[len(comment_char):]
+                    body = body[len(comment_char) :]
                     # Убираем ровно один пробел, который добавляли при комментировании.
                     if body.startswith(' '):
                         body = body[1:]
                 new_texts.append(text[:indent] + body)
         else:
-            min_indent = min(
-                (_leading_ws(t) for t in block_texts if t.strip()), default=0
-            )
+            min_indent = min((_leading_ws(t) for t in block_texts if t.strip()), default=0)
             for text in block_texts:
                 if not text.strip():
                     new_texts.append(text)
@@ -2529,14 +3164,16 @@ class ModernCodeEditor(QWidget):
                 new_texts.append(' ' * (min_indent + rel) + comment_char + ' ' + body)
 
         lines = self.editor._document_lines()
-        lines[first:last + 1] = new_texts
+        lines[first : last + 1] = new_texts
         anchor_col = cursor.positionInBlock()
         had_selection = cursor.hasSelection()
         self.editor._replace_document_lines(
-            lines, first, min(anchor_col, len(new_texts[0]) if new_texts else 0),
+            lines,
+            first,
+            min(anchor_col, len(new_texts[0]) if new_texts else 0),
             select_blocks=(first, last) if had_selection else None,
         )
-    
+
     def _duplicate_line(self):
         """Дублирование текущей строки/блока (VS Code semantics)."""
         self.editor._duplicate_block_down()
@@ -2544,11 +3181,11 @@ class ModernCodeEditor(QWidget):
     def _delete_line(self):
         """Удаление текущей строки/блока."""
         self.editor._delete_block()
-    
+
     def _start_rectangle_selection(self):
         """Начало прямоугольного выделения (обрабатывается в mousePressEvent)"""
         pass
-    
+
     def _cancel_rectangle_selection(self):
         """Отмена прямоугольного выделения"""
         self.editor.selection_mode = SelectionMode.NORMAL
@@ -2557,26 +3194,26 @@ class ModernCodeEditor(QWidget):
         self.editor.setExtraSelections([])
         self.rectangleSelectionActive.emit(False)
         self.update_status_bar()
-    
+
     def _copy_rectangle(self):
         """Копирование прямоугольного выделения"""
         self.editor.copy_rectangle_selection()
-    
+
     def _cut_rectangle(self):
         """Вырезание прямоугольного выделения"""
         self.editor.cut_rectangle_selection()
-    
+
     def _paste_rectangle(self):
         """Вставка в прямоугольное выделение"""
         clipboard = QApplication.clipboard()
         text = clipboard.text()
         if text and self.editor.selection_mode == SelectionMode.RECTANGLE:
             self.editor.insert_text_in_rectangle(text)
-    
+
     def _delete_rectangle(self):
         """Удаление прямоугольного выделения"""
         self.editor.delete_rectangle_selection()
-    
+
     def set_file_path(self, file_path: str, *, snapshot=..., text_format=None):
         """Установка пути к файлу и автоматическое определение языка"""
         self.file_path = Path(file_path)
@@ -2594,28 +3231,33 @@ class ModernCodeEditor(QWidget):
                     _, text_format = decode_text_file(data)
         self._disk_snapshot = snapshot
         self._text_file_format = text_format
-        
+        self.update_status_bar()
+
         language = LanguageProviderFactory.language_for_path(self.file_path)
         if language and language != self.language:
             self.set_language(language)
 
         try:
             from core.code_analysis.service import UnifiedCodeAnalysisService
-            UnifiedCodeAnalysisService.get_instance().on_document_opened(str(self.file_path), self.get_code())
+
+            UnifiedCodeAnalysisService.get_instance().on_document_opened(
+                str(self.file_path), self.get_code()
+            )
         except Exception:
             pass
-    
+
     def set_language_by_extension(self, extension: str):
         """Установка языка по расширению файла"""
         provider = LanguageProviderFactory.get_provider_by_extension(extension)
         if provider:
             self.set_language(extension.lstrip("."))
-    
+
     def set_language(self, language: str):
         """Явная установка языка"""
         self.language = language
         self.editor.set_language(language)
-    
+        self.update_status_bar()
+
     def get_file_path(self) -> Optional[Path]:
         return self.file_path
 
@@ -2635,12 +3277,26 @@ class ModernCodeEditor(QWidget):
                 return False
             # Never overwrite a binary file with UTF-8 text.
             suffix = self.file_path.suffix.lower()
-            if suffix in {".bin", ".exe", ".out", ".dll", ".so", ".dylib",
-                          ".elf", ".hex", ".rom", ".img", ".iso", ".dat"}:
+            if suffix in {
+                ".bin",
+                ".exe",
+                ".out",
+                ".dll",
+                ".so",
+                ".dylib",
+                ".elf",
+                ".hex",
+                ".rom",
+                ".img",
+                ".iso",
+                ".dat",
+            }:
                 return False
             expected = getattr(self, "_disk_snapshot", None)
             if snapshot_file(self.file_path) != expected:
-                self.last_save_error = "Файл изменён на диске. Сохраните правки через «Сохранить как»."
+                self.last_save_error = (
+                    "Файл изменён на диске. Сохраните правки через «Сохранить как»."
+                )
                 return False
             if suffix in {".py", ".pyw", ".pyi"} and getattr(self, "code_lens", None):
                 from utils.settings_manager import get_settings_manager
@@ -2668,7 +3324,9 @@ class ModernCodeEditor(QWidget):
                 return False
             if snapshot_file(self.file_path) != expected:
                 target.cancelWriting()
-                self.last_save_error = "Файл изменился во время записи. Сохраните правки через «Сохранить как»."
+                self.last_save_error = (
+                    "Файл изменился во время записи. Сохраните правки через «Сохранить как»."
+                )
                 return False
             if not target.commit():
                 self.last_save_error = target.errorString()
@@ -2681,6 +3339,7 @@ class ModernCodeEditor(QWidget):
             if notify_lsp:
                 try:
                     from core.code_analysis.service import UnifiedCodeAnalysisService
+
                     UnifiedCodeAnalysisService.get_instance().on_document_saved(str(self.file_path))
                 except Exception:
                     pass
@@ -2711,7 +3370,9 @@ class ModernCodeEditor(QWidget):
                 self._text_file_format = original_format
                 return False
             if not same_file:
-                self.set_file_path(file_path, snapshot=self._disk_snapshot, text_format=self._text_file_format)
+                self.set_file_path(
+                    file_path, snapshot=self._disk_snapshot, text_format=self._text_file_format
+                )
             return True
         except Exception as e:
             self.file_path = original_path
@@ -2720,10 +3381,10 @@ class ModernCodeEditor(QWidget):
             self.last_save_error = str(e)
             logger.exception("Save as error")
             return False
-    
+
     def get_code(self) -> str:
         return self.editor.toPlainText()
-    
+
     def set_code(self, code: str):
         self.editor.setPlainText(code)
         # The editor already types with the configured font, so re-formatting
@@ -2734,8 +3395,9 @@ class ModernCodeEditor(QWidget):
         current_size = self.editor.font().pointSize()
         if current_size <= 0:
             current_size = self.editor.font().pixelSize()
-        desired = int(self.settings.get("editor_font_size",
-                                        self.settings.get("fontsize", 13)) or 13)
+        desired = int(
+            self.settings.get("editor_font_size", self.settings.get("fontsize", 13)) or 13
+        )
         if current_size <= 0:
             current_size = desired
         if current_size != desired:
@@ -2769,7 +3431,8 @@ class ModernCodeEditor(QWidget):
             position = end
             if position < len(content):
                 self.center_status_label.setText(
-                    f"Загрузка {self.file_path.name}: {position * 100 // len(content)}%")
+                    f"Загрузка {self.file_path.name}: {position * 100 // len(content)}%"
+                )
                 return
             timer.stop()
             timer.deleteLater()
@@ -2782,8 +3445,10 @@ class ModernCodeEditor(QWidget):
             self.stop_busy_indicator("Готово · подсветка отключена для большого файла")
             try:
                 from core.code_analysis.service import UnifiedCodeAnalysisService
+
                 UnifiedCodeAnalysisService.get_instance().on_document_opened(
-                    str(self.file_path), content)
+                    str(self.file_path), content
+                )
             except Exception:
                 pass
 
@@ -2794,7 +3459,6 @@ class ModernCodeEditor(QWidget):
         if hasattr(self.editor, "document") and self.editor.document():
             return self.editor.document().isModified()
         return False
-
 
 
 logger = get_logger("QCodeEditor")

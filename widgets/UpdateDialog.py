@@ -10,6 +10,7 @@ Two paths are supported (see :mod:`services.updater`):
 """
 from __future__ import annotations
 from ui.designer import designer_form
+from design.icons import IconLabel
 
 from pathlib import Path
 from typing import Optional
@@ -81,10 +82,7 @@ class UpdateDialog(QtWidgets.QDialog):
 
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(14)
-        icon_label = QtWidgets.QLabel()
-        icon = _app_icon()
-        if icon is not None:
-            icon_label.setPixmap(icon.pixmap(44, 44))
+        icon_label = IconLabel(44, _app_icon())
         icon_label.setFixedSize(44, 44)
         header.addWidget(icon_label)
         titles = QtWidgets.QVBoxLayout()
@@ -429,7 +427,7 @@ class UpdateDialog(QtWidgets.QDialog):
 
 
 def _app_icon() -> Optional[QtGui.QIcon]:
-    path = Path(__file__).resolve().parent.parent / "src" / "icon_app_128.png"
+    path = Path(__file__).resolve().parent.parent / "src" / "icon_app_256.png"
     if not path.exists():
         path = path.with_name("icon_app.png")
     if path.exists():

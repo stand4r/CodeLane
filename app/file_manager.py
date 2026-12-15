@@ -73,6 +73,14 @@ class FileManager:
                 self.open_image_file(path_str)
                 return
 
+            if suffix in {".mp4", ".m4v", ".mkv", ".mov", ".webm", ".avi", ".wmv", ".mpeg", ".mpg", ".ogv", ".m2ts"}:
+                from widgets.VideoViewerWidget import VideoViewerWidget
+                viewer = VideoViewerWidget(path_str, self.main_window)
+                tabs = self.main_window.active_tab_widget
+                tabs.setCurrentIndex(tabs.addTab(viewer, file_path_obj.name))
+                self._register_file_open(path_str)
+                return
+
             if self._is_binary_file(file_path_obj, suffix):
                 self.open_binary_file(path_str)
                 return
@@ -273,13 +281,26 @@ class FileManager:
         except Exception as e:
             CustomDialog(f"Ошибка открытия изображения: {str(e)}").exec()
 
-    def open_document_file(self, file_path: str):
+    def open_document_file(self, file_path: str, *, edit=False):
         """Open a native Office document tab."""
         viewer = DocumentViewerWidget(file_path, self.main_window)
+        viewer.edit_when_ready = edit
         viewer.file_path = Path(file_path)
         index = self.main_window.active_tab_widget.addTab(viewer, Path(file_path).name)
         self.main_window.active_tab_widget.setCurrentIndex(index)
+        viewer.modified.connect(lambda state: self.main_window.on_editor_modification_changed(viewer, state))
+        viewer.path_changed.connect(lambda old, new: self._document_renamed(viewer, old, new))
+        self._register_file_open(str(file_path))
         self.app_manager.logger.info("Opened office document: %s", file_path)
+
+    def _document_renamed(self, viewer, old, new):
+        group, index = self.main_window.find_tab_for_widget(viewer)
+        if group is not None:
+            group.setTabText(index, Path(new).name)
+            group.setTabToolTip(index, new)
+        if old in self.app_manager.session_files:
+            self.app_manager.session_files.remove(old)
+        self._register_file_open(new)
 
     def open_binary_file(self, file_path: str):
         """Open a binary file in a read-only hex editor tab."""
@@ -310,6 +331,8 @@ class FileManager:
         saveRecent(self.app_manager.recent_files)
 
     def save_file(self, editor) -> bool:
+        if isinstance(editor, DocumentViewerWidget):
+            return editor.save_file()
         if self.main_window.is_special_widget(editor) or isinstance(editor, HexViewer):
             return False
         if not hasattr(editor, 'save_file'):
@@ -322,7 +345,10 @@ class FileManager:
     def _save_group_files(self, group):
         for i in range(group.count()):
             editor = group.widget(i)
-            if not self.main_window.is_special_widget(editor) and self.save_file(editor):
+            if isinstance(editor, DocumentViewerWidget):
+                if editor.is_modified():
+                    editor.save_file()
+            elif not self.main_window.is_special_widget(editor) and self.save_file(editor):
                 self.main_window.remove_unsaved_marker(i, group=group)
 
     def save_all_files(self):
@@ -336,6 +362,7 @@ class FileManager:
             from widgets.PDFViewerWidget import PDFViewerWidget
 
             pdf_viewer = PDFViewerWidget(self.main_window)
+            pdf_viewer.file_path = Path(file_path)
             file_name = Path(file_path).name
             tab_index = self.main_window.active_tab_widget.addTab(pdf_viewer, file_name)
             self.main_window.active_tab_widget.setCurrentIndex(tab_index)
@@ -343,8 +370,7 @@ class FileManager:
             # size to calculate fit-width instead of starting at 100%.
             pdf_viewer.open_pdf(file_path)
 
-            if file_path not in self.app_manager.session_files:
-                self.app_manager.session_files.append(file_path)
+            self._register_file_open(str(file_path))
 
         except Exception as e:
             CustomDialog(f"Ошибка открытия PDF: {str(e)}").exec()

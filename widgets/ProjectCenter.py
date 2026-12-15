@@ -13,7 +13,10 @@ from core.project_tasks import Task, TaskAnchor, TaskStore
 from core.run_profiles import RunProfileError, load_profiles
 from core.subprocess_utils import run_hidden
 from widgets.TodoPanel import CheckCircleButton
-from design.icons import line_icon
+from design.icons import IconLabel, line_icon, git_icon
+from design.brand_mark import KvelyraMark
+from design.file_icons import file_icon
+from widgets.StartPage import FittedLabel, StartBanner, scale_px, start_page
 
 
 @designer_form
@@ -24,6 +27,7 @@ class _ClickableLabel(QtWidgets.QLabel):
         super().__init__(text, parent)
         self.setObjectName(object_name)
         self._hot = False
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.setWordWrap(True)
 
     def set_hot(self, hot: bool):
@@ -72,9 +76,10 @@ class CenterTaskRow(QtWidgets.QFrame):
         layout.addWidget(self.check_circle, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         title = _ClickableLabel(task.title, "centerTaskTitle", self)
+        title.setMinimumWidth(0)
+        title.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
         title.setProperty("done", "true" if task.is_done else "false")
         font = title.font()
-        font.setPointSize(10)
         if task.is_done:
             font.setStrikeOut(True)
         elif task.status == "doing":
@@ -185,15 +190,13 @@ class CenterGitChangeRow(QtWidgets.QFrame):
         layout.setContentsMargins(8, 5, 8, 5)
         layout.setSpacing(8)
 
+        layout.addWidget(IconLabel(scale_px(16), file_icon(self._rel_path)))
+        name = FittedLabel("centerGitFileName", Path(self._rel_path).name or self._rel_path, middle=True)
+        name.setToolTip(self._rel_path)
+        layout.addWidget(name, 1)
         badge = QtWidgets.QLabel(badge_text)
         badge.setObjectName(badge_name)
-        layout.addWidget(badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
-
-        name = QtWidgets.QLabel(Path(self._rel_path).name or self._rel_path)
-        name.setObjectName("centerGitFileName")
-        name.setWordWrap(False)
-        name.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        layout.addWidget(name, 1, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(badge)
 
     def enterEvent(self, event: QtCore.QEvent):
         self.setProperty("hover", "true")
@@ -213,6 +216,14 @@ class CenterGitChangeRow(QtWidgets.QFrame):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+
+class _RunButton(QtWidgets.QPushButton):
+    def event(self, event):
+        result = super().event(event)
+        if event.type() in (QtCore.QEvent.Type.Show, QtCore.QEvent.Type.PaletteChange):
+            self.setIcon(line_icon("play", self.palette().buttonText().color().name()))
+        return result
 
 
 @designer_form
@@ -238,8 +249,6 @@ class ProjectCenter(QtWidgets.QWidget):
         self.on_show_analysis = None
         self.analysis_snapshot = None
         self._path_full = ""
-        self._task_summary_full = ""
-        self._task_summary_compact = ""
         self._stacked_cards = None
         self._tall_tasks = False
         self._card_task: QtWidgets.QFrame | None = None
@@ -251,217 +260,173 @@ class ProjectCenter(QtWidgets.QWidget):
     def _build_ui(self):
         self.setObjectName("projectCenter")
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QtWidgets.QScrollArea()
-        scroll.setObjectName("projectCenterScroll")
-        scroll.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        scroll.viewport().setObjectName("projectCenterViewport")
-        scroll.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        outer.addWidget(scroll)
-        body = QtWidgets.QWidget()
-        body.setObjectName("projectCenterBody")
-        body.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        scroll.setWidget(body)
-        page = QtWidgets.QVBoxLayout(body)
-        page.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetMinAndMaxSize)
-        page.setContentsMargins(22, 20, 22, 22)
-        page.setSpacing(12)
-
-        header = QtWidgets.QHBoxLayout()
-        header.setSpacing(10)
-        self.title = self._label("Центр проекта", "centerTitle")
-        self.title.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.title.setMinimumWidth(90)
-        self.title.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
-        header.addWidget(self.title)
-        self.path_label = self._label("", "centerMuted")
+        page = start_page(self, 970)
+        self.banner = StartBanner()
+        hero = QtWidgets.QHBoxLayout(self.banner)
+        hero.setContentsMargins(0, 0, 0, 0)
+        hero.setSpacing(0)
+        intro = QtWidgets.QVBoxLayout()
+        intro.setSpacing(0)
+        intro.addStretch()
+        brand = QtWidgets.QHBoxLayout()
+        brand.setSpacing(scale_px(9))
+        brand.addWidget(KvelyraMark(height=scale_px(22)))
+        brand.addWidget(self._label("ЦЕНТР ПРОЕКТА", "centerOverline"))
+        brand.addStretch()
+        intro.addLayout(brand)
+        intro.addSpacing(scale_px(8))
+        self.title = FittedLabel("centerTitle", "Центр проекта")
+        self._apply_title_font()
+        intro.addWidget(self.title)
+        intro.addSpacing(scale_px(5))
+        self.path_label = FittedLabel("centerPath", middle=True)
         self.path_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.path_label.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred
-        )
-        self.path_label.setMinimumWidth(48)
-        header.addWidget(self.path_label, 1)
-        self.analysis_button = QtWidgets.QPushButton("Анализ проекта")
-        self.analysis_button.setIcon(line_icon("sliders"))
-        self.analysis_button.clicked.connect(lambda: self._invoke(self.on_show_analysis))
-        header.addWidget(self.analysis_button)
-        refresh = QtWidgets.QPushButton("Обновить")
-        refresh.setObjectName("centerRefreshButton")
-        refresh.setIcon(line_icon("refresh"))
-        refresh.clicked.connect(self.refresh)
-        header.addWidget(refresh, 0, QtCore.Qt.AlignmentFlag.AlignRight)
-        page.addLayout(header)
+        intro.addWidget(self.path_label)
+        intro.addSpacing(scale_px(23))
+        actions = QtWidgets.QHBoxLayout()
+        actions.setSpacing(scale_px(10))
+        self.run_button = self._button("Запустить   F5", "play", "on_run", "primaryCenterButton")
+        self.run_button.setToolTip("Запустить проект (F5)")
+        actions.addWidget(self.run_button)
+        self.open_button = self._button("Найти файл", "search", "on_quick_open", "centerOpen")
+        self.open_button.setToolTip("Найти файл (Ctrl+P)")
+        actions.addWidget(self.open_button)
+        actions.addStretch()
+        intro.addLayout(actions)
+        intro.addStretch()
+        hero.addLayout(intro, 52)
+        hero.addStretch(48)
+        page.addWidget(self.banner)
 
-        summary_card, summary = self._card()
-        metrics_primary = QtWidgets.QGridLayout()
-        metrics_primary.setHorizontalSpacing(16)
-        metrics_primary.setVerticalSpacing(0)
-        metrics_primary.setColumnStretch(0, 1)
-        metrics_primary.setColumnStretch(1, 1)
-        metrics_primary.setColumnStretch(2, 1)
-        self.summary_tasks = self._metric_grid(metrics_primary, 0, 0, "ЗАДАЧИ")
-        self.summary_git = self._metric_grid(metrics_primary, 0, 1, "ВЕТКА GIT")
-        self.summary_changes = self._metric_grid(metrics_primary, 0, 2, "ИЗМЕНЕНИЯ")
-        summary.addLayout(metrics_primary)
+        self.card_grid = QtWidgets.QGridLayout()
+        self.card_grid.setHorizontalSpacing(scale_px(44))
+        self.card_grid.setVerticalSpacing(scale_px(24))
+        self.card_grid.setColumnStretch(0, 1)
+        self.card_grid.setColumnStretch(1, 1)
+        page.addLayout(self.card_grid)
 
-        self.analysis_section = QtWidgets.QWidget()
-        self.analysis_section.setObjectName("centerMetricCell")
-        analysis_layout = QtWidgets.QVBoxLayout(self.analysis_section)
-        analysis_layout.setContentsMargins(0, 0, 0, 0)
-        analysis_layout.setSpacing(8)
-        divider = QtWidgets.QFrame()
-        divider.setObjectName("centerSummaryDivider")
-        divider.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        divider.setFixedHeight(1)
-        analysis_layout.addWidget(divider)
-
-        metrics_analysis = QtWidgets.QGridLayout()
-        metrics_analysis.setHorizontalSpacing(16)
-        metrics_analysis.setVerticalSpacing(10)
-        self.analysis_grid = metrics_analysis
-        self.summary_files = self._metric_grid(metrics_analysis, 0, 0, "ФАЙЛОВ")
-        self.summary_lines = self._metric_grid(metrics_analysis, 0, 1, "СТРОК КОДА")
-        self.summary_functions = self._metric_grid(metrics_analysis, 1, 0, "ФУНКЦИЙ")
-        self.summary_classes = self._metric_grid(metrics_analysis, 1, 1, "КЛАССОВ")
-        self.analysis_cells = [metrics_analysis.itemAt(i).layout() for i in range(4)]
-        for value in (
-            self.summary_files,
-            self.summary_lines,
-            self.summary_functions,
-            self.summary_classes,
-        ):
-            value.setToolTip("Данные анализатора проекта · нажмите, чтобы открыть анализ")
-            value.setObjectName("centerAnalysisValue")
-            value.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-            value.mouseReleaseEvent = self._analysis_metric_click(value.mouseReleaseEvent)
-        analysis_layout.addLayout(metrics_analysis)
-        summary.addWidget(self.analysis_section)
-        self.analysis_section.hide()
-        page.addWidget(summary_card)
-
-        grid = QtWidgets.QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        self.card_grid = grid
-
-        task_card, task_layout = self._card("Текущая работа")
-        self._card_task = task_card
+        self._card_task, task_layout, heading = self._section("Задачи", "nav-todo")
+        self.summary_tasks = FittedLabel("centerMuted")
+        self.summary_tasks.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        heading.addWidget(self.summary_tasks, 1)
+        self.tasks_button = self._button("", "chevron-right", "on_tasks", "centerIcon", "Все задачи")
+        heading.addWidget(self.tasks_button)
         self.task_list = QtWidgets.QVBoxLayout()
-        self.task_list.setSpacing(6)
+        self.task_list.setSpacing(scale_px(2))
         task_layout.addLayout(self.task_list)
-        task_row = QtWidgets.QHBoxLayout()
         self.quick_task = QtWidgets.QLineEdit()
         self.quick_task.setPlaceholderText("Новая задача…")
+        self.quick_task.setAccessibleName("Новая задача")
         add = self.quick_task.addAction(line_icon("add"), QtWidgets.QLineEdit.ActionPosition.LeadingPosition)
         add.setToolTip("Добавить задачу (Enter)")
         add.triggered.connect(self._add_task)
         self.quick_task.returnPressed.connect(self._add_task)
-        task_layout.addStretch()
         task_layout.addWidget(self.quick_task)
-        self.tasks_button = QtWidgets.QPushButton("Все задачи")
-        self.tasks_button.clicked.connect(lambda: self._invoke(self.on_tasks))
-        task_row.addWidget(self.tasks_button)
-        self.scenario_button = QtWidgets.QPushButton("Сценарий")
-        self.scenario_button.clicked.connect(lambda: self._invoke(self.on_scenario))
-        task_row.addWidget(self.scenario_button)
-        task_row.addStretch()
-        task_layout.addLayout(task_row)
-        grid.addWidget(task_card, 0, 0)
+        task_layout.addStretch()
 
-        git_card, git_layout = self._card("Репозиторий")
-        self._card_git = git_card
-        self.git_state = self._label("", "centerValue")
+        self._card_git, git_layout, heading = self._section("Изменения", "git")
+        self.summary_changes = self._label("—", "centerCount")
+        heading.addWidget(self.summary_changes)
+        self.summary_git = FittedLabel("centerBranch", middle=True)
+        self.summary_git.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        heading.addWidget(self.summary_git, 1)
+        self.git_button = self._button("", "chevron-right", "on_git", "centerIcon", "Открыть Git")
+        heading.addWidget(self.git_button)
+        self.git_state = self._label("", "centerMuted")
         self.git_state.setWordWrap(True)
         git_layout.addWidget(self.git_state)
         self.git_changes = QtWidgets.QVBoxLayout()
-        self.git_changes.setSpacing(6)
+        self.git_changes.setSpacing(scale_px(2))
         git_layout.addLayout(self.git_changes)
         git_layout.addStretch()
-        self.git_button = QtWidgets.QPushButton("Открыть Git")
-        self.git_button.clicked.connect(lambda: self._invoke(self.on_git))
-        git_layout.addWidget(self.git_button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
-        grid.addWidget(git_card, 0, 1)
 
-        run_card, run_layout = self._card("Запуск проекта")
-        self._card_run = run_card
+        self._card_run, run_layout, heading = self._section("Профиль запуска", "code")
+        heading.addStretch()
+        heading.addWidget(self._button("", "sliders", "on_run_settings", "centerIcon", "Настроить запуск"))
         self.run_profile_pill = QtWidgets.QFrame()
         self.run_profile_pill.setObjectName("centerRunProfilePill")
-        self.run_profile_pill.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-        pill_layout = QtWidgets.QHBoxLayout(self.run_profile_pill)
-        pill_layout.setContentsMargins(10, 8, 10, 8)
-        pill_layout.setSpacing(10)
-        self.run_badge = QtWidgets.QLabel("F5")
-        self.run_badge.setObjectName("centerRunBadge")
-        pill_layout.addWidget(self.run_badge, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-        run_text = QtWidgets.QVBoxLayout()
-        run_text.setSpacing(2)
-        self.run_profile_name = self._label("—", "centerRunProfileName")
-        self.run_command_label = self._label("", "centerRunCommand")
-        self.run_command_label.setWordWrap(True)
-        self.run_command_label.setTextInteractionFlags(
-            QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        run_text.addWidget(self.run_profile_name)
-        run_text.addWidget(self.run_command_label)
-        pill_layout.addLayout(run_text, 1)
+        pill = QtWidgets.QVBoxLayout(self.run_profile_pill)
+        pill.setContentsMargins(scale_px(12), scale_px(9), scale_px(12), scale_px(9))
+        pill.setSpacing(scale_px(5))
+        self.run_profile_name = FittedLabel("centerRunProfileName")
+        self.run_command_label = FittedLabel("centerRunCommand", middle=True)
+        self.run_command_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        pill.addWidget(self.run_profile_name)
+        pill.addWidget(self.run_command_label)
         run_layout.addWidget(self.run_profile_pill)
-        self.run_empty_hint = self._label("", "centerMuted")
-        self.run_empty_hint.setWordWrap(True)
+        self.run_empty_hint = self._button("Настроить запуск", "add", "on_run_settings", "centerEmptyAction")
         run_layout.addWidget(self.run_empty_hint)
-        run_row = QtWidgets.QHBoxLayout()
-        run_row.setSpacing(8)
-        run_button = QtWidgets.QPushButton("Запустить")
-        run_button.setObjectName("primaryCenterButton")
-        run_button.clicked.connect(lambda: self._invoke(self.on_run))
-        run_row.addWidget(run_button)
-        run_settings = QtWidgets.QPushButton("Настроить")
-        run_settings.setObjectName("centerRunSecondaryButton")
-        run_settings.setToolTip("Открыть редактор профилей run.json")
-        run_settings.clicked.connect(lambda: self._invoke(self.on_run_settings))
-        run_row.addWidget(run_settings)
-        run_row.addStretch()
         run_layout.addStretch()
-        run_layout.addLayout(run_row)
-        grid.addWidget(run_card, 1, 0)
 
-        tools_card, tools_layout = self._card("Инструменты разработки")
-        self._card_tools = tools_card
-        tools_row = QtWidgets.QHBoxLayout()
-        quick_open = QtWidgets.QPushButton("Найти файл")
-        quick_open.setIcon(line_icon("search"))
-        quick_open.clicked.connect(lambda: self._invoke(self.on_quick_open))
-        tools_row.addWidget(quick_open)
-        analyzers = QtWidgets.QPushButton("Анализаторы")
-        analyzers.setIcon(line_icon("sliders"))
-        analyzers.clicked.connect(lambda: self._invoke(self.on_analyzers))
-        tools_row.addWidget(analyzers)
-        tools_layout.addLayout(tools_row)
-        tools_row = QtWidgets.QHBoxLayout()
-        terminal = QtWidgets.QPushButton("Терминал")
-        terminal.setIcon(line_icon("terminal"))
-        terminal.clicked.connect(lambda: self._invoke(self.on_terminal))
-        tools_row.addWidget(terminal)
-        tasks = QtWidgets.QPushButton("Задачи")
-        tasks.setIcon(line_icon("checklist"))
-        tasks.clicked.connect(lambda: self._invoke(self.on_tasks))
-        tools_row.addWidget(tasks)
-        tools_layout.addLayout(tools_row)
-        self.ai_button = QtWidgets.QPushButton("ИИ-агент")
-        self.ai_button.setObjectName("centerAiButton")
-        self.ai_button.setIcon(line_icon("spark"))
-        self.ai_button.clicked.connect(lambda: self._invoke(self.on_ai))
-        self.ai_button.setVisible(False)
-        tools_layout.addWidget(self.ai_button)
-        grid.addWidget(tools_card, 1, 1)
-        page.addLayout(grid)
-        page.addStretch()
-        self._relayout_cards(self.width() < 900)
+        self._card_tools, tools_layout, heading = self._section("Инструменты", "extensions")
+        heading.addStretch()
+        tools = QtWidgets.QGridLayout()
+        tools.setSpacing(scale_px(6))
+        tools.setColumnStretch(0, 1)
+        tools.setColumnStretch(1, 1)
+        tools.addWidget(self._button("Терминал", "terminal", "on_terminal"), 0, 0)
+        self.scenario_button = self._button("Сценарии", "nav-scenario", "on_scenario")
+        tools.addWidget(self.scenario_button, 0, 1)
+        tools.addWidget(self._button("Анализаторы", "nav-intelligence", "on_analyzers"), 1, 0)
+        self.ai_button = self._button("ИИ-агент", "spark", "on_ai")
+        self.ai_button.hide()
+        tools.addWidget(self.ai_button, 1, 1)
+        tools_layout.addLayout(tools)
+        tools_layout.addStretch()
+
+        self.footer = QtWidgets.QFrame()
+        self.footer.setObjectName("centerFooter")
+        self.footer_row = QtWidgets.QBoxLayout(QtWidgets.QBoxLayout.Direction.LeftToRight, self.footer)
+        self.footer_row.setContentsMargins(0, scale_px(13), 0, 0)
+        self.footer_row.setSpacing(scale_px(18))
+        self.analysis_section = QtWidgets.QWidget()
+        self.analysis_section.setObjectName("centerMetricCell")
+        self.analysis_grid = QtWidgets.QGridLayout(self.analysis_section)
+        self.analysis_grid.setContentsMargins(0, 0, 0, 0)
+        self.analysis_grid.setHorizontalSpacing(scale_px(14))
+        self.analysis_grid.setVerticalSpacing(scale_px(8))
+        self.summary_files = self._metric_grid(0, "Файлы")
+        self.summary_lines = self._metric_grid(1, "Строки кода")
+        self.summary_functions = self._metric_grid(2, "Функции")
+        self.summary_classes = self._metric_grid(3, "Классы")
+        self.analysis_cells = [self.analysis_grid.itemAt(i).layout() for i in range(4)]
+        self.footer_row.addWidget(self.analysis_section, 1)
+        self.analysis_section.hide()
+        links = QtWidgets.QHBoxLayout()
+        links.setSpacing(scale_px(6))
+        self.analysis_button = self._button("Анализ проекта", "outline", "on_show_analysis", "centerLink")
+        links.addWidget(self.analysis_button)
+        links.addStretch()
+        links.addWidget(self._button("", "reload", "refresh", "centerIcon", "Обновить"))
+        self.footer_row.addLayout(links)
+        page.addWidget(self.footer)
+        self._relayout_cards(self.width() < scale_px(900))
+
+    def _button(self, text, icon, slot, name="centerAction", tip=""):
+        button = _RunButton(text) if name == "primaryCenterButton" else QtWidgets.QPushButton(text)
+        button.setObjectName(name)
+        button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        button.setAccessibleName(tip or text)
+        if tip:
+            button.setToolTip(tip)
+        button.setIcon(line_icon(icon))
+        button.setIconSize(QtCore.QSize(scale_px(16), scale_px(16)))
+        button.clicked.connect(lambda: self._invoke(getattr(self, slot)))
+        return button
+
+    def _section(self, title, icon):
+        panel = QtWidgets.QFrame()
+        panel.setObjectName("centerCard")
+        layout = QtWidgets.QVBoxLayout(panel)
+        layout.setContentsMargins(0, scale_px(13), 0, 0)
+        layout.setSpacing(scale_px(10))
+        heading = QtWidgets.QHBoxLayout()
+        heading.setSpacing(scale_px(9))
+        symbol = git_icon("branch") if icon == "git" else line_icon(icon)
+        heading.addWidget(IconLabel(scale_px(18), symbol))
+        heading.addWidget(self._label(title, "cardTitle"))
+        layout.addLayout(heading)
+        return panel, layout, heading
 
     def _analysis_metric_click(self, fallback):
         def handler(event: QtGui.QMouseEvent):
@@ -479,29 +444,17 @@ class ProjectCenter(QtWidgets.QWidget):
         label.setObjectName(name)
         return label
 
-    def _card(self, title=None):
-        card = QtWidgets.QFrame()
-        card.setObjectName("centerCard")
-        layout = QtWidgets.QVBoxLayout(card)
-        layout.setContentsMargins(16, 14, 16, 16)
-        layout.setSpacing(10)
-        layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
-        if title:
-            layout.addWidget(self._label(title, "cardTitle"))
-        return card, layout
-
-    def _metric_grid(self, grid: QtWidgets.QGridLayout, row: int, col: int, title: str):
+    def _metric_grid(self, index, title):
         column = QtWidgets.QVBoxLayout()
-        column.setSpacing(2)
-        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(scale_px(2))
         label = self._label(title, "summaryLabel")
+        value = self._label("—", "centerAnalysisValue")
+        value.setToolTip("Открыть анализ проекта")
+        value.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        value.mouseReleaseEvent = self._analysis_metric_click(value.mouseReleaseEvent)
         column.addWidget(label)
-        value = self._label("—", "summaryValue")
-        value.setWordWrap(False)
-        value.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        value.setMinimumHeight(20)
         column.addWidget(value)
-        grid.addLayout(column, row, col)
+        self.analysis_grid.addLayout(column, 0, index)
         return value
 
     def _relayout_cards(self, stacked: bool):
@@ -513,6 +466,8 @@ class ProjectCenter(QtWidgets.QWidget):
             self.card_grid.indexOf(card) >= 0 for card in cards
         ):
             return
+        self.footer_row.setDirection(QtWidgets.QBoxLayout.Direction.TopToBottom if stacked
+                                     else QtWidgets.QBoxLayout.Direction.LeftToRight)
         columns = 2 if stacked else 4
         for i, cell in enumerate(self.analysis_cells):
             self.analysis_grid.removeItem(cell)
@@ -540,36 +495,42 @@ class ProjectCenter(QtWidgets.QWidget):
         self._stacked_cards = stacked
         self._tall_tasks = tall_tasks
 
-    def _elided_text(self, label: QtWidgets.QLabel, text: str):
-        metrics = QtGui.QFontMetrics(label.font())
-        width = max(label.width(), 120)
-        label.setText(metrics.elidedText(text, QtCore.Qt.TextElideMode.ElideRight, width))
-
-    def _update_project_title(self):
-        if hasattr(self, "_project_name"):
-            self.title.setToolTip(self._project_name)
-            self.title.setText(self.title.fontMetrics().elidedText(
-                self._project_name, QtCore.Qt.TextElideMode.ElideRight, max(100, self.width() // 2)
-            ))
-
-    def _apply_task_summary_label(self):
-        if not self._task_summary_full:
-            return
-        text = self._task_summary_compact if self.width() < 980 else self._task_summary_full
-        self._elided_text(self.summary_tasks, text)
-
     def resizeEvent(self, event: QtGui.QResizeEvent):
         super().resizeEvent(event)
-        self._update_project_title()
-        if self._path_full:
-            self._elided_text(self.path_label, self._path_full)
-        self._apply_task_summary_label()
-        self._relayout_cards(self.width() < 900)
+        self.on_ui_scale_changed()
+
+    def on_ui_scale_changed(self, scale=None):
+        compact = self.width() < scale_px(560)
+        self.banner.setMinimumHeight(scale_px(192 if compact else 234))
+        if self.title.property("compact") != compact:
+            self.title.setProperty("compact", compact)
+            self.title.style().unpolish(self.title)
+            self.title.style().polish(self.title)
+            self._apply_title_font()
+        self.open_button.setText("" if compact else "Найти файл")
+        self.run_button.setText("Запустить" if compact else "Запустить   F5")
+        self._relayout_cards(self.width() < scale_px(900))
 
     @staticmethod
     def _invoke(callback):
         if callable(callback):
             callback()
+
+    def _apply_title_font(self):
+        """Give the project title its display face without a QSS font-family rule.
+
+        The stylesheet only carries the size; the family is chosen here so the
+        interface font stays under application control.
+        """
+        from app.styling import is_font_available
+
+        family = next((name for name in ("Georgia", "Cambria") if is_font_available(name)), "")
+        font = self.title.font()
+        if family:
+            font.setFamily(family)
+        font.setPixelSize(scale_px(32 if self.title.property("compact") else 44))
+        font.setWeight(QtGui.QFont.Weight.Normal)
+        self.title.setFont(font)
 
     @staticmethod
     def _clear(layout):
@@ -597,9 +558,9 @@ class ProjectCenter(QtWidgets.QWidget):
     def set_project(self, root, name=None, ai_enabled=False, launch_command=""):
         self.root = Path(root).resolve() if root else None
         self._project_name = name or (self.root.name if self.root else "Центр проекта")
-        self._update_project_title()
+        self.title.setText(self._project_name)
         self._path_full = str(self.root) if self.root else "Проект не открыт"
-        self._elided_text(self.path_label, self._path_full)
+        self.path_label.setText(self._path_full)
         self.path_label.setToolTip(self._path_full)
         self.ai_button.setVisible(bool(ai_enabled))
         self._legacy_launch_command = (launch_command or "").strip()
@@ -645,9 +606,7 @@ class ProjectCenter(QtWidgets.QWidget):
         done_count = sum(1 for task in store.tasks if task.status == "done")
         full_summary = _format_task_summary(len(todo_tasks), len(doing_tasks), done_count)
         compact = _format_task_summary_compact(len(todo_tasks), len(doing_tasks), done_count)
-        self._task_summary_full = full_summary
-        self._task_summary_compact = compact
-        self._apply_task_summary_label()
+        self.summary_tasks.setText(compact if store.tasks else "")
         self.summary_tasks.setToolTip(
             f"{full_summary}\n"
             f"К выполнению: {len(todo_tasks)}, в работе: {len(doing_tasks)}, "
@@ -669,19 +628,16 @@ class ProjectCenter(QtWidgets.QWidget):
             self.task_list.addWidget(self._label("Добавьте ближайшую задачу.", "centerMuted"))
         else:
             if doing_tasks:
-                self.task_list.addWidget(self._label("В работе", "centerTaskSection"))
                 for task in doing_tasks:
                     _add_task_row(task)
             if todo_tasks:
-                if doing_tasks:
-                    self.task_list.addWidget(self._label("К выполнению", "centerTaskSection"))
                 for task in todo_tasks[:5]:
                     _add_task_row(task)
             if done_recent:
                 self.task_list.addWidget(self._label("Выполнено", "centerTaskSection"))
                 for task in done_recent:
                     _add_task_row(task)
-        self._relayout_cards(self.width() < 900)
+        self._relayout_cards(self.width() < scale_px(900))
         self._refresh_git()
         self._refresh_run_card()
         self._last_refresh = time.monotonic()
@@ -714,11 +670,6 @@ class ProjectCenter(QtWidgets.QWidget):
             self.run_command_label.setText(command)
             self.run_profile_name.setToolTip(profile_name or "")
             self.run_command_label.setToolTip(command)
-            self.run_empty_hint.setText("")
-        else:
-            self.run_empty_hint.setText(
-                "Профиль F5 не настроен. Нажмите «Настроить», чтобы задать команду в run.json."
-            )
 
     def _refresh_analysis_summary(self):
         placeholders = (
@@ -759,9 +710,10 @@ class ProjectCenter(QtWidgets.QWidget):
     def _refresh_git(self):
         probe = self._git("rev-parse", "--show-toplevel")
         if not probe or probe.returncode != 0:
-            self.summary_git.setText("Нет репозитория")
+            self.summary_git.setText("")
             self.summary_changes.setText("—")
-            self.git_state.setText("Git-репозиторий не найден")
+            self.git_state.setText("В проекте пока нет репозитория Git.")
+            self.git_state.show()
             self._clear(self.git_changes)
             return False
         branch = self._git("branch", "--show-current")
@@ -772,7 +724,7 @@ class ProjectCenter(QtWidgets.QWidget):
             changed = len(lines)
             self.summary_git.setText(branch_name)
             self.summary_changes.setText(str(changed))
-            self.git_state.setText(f"Ветка: {branch_name} · незакоммиченных файлов: {changed}")
+            self.git_state.hide()
             self._clear(self.git_changes)
             if not changed:
                 self.git_changes.addWidget(self._label("Рабочая копия чистая.", "centerMuted"))
@@ -791,6 +743,7 @@ class ProjectCenter(QtWidgets.QWidget):
         else:
             self.summary_git.setText(branch_name)
             self.summary_changes.setText("—")
-            self.git_state.setText(f"Ветка: {branch_name}\nСтатус недоступен")
+            self.git_state.setText("Статус недоступен")
+            self.git_state.show()
             self._clear(self.git_changes)
         return True

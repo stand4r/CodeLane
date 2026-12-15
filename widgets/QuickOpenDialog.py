@@ -1,6 +1,6 @@
 from ui.designer import designer_form
 from widgets.launcher import Launcher
-from design.icons import line_icon
+from design.file_icons import file_icon
 from pathlib import Path
 from PyQt6 import QtCore, QtWidgets
 
@@ -16,6 +16,7 @@ class QuickOpenDialog(QtWidgets.QDialog):
         self.launcher = Launcher(self, "Быстрое открытие файлов", "Найти файл по имени или пути…", "search")
         self.query = self.launcher.query
         self.list = self.launcher.results
+        self.list.setIconSize(QtCore.QSize(16, 16))
         self.list.setObjectName("quickOpenList")
         self.paths = []
         self.query.textChanged.connect(self._filter)
@@ -70,7 +71,7 @@ class QuickOpenDialog(QtWidgets.QDialog):
             hay = f"{path.name} {path}".lower()
             if not query or query in hay:
                 label = path.name if group in ("", ".") else f"{path.name}     ·     {group}"
-                item = QtWidgets.QListWidgetItem(line_icon("file"), label)
+                item = QtWidgets.QListWidgetItem(file_icon(path), label)
                 item.setToolTip(str(path))
                 item.setData(QtCore.Qt.ItemDataRole.UserRole, str(path))
                 if group:

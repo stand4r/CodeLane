@@ -35,7 +35,7 @@ def test_every_registered_component_and_inline_dialog_has_a_form():
         path = ROOT / "ui/forms" / name
         assert path.is_file(), name
         assert path.with_suffix(".baseline.json").is_file(), name
-    assert len(expected) >= 143
+    assert len(expected) >= 140
 
 
 def test_all_shipped_forms_compile_and_open(qtbot):

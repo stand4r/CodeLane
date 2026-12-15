@@ -1,4 +1,5 @@
-"""Размеры и codicon-иконки для кнопок запуска и разделения редактора (как в VS Code)."""
+"""Размеры и codicon-иконки для кнопок запуска и разделения редактора."""
+
 from __future__ import annotations
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -25,14 +26,15 @@ def refresh_editor_group_chrome(group, scale=None) -> None:
     btn = scale_px(28)
     icon = scale_px(16)
     chevron = scale_px(14)
-    dropdown_w = scale_px(18)
+    dropdown_w = scale_px(25)
     color = editor_tab_codicon_color()
 
     run_controls = getattr(group, "run_controls", None)
     if run_controls is not None:
-        run_controls.play.setFixedSize(btn, btn)
+        run_controls.play.setFixedHeight(btn)
         run_controls.dropdown.setFixedSize(dropdown_w, btn)
-        set_editor_tab_codicon(run_controls.play, "run", icon, color=color)
+        from design.colors import workbench_accent
+        set_editor_tab_codicon(run_controls.play, "run", icon, color=workbench_accent())
         set_editor_tab_codicon(run_controls.dropdown, "chevron-down", chevron, color=color)
 
     for button in getattr(group, "split_buttons", ()):

@@ -122,7 +122,7 @@ def test_builtin_and_protocol_helpers_do_not_crash_on_bad_arguments(tmp_path, mo
         def read_resource(self, uri):
             return f"text:{uri}"
 
-        def list_prompts(self, cursor=""):
+        def list_prompts(self, cursor="", offset=0):
             return {"prompts": [], "nextCursor": None}
 
         def get_prompt(self, name, arguments=None):

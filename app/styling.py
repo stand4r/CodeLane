@@ -1,4 +1,5 @@
 """Kvelyra application styling and visual design system integration."""
+
 from __future__ import annotations
 
 import os
@@ -16,7 +17,7 @@ from utils.settings_manager import get_settings_manager
 logger = get_logger("styling")
 
 # Typography aligned with Cursor: Inter (UI) + JetBrains Mono (code), with sane fallbacks.
-DEFAULT_EDITOR_FONT = "Segoe UI"
+DEFAULT_EDITOR_FONT = "Consolas" if os.name == "nt" else "DejaVu Sans Mono"
 DEFAULT_EDITOR_FONT_SIZE = 12
 DEFAULT_UI_FONT_SIZE = 13
 
@@ -115,9 +116,12 @@ def editor_font_families() -> list[str]:
         "DejaVu Sans",
     )
     proportional = [name for name in proportional_names if name in installed]
-    preferred = [name for name in _mono_candidates() if name in installed and name not in proportional]
+    preferred = [
+        name for name in _mono_candidates() if name in installed and name not in proportional
+    ]
     fixed = sorted(
-        name for name in installed
+        name
+        for name in installed
         if name not in proportional and name not in preferred and database.isFixedPitch(name)
     )
     families = proportional + preferred + fixed
@@ -167,9 +171,8 @@ def _set_windows_app_identity():
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "Kvelyra.Kvelyra.1"
-        )
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Kvelyra.Kvelyra.1")
     except Exception:
         pass
 
@@ -180,8 +183,9 @@ def _load_design_qss(base_path: Path) -> str:
     try:
         qss = qss_path.read_text(encoding="utf-8")
         icons = base_path / "design" / "icons"
-        qss = re.sub(r"url\(icons/([\w.-]+)\)",
-                     lambda match: f'url("{(icons / match[1]).as_posix()}")', qss)
+        qss = re.sub(
+            r"url\(icons/([\w.-]+)\)", lambda match: f'url("{(icons / match[1]).as_posix()}")', qss
+        )
         # The base stylesheet uses design tokens rather than hard-coded theme islands.
         # This keeps every widget on the same surface when the user changes theme.
         sm = get_settings_manager()
@@ -213,10 +217,12 @@ def _load_design_qss(base_path: Path) -> str:
         foreground = QColor(colors.get("text_primary", "#D4D4D4"))
 
         def tint(amount):
-            return QColor(*[
-                round(a + (b - a) * amount)
-                for a, b in zip(surface.getRgb()[:3], foreground.getRgb()[:3])
-            ]).name()
+            return QColor(
+                *[
+                    round(a + (b - a) * amount)
+                    for a, b in zip(surface.getRgb()[:3], foreground.getRgb()[:3])
+                ]
+            ).name()
 
         light = theme == "light"
         # Resolve legacy literals in one pass, including user overrides.
@@ -229,8 +235,11 @@ def _load_design_qss(base_path: Path) -> str:
             ("3C3C3C 404046 424242 454545 4A4A4C", tint(0.27)),
             ("4F4F4F", tint(0.42)),
             ("CCCCCC E7E7E7 EDEDED F0F0F0 E6E6E8 D8D8DA", colors["text_primary"]),
-            ("BBBBBB 8C8C8C 9D9D9D 868686 A0A0A2 AAAAAD 8A8A8E 8B949E "
-             "90959E 777A80 A4AAB5 6E6E6E 6E6E70 5E5E62 5A5A5A", colors["text_secondary"]),
+            (
+                "BBBBBB 8C8C8C 9D9D9D 868686 A0A0A2 AAAAAD 8A8A8E 8B949E "
+                "90959E 777A80 A4AAB5 6E6E6E 6E6E70 5E5E62 5A5A5A",
+                colors["text_secondary"],
+            ),
             ("1A2433 1A2330 1C2D42 2C5A7A", selection),
             ("234E7B 3D4A5C 3D5A78", colors["border_color"]),
             ("58A6FF 5EA6FF 79B8FF 7FB3E8 8FB4D9 0E639C", accent),
@@ -247,7 +256,9 @@ def _load_design_qss(base_path: Path) -> str:
         dark_ink = luminance > 0.179
         glass_tokens = {
             "@on_accent@": "#000000" if dark_ink else "#FFFFFF",
-            "@accent_hover@": (QColor(accent).lighter(110) if dark_ink else QColor(accent).darker(110)).name(),
+            "@accent_hover@": (
+                QColor(accent).lighter(110) if dark_ink else QColor(accent).darker(110)
+            ).name(),
             "@card_hover@": colors["hover_background"],
             "@card_border@": colors["border_color"],
             "@agent_canvas@": "#f8f8fb" if light else "#18191e",
@@ -271,24 +282,29 @@ def _load_design_qss(base_path: Path) -> str:
             "@muted_text@": colors.get("text_secondary", "#9DAEC1"),
             "@interaction_text@": foreground.name() if light else "#FFFFFF",
             "@tab_indicator@": colors["accent_color"] if light else colors["editor_background"],
-            "@ai_panel_background@": colors["panel_background"] if light else colors["app_background"],
+            "@ai_panel_background@": (
+                colors["panel_background"] if light else colors["app_background"]
+            ),
             "@omni_pill_bg@": colors.get("input_background", "#1A2430"),
             "@omni_pill_border@": colors.get("border_color", "#2A3542"),
-            "@omni_pill_border_hover@": QColor(colors.get("border_color", "#2A3542")).lighter(112).name(),
+            "@omni_pill_border_hover@": QColor(colors.get("border_color", "#2A3542"))
+            .lighter(112)
+            .name(),
         }
         if theme == "graphite":
-            glass_tokens.update({
-                "@agent_canvas@": colors["editor_background"],
-                "@agent_panel@": colors["panel_background"],
-                "@agent_card@": colors["input_background"],
-                "@agent_edge@": colors["border_color"],
-                "@agent_composer_edge@": tint(0.32),
-                "@agent_accent@": accent,
-                "@agent_tint@": selection,
-            })
-        graphite_header = theme == "graphite" and colors["app_background"] == preset["app_background"]
-        glass_tokens["@title_surface@"] = "#17181B" if graphite_header else colors["app_background"]
-        glass_tokens["@title_divider@"] = "#26282D" if graphite_header else colors["border_color"]
+            glass_tokens.update(
+                {
+                    "@agent_canvas@": colors["editor_background"],
+                    "@agent_panel@": colors["panel_background"],
+                    "@agent_card@": colors["input_background"],
+                    "@agent_edge@": colors["border_color"],
+                    "@agent_composer_edge@": tint(0.32),
+                    "@agent_accent@": accent,
+                    "@agent_tint@": selection,
+                }
+            )
+        glass_tokens["@title_surface@"] = colors["app_background"]
+        glass_tokens["@title_divider@"] = colors["border_color"]
         glass_tokens["@panel@"] = colors["panel_background"]
         for token, value in glass_tokens.items():
             qss = qss.replace(token, value)
@@ -320,7 +336,9 @@ def user_appearance_qss(settings: dict, ui_font_size: int) -> str:
     input_background = settings.get('input_background', '#313131')
     ui_family = resolve_ui_font()
     editor_font = settings.get("editor_font", DEFAULT_EDITOR_FONT)
-    editor_font_size = int(settings.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE) or DEFAULT_EDITOR_FONT_SIZE)
+    editor_font_size = int(
+        settings.get("editor_font_size", DEFAULT_EDITOR_FONT_SIZE) or DEFAULT_EDITOR_FONT_SIZE
+    )
     terminal_font_size = int(settings.get("terminal_font_size", 12) or 12)
     tab_height = int(settings.get('tab_height', 35) or 35)
     chip_px = max(12, ui_font_size)
@@ -341,7 +359,7 @@ QPlainTextEdit, QTextEdit#codeEditor {{
     font-family: '{editor_font}';
     font-size: {editor_font_size}pt;
 }}
-QTextEdit#terminalScreen {{ font-family: '{ui_family}'; font-size: {terminal_font_size}pt; }}
+QTextEdit#terminalScreen {{ font-family: '{editor_font}'; font-size: {terminal_font_size}pt; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {input_background}; color: {text_primary}; }}
 QTabWidget#editorGroupPrimary QTabBar::tab, QTabWidget#editorGroupSecondary QTabBar::tab {{
     min-height: {tab_height}px;
@@ -360,9 +378,11 @@ class _WorkbenchStyle(QtWidgets.QProxyStyle):
     """Collapse vertical scrollbar rails without changing scroll ranges."""
 
     def pixelMetric(self, metric, option=None, widget=None):
-        if (metric == QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent
-                and isinstance(widget, QtWidgets.QScrollBar)
-                and widget.orientation() == Qt.Orientation.Vertical):
+        if (
+            metric == QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent
+            and isinstance(widget, QtWidgets.QScrollBar)
+            and widget.orientation() == Qt.Orientation.Vertical
+        ):
             return 0
         return super().pixelMetric(metric, option, widget)
 
@@ -370,9 +390,17 @@ class _WorkbenchStyle(QtWidgets.QProxyStyle):
 def _apply_palette(app, settings):
     preset = THEMES.get(str(settings.get("theme", "dark")), THEMES["dark"])
     colors = {k: settings.get(k, v) for k, v in preset.items()}
-    signature = tuple(colors[key] for key in (
-        "app_background", "text_primary", "editor_background", "panel_background",
-        "input_background", "selection_background"))
+    signature = tuple(
+        colors[key]
+        for key in (
+            "app_background",
+            "text_primary",
+            "editor_background",
+            "panel_background",
+            "input_background",
+            "selection_background",
+        )
+    )
     if getattr(app, "_codelane_palette_signature", None) == signature:
         return
     palette = QPalette()
@@ -411,7 +439,9 @@ def setup_application_style(app: QApplication, base_path: Path):
     """Apply persisted theme and uniform typography before the first workbench widget is created."""
     app.setStyle(_WorkbenchStyle("Fusion"))
     app.setFont(ui_qfont(9))
-    apply_workbench_style(app, base_path, app.primaryScreen(), get_settings_manager().get_all_settings())
+    apply_workbench_style(
+        app, base_path, app.primaryScreen(), get_settings_manager().get_all_settings()
+    )
     # Prefer the official mark (two slashes) for the window/taskbar icon.
     icon_candidates = [
         base_path / "src" / "Kvelyra.ico",
@@ -435,7 +465,7 @@ def _set_windows_app_id(icon_path=None):
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "Kvelyra.Workbench.1")
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Kvelyra.Workbench.1")
     except Exception:
         get_logger("styling").debug("AppUserModelID not set", exc_info=True)

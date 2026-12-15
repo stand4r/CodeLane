@@ -443,8 +443,10 @@ def test_ai_welcome_is_removed_when_chat_starts():
     panel._clear_welcome()
 
 
-def test_ai_panel_has_model_and_scope_pickers():
+def test_ai_panel_has_model_and_scope_pickers(tmp_path):
     from widgets import AIAgentPanel as panel_module
+    from utils.settings_manager import init_settings_manager
+    init_settings_manager(tmp_path / "settings.json")
     panel = panel_module.AIAgentPanel(None)
     _APP.processEvents()
     assert panel.model_btn.text()
@@ -461,7 +463,8 @@ def test_ai_panel_has_model_and_scope_pickers():
     _APP.processEvents()
     assert panel.scope_btn.text() == "Конт."
     assert panel.model_btn.text() == "ИИ"
-    controls = [panel.scope_btn, panel.model_btn, panel.send_btn]
+    controls = [panel.scope_btn, panel.model_btn, panel.send_btn, panel.mode_btn,
+                panel.reasoning_btn, panel.access_button]
     for control in controls:
         point = control.mapTo(panel.composer, QtCore.QPoint(0, 0))
         assert point.x() >= 0
@@ -804,6 +807,56 @@ def test_chat_messages_are_telegram_bubbles():
     second = panel._append_assistant("Ещё.", mark_thinking=False)
     assert second._grouped is True
     assert user._grouped is False
+
+
+def test_agent_stream_and_progress_are_separate_from_history(monkeypatch, tmp_path):
+    from services.agent_harness import ToolRun
+    from utils.settings_manager import init_settings_manager
+    from widgets.AIAgentPanel import AIAgentPanel, AIWorker
+
+    monkeypatch.setattr("core.ai_store.program_dir", lambda: tmp_path / "install")
+    init_settings_manager(str(tmp_path / "settings.json"))
+    panel = AIAgentPanel(None)
+    panel._clear_welcome()
+    panel._append_user("Исправь файл")
+
+    class Provider:
+        is_teaching = False
+
+        def converse(self, *args, on_text, on_tool, on_tool_end, on_reasoning, **kwargs):
+            on_reasoning("Скрытый текст")
+            on_text("Нашёл ")
+            on_text("ошибку.")
+            on_tool("apply_patch", {})
+            on_tool_end(ToolRun("apply_patch", {}, json.dumps({
+                "ok": True, "changes": [{"path": "a.py", "unsaved": True}]})))
+            assert "Нашёл ошибку." in panel.transcript_text()
+            assert "a.py (в редакторе)" in panel.transcript_text()
+            on_tool_end(ToolRun("exec_command", {}, '{"completed":true,"exit_code":2}'))
+            on_text("Ответ поступает")
+            panel._paint_preview()
+            text = panel.transcript_text()
+            assert "Промежуточные итоги" in text and "код 2" in text
+            assert "Ответ поступает" in text and "Скрытый текст" not in text
+            assert not panel._history
+            return "Ответ поступает целиком."
+
+    try:
+        worker = AIWorker(Provider(), "Исправь файл")
+        errors = []
+        worker.chunk.connect(panel._on_chunk)
+        worker.reasoning.connect(panel._on_reasoning)
+        worker.tool_started.connect(panel._on_tool_started)
+        worker.tool_finished.connect(panel._on_tool_finished)
+        worker.finished_ok.connect(lambda answer: panel._on_finished("Исправь файл", answer))
+        worker.failed.connect(errors.append)
+        worker.run()
+        assert not errors
+        text = panel.transcript_text()
+        assert text.count("Ответ поступает") == 1 and "Промежуточные итоги" not in text
+        assert [m.content for m in panel._history] == ["Исправь файл", "Ответ поступает целиком."]
+    finally:
+        panel.deleteLater()
 
 
 def test_reasoning_bubble_is_removed_on_finish():
@@ -1338,26 +1391,26 @@ def test_teaching_filter_strips_long_code_blocks():
     assert enforce_teaching_rules(short_hint, teach) == short_hint
 
 
-def test_mode_command_switches_and_persists():
-    """`/mode teach|solve` changes the stored setting; there is no mode button."""
+def test_mode_command_switches_and_persists(tmp_path):
+    """The command and visible mode picker share the same setting."""
     from widgets import AIAgentPanel as panel_module
     from utils.settings_manager import init_settings_manager, get_settings_manager
-    try:
-        init_settings_manager(ROOT)
-    except Exception:
-        pass
+    init_settings_manager(tmp_path / "settings.json")
     sm = get_settings_manager()
     sm.settings["ai_mode"] = "solve"
 
     panel = panel_module.AIAgentPanel(None)
     _APP.processEvents()
-    # The tutor mode is a command now: no dedicated button in the composer.
-    assert getattr(panel, "mode_btn", None) is None
+    assert panel.mode_btn.menu() is panel._mode_menu
+    assert panel._mode_actions["solve"].isChecked()
+    assert panel.mode_btn.text() == "Решение"
     assert panel.mode_badge.isHidden()
 
     assert panel.set_mode("teach") is True
     _APP.processEvents()
     assert sm.get_setting("ai_mode") == "teach"
+    assert panel.mode_btn.text() == "Наставник"
+    assert panel._mode_actions["teach"].isChecked()
     assert not panel.mode_badge.isHidden()
 
     assert panel.set_mode("solve") is True
@@ -1721,7 +1774,7 @@ def test_tool_activity_line_is_transient():
 
 
 def test_ai_panel_uses_one_row_header_and_readable_composer(tmp_path):
-    """Header chips share the title row; the input fits a wrapped placeholder."""
+    """Settings travel with the prompt while session actions stay in the header."""
     from utils.settings_manager import init_settings_manager
     from widgets.AIAgentPanel import AIAgentPanel
 
@@ -1731,8 +1784,11 @@ def test_ai_panel_uses_one_row_header_and_readable_composer(tmp_path):
         header = panel.findChild(QtWidgets.QFrame, "aiHeader")
         assert header is not None
         assert header.height() <= 60, header.height()
-        for widget in (panel.reasoning_btn, panel.access_button, panel.more_btn):
-            assert widget.parent() is header, "chips must live on the title row"
+        assert panel.more_btn.parent() is header
+        for widget in (panel.model_btn, panel.mode_btn, panel.reasoning_btn,
+                       panel.access_button, panel.scope_btn):
+            assert widget.parent() is panel.composer
+            assert widget.menu().actions()
         assert panel.input._min_height == 39, panel.input._min_height
         assert panel.input._max_height == 147
         assert panel.input.height() == 39, panel.input.height()
